@@ -598,7 +598,7 @@
   // 'vidstart'/'vidflix' (internal; VidPlay/'vidplay' was deleted in round 45);
   // the LABELS are the display names the resolver stamps on the server tags
   // (VidVelvet / VidBox).
-  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidstart: 'VidVelvet', vidflix: 'VidBox', vidsrc: 'Vidsrc', vidmovies: 'VidMovies' };
+  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidstart: 'VidVelvet', vidflix: 'VidBox', vidsrc: 'Vidsrc', vidmovies: 'VidMovies', moonflix: 'VidFlix' };
   // Round 58 (J1) — a hinted group with NO entry for THIS title (e.g. the
   // VidVelvet default on a title VidVelvet simply does not carry) is a
   // NORMAL MISS, never an error: preselect servers[0] SILENTLY so playback

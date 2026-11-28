@@ -6,6 +6,11 @@ import {
         normalizeVidMoviesBaseDomain,
         type VidMoviesConfig,
 } from '$lib/server/vod/vidmovies-scraper';
+import {
+        DEFAULT_MOONFLIX_CONFIG,
+        normalizeMoonflixApiDomain,
+        type MoonflixConfig,
+} from '$lib/server/vod/moonflix-scraper';
 // Production-hardening round (2026-11): STALL protection. supabase-js has
 // no socket-level timeout — a wedged connection kept the awaited read
 // pending forever, and the layout load (which awaits this helper on EVERY
@@ -186,6 +191,73 @@ export async function getVidMoviesConfig(
                         if (cleaned.length > 0) languages = cleaned;
                 }
                 return { config: { baseDomain, languages }, enabled };
+        } catch {
+                return fallback;
+        }
+}
+
+/**
+ * 2026-11 round 51 — VidFlix (Moonflix API, direct HLS) config + enable toggle.
+ * Reads `direct_stream_moonflix_enabled`, `direct_stream_moonflix_api_domain`
+ * and `direct_stream_moonflix_backup_api_domain` from `app_config` id=1 in ONE
+ * query (`.maybeSingle()`). Any read error, missing value or invalid domain →
+ * fall back to `DEFAULT_MOONFLIX_CONFIG` with `enabled = false` (fail closed —
+ * the merge treats disabled as "group absent", never an error).
+ *
+ * NOTE: the internal key is `moonflix`; the display name is `VidFlix`. The
+ * `vidflix` key belongs to the VidBox group (a round-45 display rename) and is
+ * NOT touched here.
+ *
+ * @returns `{ config: MoonflixConfig, enabled: boolean }` so the adapter makes
+ *          ONE DB call (the toggle gate + the config read share the same row).
+ */
+export async function getMoonflixConfig(
+        client: SupabaseClient<Database>,
+): Promise<{ config: MoonflixConfig; enabled: boolean }> {
+        const fallback = { config: DEFAULT_MOONFLIX_CONFIG, enabled: false };
+        try {
+                const { data, error } = await client
+                        .from('app_config')
+                        .select(
+                                'direct_stream_moonflix_enabled, direct_stream_moonflix_api_domain, direct_stream_moonflix_backup_api_domain',
+                        )
+                        .eq('id', 1)
+                        .maybeSingle();
+                if (error || !data) return fallback;
+                // The direct_stream_moonflix_* columns are added by migration
+                // 20261129000000_direct_stream_moonflix.sql but are NOT in the
+                // generated database.types.ts until supabase gen-types-typescript
+                // is re-run. Cast to Record<string, unknown> (same pattern as the
+                // VidMovies getter) so the read never crashes when the types lag
+                // behind the schema.
+                const cfgAny = data as unknown as Record<string, unknown>;
+                const enabled = cfgAny.direct_stream_moonflix_enabled === true;
+                // Normalise each API domain to an https origin (strip trailing
+                // slash, require https://). On any invalid value fall back to the
+                // default for that slot.
+                let apiDomain = DEFAULT_MOONFLIX_CONFIG.apiDomain;
+                const rawMain = typeof cfgAny.direct_stream_moonflix_api_domain === 'string'
+                        ? (cfgAny.direct_stream_moonflix_api_domain as string).trim()
+                        : '';
+                if (rawMain) {
+                        try {
+                                apiDomain = normalizeMoonflixApiDomain(rawMain);
+                        } catch {
+                                apiDomain = DEFAULT_MOONFLIX_CONFIG.apiDomain;
+                        }
+                }
+                let backupApiDomain = DEFAULT_MOONFLIX_CONFIG.backupApiDomain;
+                const rawBackup = typeof cfgAny.direct_stream_moonflix_backup_api_domain === 'string'
+                        ? (cfgAny.direct_stream_moonflix_backup_api_domain as string).trim()
+                        : '';
+                if (rawBackup) {
+                        try {
+                                backupApiDomain = normalizeMoonflixApiDomain(rawBackup);
+                        } catch {
+                                backupApiDomain = DEFAULT_MOONFLIX_CONFIG.backupApiDomain;
+                        }
+                }
+                return { config: { apiDomain, backupApiDomain }, enabled };
         } catch {
                 return fallback;
         }

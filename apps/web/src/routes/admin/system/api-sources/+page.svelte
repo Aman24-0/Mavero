@@ -425,6 +425,14 @@
   let dsVidmoviesBaseDomain = $state(data.dsConfig?.vidmoviesBaseDomain ?? 'https://ski245raja.bar');
   // svelte-ignore state_referenced_locally
   let dsVidmoviesLanguages = $state(data.dsConfig?.vidmoviesLanguages ?? 'Hindi,English,Tamil,Telugu,Kannada,Malayalam');
+  // Round 51 — VidFlix (Moonflix API, direct HLS) toggle + main + backup API
+  // domains. Internal key 'moonflix' (never 'vidflix' — that is VidBox).
+  // svelte-ignore state_referenced_locally
+  let dsMoonflixEnabled = $state(data.dsConfig?.moonflixEnabled ?? true);
+  // svelte-ignore state_referenced_locally
+  let dsMoonflixApiDomain = $state(data.dsConfig?.moonflixApiDomain ?? 'https://vidb-02at.onrender.com');
+  // svelte-ignore state_referenced_locally
+  let dsMoonflixBackupApiDomain = $state(data.dsConfig?.moonflixBackupApiDomain ?? 'https://vidzy-0aej.onrender.com');
   // svelte-ignore state_referenced_locally
   let dsDefaultServer = $state(data.dsConfig?.defaultServer ?? 'vidstream');
   const storedSourceIconExists = $derived(Boolean(typeof editingSource?.icon === 'string' && editingSource.icon.trim()));
@@ -1216,12 +1224,27 @@
             <span class="a2-field-hint">Comma-separated languages for SERIES (one fetch per language). Case-sensitive, capitalised. Max 10.</span>
           </label>
           <label class="a2-field">
+            <span>VidFlix (Moonflix API, HLS)</span>
+            <input type="checkbox" name="ds_moonflix_enabled" value="true" checked={dsMoonflixEnabled} onchange={() => dsMoonflixEnabled = !dsMoonflixEnabled} />
+          </label>
+          <label class="a2-field">
+            <span>VidFlix Main API Domain</span>
+            <input type="text" name="ds_moonflix_api_domain" value={dsMoonflixApiDomain} placeholder="https://vidb-02at.onrender.com" />
+            <span class="a2-field-hint">The main Moonflix API domain (https + hostname). Default: https://vidb-02at.onrender.com</span>
+          </label>
+          <label class="a2-field">
+            <span>VidFlix Backup API Domain</span>
+            <input type="text" name="ds_moonflix_backup_api_domain" value={dsMoonflixBackupApiDomain} placeholder="https://vidzy-0aej.onrender.com" />
+            <span class="a2-field-hint">The backup Moonflix API domain (https + hostname). Default: https://vidzy-0aej.onrender.com</span>
+          </label>
+          <label class="a2-field">
             <span>Default Server</span>
             <select name="ds_default_server" bind:value={dsDefaultServer}>
               <option value="vidstream">Vidstream (Rivestream API)</option>
               <option value="vidstart">VidVelvet (ThugTV media API)</option>
               <option value="vidflix">VidBox (stream.hls.lol DASH)</option>
               <option value="vidmovies">VidMovies (ski245raja MP4)</option>
+              <option value="moonflix">VidFlix (Moonflix API)</option>
               <option value="vidsrc">Vidsrc (vidsrc.party scrape)</option>
             </select>
           </label>

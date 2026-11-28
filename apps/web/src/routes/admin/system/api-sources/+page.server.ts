@@ -95,6 +95,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     vidmoviesEnabled: boolean;
     vidmoviesBaseDomain: string;
     vidmoviesLanguages: string;
+    moonflixEnabled: boolean;
+    moonflixApiDomain: string;
+    moonflixBackupApiDomain: string;
     defaultServer: string;
   } = {
     vidsrcEnabled: true,
@@ -104,6 +107,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     vidmoviesEnabled: true,
     vidmoviesBaseDomain: 'https://ski245raja.bar',
     vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
+    moonflixEnabled: true,
+    moonflixApiDomain: 'https://vidb-02at.onrender.com',
+    moonflixBackupApiDomain: 'https://vidzy-0aej.onrender.com',
     defaultServer: 'vidstream',
   };
   try {
@@ -120,6 +126,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       }
       if (typeof cfgAny.direct_stream_vidmovies_languages === 'string' && cfgAny.direct_stream_vidmovies_languages.trim()) {
         dsConfig.vidmoviesLanguages = cfgAny.direct_stream_vidmovies_languages.trim();
+      }
+      if (typeof cfgAny.direct_stream_moonflix_enabled === 'boolean') dsConfig.moonflixEnabled = cfgAny.direct_stream_moonflix_enabled;
+      if (typeof cfgAny.direct_stream_moonflix_api_domain === 'string' && cfgAny.direct_stream_moonflix_api_domain.trim()) {
+        dsConfig.moonflixApiDomain = cfgAny.direct_stream_moonflix_api_domain.trim();
+      }
+      if (typeof cfgAny.direct_stream_moonflix_backup_api_domain === 'string' && cfgAny.direct_stream_moonflix_backup_api_domain.trim()) {
+        dsConfig.moonflixBackupApiDomain = cfgAny.direct_stream_moonflix_backup_api_domain.trim();
       }
       if (typeof cfgAny.direct_stream_default_server === 'string') dsConfig.defaultServer = cfgAny.direct_stream_default_server;
     }
@@ -291,8 +304,9 @@ export const actions: Actions = {
         const vidstart = form.get('ds_vidstart_enabled') === 'true';
         const vidflix = form.get('ds_vidflix_enabled') === 'true';
         const vidmovies = form.get('ds_vidmovies_enabled') === 'true';
+        const moonflix = form.get('ds_moonflix_enabled') === 'true';
         let defaultServer = String(form.get('ds_default_server') ?? 'vidstream');
-        if (defaultServer !== 'vidsrc' && defaultServer !== 'vidstream' && defaultServer !== 'vidstart' && defaultServer !== 'vidflix' && defaultServer !== 'vidmovies') {
+        if (defaultServer !== 'vidsrc' && defaultServer !== 'vidstream' && defaultServer !== 'vidstart' && defaultServer !== 'vidflix' && defaultServer !== 'vidmovies' && defaultServer !== 'moonflix') {
           defaultServer = 'vidstream';
         }
         // Round 50 — VidMovies base domain + language list. Validate the
@@ -326,6 +340,29 @@ export const actions: Actions = {
           }
           if (cleaned.length > 0) vidmoviesLanguages = cleaned.join(',');
         }
+        // Round 51 — VidFlix (Moonflix API) main + backup API domains.
+        // Validate each as https + hostname (fall back to the default on
+        // invalid). Internal key 'moonflix' (never 'vidflix').
+        let moonflixApiDomain = 'https://vidb-02at.onrender.com';
+        const rawMainApi = String(form.get('ds_moonflix_api_domain') ?? '').trim();
+        if (rawMainApi) {
+          try {
+            const url = new URL(rawMainApi);
+            if (url.protocol === 'https:' && url.hostname) {
+              moonflixApiDomain = url.origin;
+            }
+          } catch { /* keep default */ }
+        }
+        let moonflixBackupApiDomain = 'https://vidzy-0aej.onrender.com';
+        const rawBackupApi = String(form.get('ds_moonflix_backup_api_domain') ?? '').trim();
+        if (rawBackupApi) {
+          try {
+            const url = new URL(rawBackupApi);
+            if (url.protocol === 'https:' && url.hostname) {
+              moonflixBackupApiDomain = url.origin;
+            }
+          } catch { /* keep default */ }
+        }
         try {
           const adminClient = createSupabaseAdminClient();
           const { error: dsError } = await adminClient
@@ -338,6 +375,9 @@ export const actions: Actions = {
               direct_stream_vidmovies_enabled: vidmovies,
               direct_stream_vidmovies_base_domain: vidmoviesBaseDomain,
               direct_stream_vidmovies_languages: vidmoviesLanguages,
+              direct_stream_moonflix_enabled: moonflix,
+              direct_stream_moonflix_api_domain: moonflixApiDomain,
+              direct_stream_moonflix_backup_api_domain: moonflixBackupApiDomain,
               direct_stream_default_server: defaultServer,
               updated_at: new Date().toISOString(),
             } as Record<string, unknown> as never)

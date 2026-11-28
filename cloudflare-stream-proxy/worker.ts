@@ -80,7 +80,12 @@
 // and the MP4 files are served from video.ski245raja.site. Both must be in the
 // allowlist so the Worker can fetch the page (server-side scrape) and proxy the
 // MP4 playback (Range-passthrough for files 1 GB+).
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'stream.hls.lol', 'sacdn.hakunaymatata.com', 'cacdn.hakunaymatata.com', 'schooling.cfd', 'ski245raja.bar', 'ski245raja.site'];
+// 2026-11 round 51 — VidFlix (Moonflix API, direct HLS): the HLS masters +
+// segments are served from rousav.tech (img.rousav.tech for movies,
+// gzip.rousav.tech for TV). The suffix covers both. The *.onrender.com API
+// hosts are NOT added — the API is fetched server-side by the app, never by the
+// Worker.
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'stream.hls.lol', 'sacdn.hakunaymatata.com', 'cacdn.hakunaymatata.com', 'schooling.cfd', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -136,7 +141,15 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
         // Origin (https://ski245raja.bar/) and ignores the request's own
         // `&r=` — forced identity guarantees the right headers are sent on
         // every Range request (seeking for files 1 GB+).
-        { suffix: 'ski245raja.site', referer: 'https://ski245raja.bar/', origin: 'https://ski245raja.bar' }
+        { suffix: 'ski245raja.site', referer: 'https://ski245raja.bar/', origin: 'https://ski245raja.bar' },
+        // 2026-11 round 51 — VidFlix (Moonflix API, direct HLS): the CDN
+        // (img.rousav.tech / gzip.rousav.tech) sits behind the same WAF as
+        // the API and 403s any request whose Referer/Origin is not
+        // https://embed.filmu.in/. Forced identity guarantees the right
+        // headers on every manifest + segment fetch (the Worker rewrites
+        // the manifest's URI="…" attributes back through itself, so every
+        // segment request carries the same identity).
+        { suffix: 'rousav.tech', referer: 'https://embed.filmu.in/', origin: 'https://embed.filmu.in' }
 ];
 
 const BROWSER_UA =

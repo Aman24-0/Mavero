@@ -26,7 +26,7 @@
 export const LIVETV_STREAM_PROXY_PATH = '/api/livetv/stream-proxy';
 
 /** CDN host suffixes whose HLS/DASH/MP4 playback must go through the proxy. */
-export const LIVETV_PROXY_HOST_SUFFIXES: readonly string[] = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'ski245raja.site'];
+export const LIVETV_PROXY_HOST_SUFFIXES: readonly string[] = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'ski245raja.site', 'rousav.tech'];
 
 /** True when `hostname` is (or is a subdomain of) an allowlisted proxy CDN. */
 export function isLivetvProxyHost(hostname: string): boolean {
@@ -139,7 +139,12 @@ export const LIVETV_PROXY_REFERER_BY_HOST: ReadonlyArray<{ suffix: string; refer
         // (video.ski245raja.site) requires the page origin's Referer
         // (https://ski245raja.bar/) — without it the upstream 403s. The
         // Cloudflare Worker has the SAME entry in FORCED_IDENTITY_BY_HOST.
-        { suffix: 'ski245raja.site', referer: 'https://ski245raja.bar/' }
+        { suffix: 'ski245raja.site', referer: 'https://ski245raja.bar/' },
+        // 2026-11 round 51 — VidFlix (Moonflix API, direct HLS): the CDN
+        // (img.rousav.tech / gzip.rousav.tech) sits behind the same WAF as
+        // the API and 403s without Referer https://embed.filmu.in/. The
+        // Cloudflare Worker has the SAME entry in FORCED_IDENTITY_BY_HOST.
+        { suffix: 'rousav.tech', referer: 'https://embed.filmu.in/' }
 ];
 
 /** The required Referer for a host (provider origin), or null. */
