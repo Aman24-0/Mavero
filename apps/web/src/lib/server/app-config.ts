@@ -1,6 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
 import { DEFAULT_SCRAPER_CONFIG, type ScraperConfig } from '$lib/server/vod/vidsrc-scraper';
+import {
+        DEFAULT_VIDMOVIES_CONFIG,
+        normalizeVidMoviesBaseDomain,
+        type VidMoviesConfig,
+} from '$lib/server/vod/vidmovies-scraper';
 // Production-hardening round (2026-11): STALL protection. supabase-js has
 // no socket-level timeout — a wedged connection kept the awaited read
 // pending forever, and the layout load (which awaits this helper on EVERY
@@ -112,5 +117,76 @@ export async function getScraperConfig(client: SupabaseClient<Database>): Promis
                 return { config: { embedDomain, cdnDomains }, enabled };
         } catch {
                 return { config: DEFAULT_SCRAPER_CONFIG, enabled: false };
+        }
+}
+
+/**
+ * 2026-11 round 50 — VidMovies (ski245raja MP4) config + enable toggle.
+ * Reads `direct_stream_vidmovies_enabled`, `direct_stream_vidmovies_base_domain`
+ * and `direct_stream_vidmovies_languages` (comma-separated) from `app_config`
+ * id=1. Any read error, missing value or malformed domain → fall back to
+ * `DEFAULT_VIDMOVIES_CONFIG` and `enabled = false` (the merge treats disabled
+ * as "group absent", never an error).
+ *
+ * @returns `{ config: VidMoviesConfig, enabled: boolean }` so the adapter makes
+ *          ONE DB call (the toggle gate + the config read share the same row).
+ */
+export async function getVidMoviesConfig(
+        client: SupabaseClient<Database>,
+): Promise<{ config: VidMoviesConfig; enabled: boolean }> {
+        const fallback = { config: DEFAULT_VIDMOVIES_CONFIG, enabled: false };
+        try {
+                const { data, error } = await client
+                        .from('app_config')
+                        .select(
+                                'direct_stream_vidmovies_enabled, direct_stream_vidmovies_base_domain, direct_stream_vidmovies_languages',
+                        )
+                        .eq('id', 1)
+                        .maybeSingle();
+                if (error || !data) return fallback;
+                // The direct_stream_vidmovies_* columns are added by migration
+                // 20261128000000_direct_stream_vidmovies.sql but are NOT in the
+                // generated database.types.ts until supabase gen-types-typescript is
+                // re-run. Cast to Record<string, unknown> (same pattern as the admin
+                // page's app_config read) so the read never crashes when the types lag
+                // behind the schema.
+                const cfgAny = data as unknown as Record<string, unknown>;
+                const enabled = cfgAny.direct_stream_vidmovies_enabled === true;
+                // Normalise the base domain the way normalizeEmbedDomain() does
+                // (strip trailing slash, require https://).
+                let baseDomain = DEFAULT_VIDMOVIES_CONFIG.baseDomain;
+                const rawDomain = typeof cfgAny.direct_stream_vidmovies_base_domain === 'string'
+                        ? (cfgAny.direct_stream_vidmovies_base_domain as string).trim()
+                        : '';
+                if (rawDomain) {
+                        try {
+                                baseDomain = normalizeVidMoviesBaseDomain(rawDomain);
+                        } catch {
+                                baseDomain = DEFAULT_VIDMOVIES_CONFIG.baseDomain;
+                        }
+                }
+                // Sanitise the language list: trim, drop empties, cap at 10, dedupe
+                // case-insensitively (preserve the first-seen case).
+                let languages = DEFAULT_VIDMOVIES_CONFIG.languages;
+                const rawLangs = typeof cfgAny.direct_stream_vidmovies_languages === 'string'
+                        ? (cfgAny.direct_stream_vidmovies_languages as string)
+                        : '';
+                if (rawLangs.trim()) {
+                        const seen = new Set<string>();
+                        const cleaned: string[] = [];
+                        for (const part of rawLangs.split(',')) {
+                                const trimmed = part.trim();
+                                if (!trimmed) continue;
+                                const key = trimmed.toLowerCase();
+                                if (seen.has(key)) continue;
+                                seen.add(key);
+                                cleaned.push(trimmed);
+                                if (cleaned.length >= 10) break;
+                        }
+                        if (cleaned.length > 0) languages = cleaned;
+                }
+                return { config: { baseDomain, languages }, enabled };
+        } catch {
+                return fallback;
         }
 }

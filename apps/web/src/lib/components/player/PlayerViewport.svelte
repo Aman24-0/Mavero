@@ -102,9 +102,12 @@
   // Round 42 — the playback protocol of the CURRENT mediaUrl, threaded by
   // the shell from the SELECTED server entry's protocol (falling back to
   // the source's metadata.protocol). 'dash' → the shaka VOD engine;
-  // 'hls'/null → the existing hls wiring (null = derive from the source
-  // metadata as before — the default for every non-DirectStream caller).
-  export let mediaProtocol: 'hls' | 'dash' | null = null;
+  // 'mp4' → the existing hls-engine path but with metadata.protocol forced
+  // to 'mp4' so isHlsMediaSource() returns false (the NATIVE <video> path —
+  // never hls.js, never Shaka); 'hls'/null → the existing hls wiring
+  // (null = derive from the source metadata as before — the default for
+  // every non-DirectStream caller). Round 50 — 'mp4' added for VidMovies rows.
+  export let mediaProtocol: 'hls' | 'dash' | 'mp4' | null = null;
   // Phase 11 (GOAL D): the iframe sandbox attribute is rendered from the
   // EFFECTIVE policy — never from a client-side guess. The shell passes the
   // server-resolved policy (`sandboxRuntime.effectiveSandboxPolicy`, falling
@@ -601,7 +604,7 @@
    * pendingSeek mechanism restores the captured position on the next
    * loadedmetadata.
    */
-  async function wirePlaybackEngine(url: string | null, currentSource: PlayerSource | null, video: HTMLVideoElement | undefined, protocol: 'hls' | 'dash' | null) {
+  async function wirePlaybackEngine(url: string | null, currentSource: PlayerSource | null, video: HTMLVideoElement | undefined, protocol: 'hls' | 'dash' | 'mp4' | null) {
     // SSR / embed / no video element → tear both engines down.
     if (!url || !video || currentSource?.type !== 'direct') {
       teardownHlsEngine();
@@ -618,6 +621,12 @@
       await wireShakaEngine(url, currentSource, video);
       return;
     }
+    // Round 50 — MP4 → route through the existing hls-engine path BUT with
+    // metadata.protocol forced to 'mp4' so isHlsMediaSource() returns false
+    // (the NATIVE <video> path — never hls.js). The shallow clone ONLY
+    // rewrites that one field; wireHlsEngine itself stays untouched. The
+    // proxy forwards Range so seeking works for files 1 GB+.
+    //
     // HLS / MP4 / unknown → the existing hls-engine path (byte-for-byte
     // unchanged). The shaka engine must not coexist. The selected server
     // row's protocol is AUTHORITATIVE for the current mediaUrl: when an
@@ -627,9 +636,12 @@
     // (the shallow clone ONLY rewrites that one field; wireHlsEngine
     // itself stays untouched).
     teardownShakaEngine();
-    const sourceForHls = protocol === 'hls' && currentSource?.metadata?.protocol === 'dash'
-      ? { ...currentSource, metadata: { ...currentSource.metadata, protocol: 'hls' as const } }
-      : currentSource;
+    const sourceForHls =
+      protocol === 'mp4' && currentSource?.metadata?.protocol !== 'mp4'
+        ? { ...currentSource, metadata: { ...currentSource.metadata, protocol: 'mp4' as const } }
+        : protocol === 'hls' && currentSource?.metadata?.protocol === 'dash'
+          ? { ...currentSource, metadata: { ...currentSource.metadata, protocol: 'hls' as const } }
+          : currentSource;
     await wireHlsEngine(url, sourceForHls, video);
   }
 

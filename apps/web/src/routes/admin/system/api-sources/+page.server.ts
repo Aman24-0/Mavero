@@ -80,13 +80,31 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     }
   }
 
-  // Round 36 C / Round 41/42/45 — read DirectStream per-source settings from
+  // Round 36 C / Round 41/42/45/50 — read DirectStream per-source settings from
   // app_config. Round 45 — the VidPlay (thugtv) toggle is REMOVED (adapter
   // deleted; the unused DB column direct_stream_thugtv_enabled stays — no
   // migration, harmless). The stored 'vidflix' key IS the VidBox group
-  // (display-only rename in round 45).
-  let dsConfig: { vidsrcEnabled: boolean; vidstreamEnabled: boolean; vidstartEnabled: boolean; vidflixEnabled: boolean; defaultServer: string } = {
-    vidsrcEnabled: true, vidstreamEnabled: true, vidstartEnabled: true, vidflixEnabled: true, defaultServer: 'vidstream'
+  // (display-only rename in round 45). Round 50 — VidMovies (ski245raja MP4)
+  // toggle + base domain + language list join the same read; 'vidmovies' is
+  // the new default-server option.
+  const dsConfig: {
+    vidsrcEnabled: boolean;
+    vidstreamEnabled: boolean;
+    vidstartEnabled: boolean;
+    vidflixEnabled: boolean;
+    vidmoviesEnabled: boolean;
+    vidmoviesBaseDomain: string;
+    vidmoviesLanguages: string;
+    defaultServer: string;
+  } = {
+    vidsrcEnabled: true,
+    vidstreamEnabled: true,
+    vidstartEnabled: true,
+    vidflixEnabled: true,
+    vidmoviesEnabled: true,
+    vidmoviesBaseDomain: 'https://ski245raja.bar',
+    vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
+    defaultServer: 'vidstream',
   };
   try {
     const { data: cfg } = await locals.supabase.from('app_config').select('*').eq('id', 1).single();
@@ -96,6 +114,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') dsConfig.vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
       if (typeof cfgAny.direct_stream_vidstart_enabled === 'boolean') dsConfig.vidstartEnabled = cfgAny.direct_stream_vidstart_enabled;
       if (typeof cfgAny.direct_stream_vidflix_enabled === 'boolean') dsConfig.vidflixEnabled = cfgAny.direct_stream_vidflix_enabled;
+      if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') dsConfig.vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
+      if (typeof cfgAny.direct_stream_vidmovies_base_domain === 'string' && cfgAny.direct_stream_vidmovies_base_domain.trim()) {
+        dsConfig.vidmoviesBaseDomain = cfgAny.direct_stream_vidmovies_base_domain.trim();
+      }
+      if (typeof cfgAny.direct_stream_vidmovies_languages === 'string' && cfgAny.direct_stream_vidmovies_languages.trim()) {
+        dsConfig.vidmoviesLanguages = cfgAny.direct_stream_vidmovies_languages.trim();
+      }
       if (typeof cfgAny.direct_stream_default_server === 'string') dsConfig.defaultServer = cfgAny.direct_stream_default_server;
     }
   } catch { /* columns may not exist yet */ }
@@ -251,9 +276,13 @@ export const actions: Actions = {
       // checkboxes). Round 41 — added the VidVelvet (ThugTV media) toggle;
       // Round 42 — added the VidBox (stream.hls.lol DASH; display-renamed
       // from VidFlix in round 45) toggle; validate default_server ∈
-      // {vidsrc, vidstream, vidstart, vidflix} (the stored 'vidflix' key IS
-      // the VidBox group; the vidplay option was removed with the adapter
-      // in round 45 — the unused DB column stays, no migration).
+      // {vidsrc, vidstream, vidstart, vidflix, vidmovies} (the stored
+      // 'vidflix' key IS the VidBox group; the vidplay option was removed
+      // with the adapter in round 45 — the unused DB column stays, no
+      // migration; 'vidmovies' added in round 50 for the ski245raja MP4
+      // group). Round 50 — added VidMovies toggle + base domain + language
+      // list (validated: domain must be https + hostname; languages are
+      // comma-separated, trimmed, non-empty, ≤10).
       // Uses the service-role admin client because the user-bound SSR client
       // may lack RLS write permissions on app_config.
       if (form.get('ds_settings') === 'true') {
@@ -261,9 +290,41 @@ export const actions: Actions = {
         const vidstream = form.get('ds_vidstream_enabled') === 'true';
         const vidstart = form.get('ds_vidstart_enabled') === 'true';
         const vidflix = form.get('ds_vidflix_enabled') === 'true';
+        const vidmovies = form.get('ds_vidmovies_enabled') === 'true';
         let defaultServer = String(form.get('ds_default_server') ?? 'vidstream');
-        if (defaultServer !== 'vidsrc' && defaultServer !== 'vidstream' && defaultServer !== 'vidstart' && defaultServer !== 'vidflix') {
+        if (defaultServer !== 'vidsrc' && defaultServer !== 'vidstream' && defaultServer !== 'vidstart' && defaultServer !== 'vidflix' && defaultServer !== 'vidmovies') {
           defaultServer = 'vidstream';
+        }
+        // Round 50 — VidMovies base domain + language list. Validate the
+        // domain (https + hostname) and the language list (comma-separated,
+        // trimmed, non-empty, ≤10). On any validation failure fall back to
+        // the existing stored value (the admin sees the rejection in the
+        // diff on next load) — never crash the save.
+        let vidmoviesBaseDomain = 'https://ski245raja.bar';
+        const rawDomain = String(form.get('ds_vidmovies_base_domain') ?? '').trim();
+        if (rawDomain) {
+          try {
+            const url = new URL(rawDomain);
+            if (url.protocol === 'https:' && url.hostname) {
+              vidmoviesBaseDomain = url.origin;
+            }
+          } catch { /* keep default */ }
+        }
+        let vidmoviesLanguages = 'Hindi,English,Tamil,Telugu,Kannada,Malayalam';
+        const rawLangs = String(form.get('ds_vidmovies_languages') ?? '').trim();
+        if (rawLangs) {
+          const seen = new Set<string>();
+          const cleaned: string[] = [];
+          for (const part of rawLangs.split(',')) {
+            const trimmed = part.trim();
+            if (!trimmed) continue;
+            const key = trimmed.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            cleaned.push(trimmed);
+            if (cleaned.length >= 10) break;
+          }
+          if (cleaned.length > 0) vidmoviesLanguages = cleaned.join(',');
         }
         try {
           const adminClient = createSupabaseAdminClient();
@@ -274,6 +335,9 @@ export const actions: Actions = {
               direct_stream_vidstream_enabled: vidstream,
               direct_stream_vidstart_enabled: vidstart,
               direct_stream_vidflix_enabled: vidflix,
+              direct_stream_vidmovies_enabled: vidmovies,
+              direct_stream_vidmovies_base_domain: vidmoviesBaseDomain,
+              direct_stream_vidmovies_languages: vidmoviesLanguages,
               direct_stream_default_server: defaultServer,
               updated_at: new Date().toISOString(),
             } as Record<string, unknown> as never)

@@ -120,6 +120,8 @@ export type SafeSourceMetadata = {
    * language, and per-quality URLs for the Vidstream grouped server list.
    * Round 42 — optional `protocol` ('hls' | 'dash'): VidFlix rows are DASH
    * (.mpd) manifests; absent means 'hls' (every pre-existing group).
+   * Round 50 — `protocol` extended with 'mp4': VidMovies rows are direct MP4
+   * files and take the NATIVE playback path (no hls.js, no Shaka).
    */
   servers?: Array<{
     url: string;
@@ -127,9 +129,9 @@ export type SafeSourceMetadata = {
     server?: string;
     language?: string;
     qualities?: Array<{ label: string; url: string }>;
-    protocol?: 'hls' | 'dash';
+    protocol?: 'hls' | 'dash' | 'mp4';
   }>;
-  /** Round 36/41/42/45 — default server ('vidstream' | 'vidsrc' | 'vidstart' | 'vidflix') for player preselection. */
+  /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidstart' | 'vidflix' | 'vidmovies') for player preselection. */
   defaultServer?: string;
 };
 
