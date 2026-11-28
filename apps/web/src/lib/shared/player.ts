@@ -103,7 +103,7 @@ export type PlayerServerOption = {
    * (one DASH .mpd per audio language — the VOD DASH engine); absent
    * means 'hls' (every pre-existing group — hls.js engine).
    * Round 50 — 'mp4' for VidMovies rows (direct MP4 files — the NATIVE
-   * playback path; never hls.js, never Shaka).
+   * playback path; never hls.js, never the VOD DASH engine).
    */
   protocol?: 'hls' | 'dash' | 'mp4';
 };

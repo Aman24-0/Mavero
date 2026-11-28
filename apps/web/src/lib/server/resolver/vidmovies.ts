@@ -16,7 +16,7 @@
  *     only a total failure errors.
  *
  * Rows are MP4 / H.264 (never HLS, never DASH). They MUST take the NATIVE
- * playback path — `hls.js` and Shaka must never touch them. `protocol: 'mp4'`
+ * playback path — `hls.js` and the VOD DASH engine must never touch them. `protocol: 'mp4'`
  * is set explicitly at both the adapter result and each server row (the Worker
  * URL has no .mp4 extension — `protocolForUrl()` would return `undefined`).
  *
@@ -256,7 +256,7 @@ export const vidmoviesAdapter: ProviderAdapter = {
     //    is 'mp4' explicitly (the Worker URL has no .mp4 extension —
     //    protocolForUrl() would return undefined). The metadata.protocol
     //    and each server row's protocol are both 'mp4' so the player's
-    //    native path takes over (hls.js and Shaka must never touch it).
+    //    native path takes over (hls.js and the VOD DASH engine must never touch it).
     return {
       type: 'direct',
       url: rows[0]!.url,

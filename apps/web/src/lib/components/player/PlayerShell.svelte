@@ -219,7 +219,7 @@
   // Round 36 D — per-server-entry qualities (for Vidstream language entries).
   // Round 42 — optional per-entry protocol: 'dash' for VidBox rows, absent
   // ('hls') for every pre-existing group. Round 50 — 'mp4' added for VidMovies
-  // rows (direct MP4 — the NATIVE playback path; never hls.js, never Shaka).
+  // rows (direct MP4 — the NATIVE playback path; never hls.js, never the VOD DASH engine).
   let selectedServerEntry: { url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' | 'mp4' } | undefined;
   let serverQualities: Array<{ label: string; url: string }> = [];
   let serverFallbackTried: string[] = [];

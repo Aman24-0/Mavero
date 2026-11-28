@@ -121,7 +121,7 @@ export type SafeSourceMetadata = {
    * Round 42 — optional `protocol` ('hls' | 'dash'): VidFlix rows are DASH
    * (.mpd) manifests; absent means 'hls' (every pre-existing group).
    * Round 50 — `protocol` extended with 'mp4': VidMovies rows are direct MP4
-   * files and take the NATIVE playback path (no hls.js, no Shaka).
+   * files and take the NATIVE playback path (no hls.js, no VOD DASH engine).
    */
   servers?: Array<{
     url: string;

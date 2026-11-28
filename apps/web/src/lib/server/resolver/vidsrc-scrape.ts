@@ -80,7 +80,7 @@ import { vidstartAdapter } from './vidstart';
 import { vidboxAdapter } from './vidbox';
 // Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as the
 // FIFTH member, appended LAST. Each row is a direct MP4 file (protocol 'mp4')
-// for one audio language; playback takes the NATIVE path (no hls.js, no Shaka).
+// for one audio language; playback takes the NATIVE path (no hls.js, no VOD DASH engine).
 // Gated by direct_stream_vidmovies_enabled in app_config (default true).
 import { vidmoviesAdapter } from './vidmovies';
 
@@ -437,7 +437,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // VidMovies (ski245raja MP4) — round 50. If VidMovies failed (or was
     // disabled → resolved to null), omit its rows entirely (never block the
     // other groups). Each row is a direct MP4 file (protocol 'mp4') for one
-    // audio language; playback takes the NATIVE path (no hls.js, no Shaka).
+    // audio language; playback takes the NATIVE path (no hls.js, no VOD DASH engine).
     // A SOURCE_DISABLED rejection (the toggle is off) is treated as "group
     // absent" — the warn line is intentionally suppressed (not a real error).
     const vidmoviesResult = vmvOut.status === 'fulfilled' ? vmvOut.value : null;
