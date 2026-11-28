@@ -341,7 +341,7 @@ function section_registry(): void {
   const unifiedSql = read(`supabase/migrations/${unifiedMigration}`);
   const unifiedSqlNoComments = unifiedSql.replace(/--[^\n]*/g, '');
   ok(
-    added.length === 32
+    added.length === 33
       && added.includes(migrationName)
       && added.includes(phase2Migration)
       && added.includes(phase3Migration)
@@ -391,8 +391,14 @@ function section_registry(): void {
       // 2026-11: Vidly provider migration (insert-only registry row).
       && added.includes('20261126000000_vidly_provider.sql')
       // 2026-11 round 37: VidPlay (NovaHD) app_config toggle column.
-      && added.includes('20261127000000_vidplay_source.sql'),
-    `§A10: exactly the CS-5 + Phase 2 + Phase 3 + FINAL TASK + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source migrations were added (${added.join(', ') || 'none'})`,
+      && added.includes('20261127000000_vidplay_source.sql')
+      // 2026-11 round 50: VidMovies (ski245raja MP4) DirectStream group —
+      // three additive app_config columns (toggle + base domain + language
+      // list) plus documentation-only notes appends on the existing
+      // DirectStream provider/source rows. No new tables, no registry
+      // surface, no download_providers reference.
+      && added.includes('20261128000000_direct_stream_vidmovies.sql'),
+    `§A10: exactly the CS-5 + Phase 2 + Phase 3 + FINAL TASK + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source + DirectStream-vidmovies migrations were added (${added.join(', ') || 'none'})`,
   );
   // VIDRIFT (sanctioned): insert-only registration — no destructive verbs,
   // no download_providers / registry-table references.

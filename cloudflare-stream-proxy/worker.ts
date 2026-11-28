@@ -76,7 +76,11 @@
 // 2026-11 round 48 — schooling.cfd is the alternate multi-CDN edge stream.hls.lol hands out
 // (paths look like /edge-<id>/hm-decoy/dash/...). Not allowlisting it made the Worker 403 every
 // DASH segment (shaka error 1001).
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'stream.hls.lol', 'sacdn.hakunaymatata.com', 'cacdn.hakunaymatata.com', 'schooling.cfd'];
+// 2026-11 round 50 — VidMovies (ski245raja MP4): the page is on ski245raja.bar
+// and the MP4 files are served from video.ski245raja.site. Both must be in the
+// allowlist so the Worker can fetch the page (server-side scrape) and proxy the
+// MP4 playback (Range-passthrough for files 1 GB+).
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'stream.hls.lol', 'sacdn.hakunaymatata.com', 'cacdn.hakunaymatata.com', 'schooling.cfd', 'ski245raja.bar', 'ski245raja.site'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -126,7 +130,13 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
         { suffix: 'stellarconductornexus.com', referer: 'https://vidsrc.party/', origin: 'https://vidsrc.party' },
         // VidCore — the API + its manifests must carry the vidcore.org
         // identity (Referer https://vidcore.org/ + Origin https://vidcore.org).
-        { suffix: 'vidcore.org', referer: 'https://vidcore.org/', origin: 'https://vidcore.org' }
+        { suffix: 'vidcore.org', referer: 'https://vidcore.org/', origin: 'https://vidcore.org' },
+        // 2026-11 round 50 — VidMovies (ski245raja MP4): the video CDN
+        // (video.ski245raja.site) requires the page origin's Referer +
+        // Origin (https://ski245raja.bar/) and ignores the request's own
+        // `&r=` — forced identity guarantees the right headers are sent on
+        // every Range request (seeking for files 1 GB+).
+        { suffix: 'ski245raja.site', referer: 'https://ski245raja.bar/', origin: 'https://ski245raja.bar' }
 ];
 
 const BROWSER_UA =

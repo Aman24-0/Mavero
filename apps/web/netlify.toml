@@ -113,6 +113,16 @@
     # ZXCStream zxcstream.cc) need NO entry: frame-src * deliberately covers
     # admin-configured provider embeds (see the frame-src rationale above).
     #
+    # NOTE on VidMovies (2026-11 round 50): the ski245raja MP4 source plays
+    # through the Cloudflare Worker proxy (PUBLIC_STREAM_PROXY_URL), so it
+    # already matches `https://*.workers.dev` in media-src/connect-src. The
+    # video CDN `https://*.ski245raja.site` is added to media-src AND
+    # connect-src as a fallback for the rare case where the Worker is NOT
+    # configured and the in-app /api/livetv/stream-proxy fallback is used
+    # (same-origin — covered by 'self'); the explicit entry covers any
+    # browser-direct media element load that bypasses the proxy. The origin
+    # is the adapter's fixed HTTPS constant (never user input).
+    #
     # NOTE on Umami Cloud (Phase 1, deploy follow-up 2026-11): the analytics
     # tracker is an EXTERNAL script from the FIXED origin
     # https://cloud.umami.is/script.js (src/app.html) and it beacons page
@@ -129,7 +139,7 @@
     # The website id itself ships via PUBLIC_UMAMI_WEBSITE_ID — see
     # .env.example. Adding these origins reveals nothing new: both are
     # already public constants of the deployed analytics vendor.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; media-src 'self' https://*.workers.dev https://zcdn.bluevelvet.space https://ha.vixolity.com; font-src 'self'; connect-src 'self' https://*.workers.dev https://*.supabase.co https://image.tmdb.org https://zcdn.bluevelvet.space https://ha.vixolity.com https://sub.vdrk.site https://api.theintrodb.org https://gateway.umami.is; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; media-src 'self' https://*.workers.dev https://zcdn.bluevelvet.space https://ha.vixolity.com https://*.ski245raja.site; font-src 'self'; connect-src 'self' https://*.workers.dev https://*.supabase.co https://image.tmdb.org https://zcdn.bluevelvet.space https://ha.vixolity.com https://sub.vdrk.site https://api.theintrodb.org https://gateway.umami.is https://*.ski245raja.site; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 
 [[headers]]
   for = "/sw.js"

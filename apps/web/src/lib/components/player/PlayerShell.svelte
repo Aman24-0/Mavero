@@ -218,8 +218,9 @@
   let selectedServer = '';
   // Round 36 D — per-server-entry qualities (for Vidstream language entries).
   // Round 42 — optional per-entry protocol: 'dash' for VidBox rows, absent
-  // ('hls') for every pre-existing group.
-  let selectedServerEntry: { url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' } | undefined;
+  // ('hls') for every pre-existing group. Round 50 — 'mp4' added for VidMovies
+  // rows (direct MP4 — the NATIVE playback path; never hls.js, never the VOD DASH engine).
+  let selectedServerEntry: { url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' | 'mp4' } | undefined;
   let serverQualities: Array<{ label: string; url: string }> = [];
   let serverFallbackTried: string[] = [];
   // Round 58 (J1) — the non-blocking SERVER-FALLBACK NOTICE ("VidVelvet
@@ -551,11 +552,16 @@
   //   * a server row is selected → the row's own protocol wins ('hls' when
   //     the entry carries none — every pre-existing group);
   //   * no row selected → the source-level metadata.protocol (the primary
-  //     URL's group), forwarded ONLY for hls/dash so MP4/file/unknown keep
+  //     URL's group), forwarded ONLY for hls/dash/mp4 so file/unknown keep
   //     the viewport's existing derivation (native path, unchanged).
+  // Round 50 — 'mp4' added so VidMovies rows route to the NATIVE playback
+  // path (isHlsMediaSource returns false on `metadata.protocol === 'mp4'`).
   $: playerMediaProtocol = selectedServer
-    ? (selectedServerEntry?.protocol === 'dash' ? 'dash' : 'hls')
-    : (source?.metadata?.protocol === 'hls' || source?.metadata?.protocol === 'dash' ? source.metadata.protocol : null);
+    ? (selectedServerEntry?.protocol === 'dash' ? 'dash'
+       : selectedServerEntry?.protocol === 'mp4' ? 'mp4'
+       : 'hls')
+    : (source?.metadata?.protocol === 'hls' || source?.metadata?.protocol === 'dash' || source?.metadata?.protocol === 'mp4'
+       ? source.metadata.protocol : null);
   $: subtitles = source?.subtitles ?? [];
   $: selectedQualityOption = qualities.find((quality) => quality.url === selectedQuality) as PlayerQualityOption | undefined;
   // Phase 10: compat override — when a compatibility session succeeds, the
@@ -592,7 +598,7 @@
   // 'vidstart'/'vidflix' (internal; VidPlay/'vidplay' was deleted in round 45);
   // the LABELS are the display names the resolver stamps on the server tags
   // (VidVelvet / VidBox).
-  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidstart: 'VidVelvet', vidflix: 'VidBox', vidsrc: 'Vidsrc' };
+  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidstart: 'VidVelvet', vidflix: 'VidBox', vidsrc: 'Vidsrc', vidmovies: 'VidMovies' };
   // Round 58 (J1) — a hinted group with NO entry for THIS title (e.g. the
   // VidVelvet default on a title VidVelvet simply does not carry) is a
   // NORMAL MISS, never an error: preselect servers[0] SILENTLY so playback

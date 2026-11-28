@@ -102,8 +102,10 @@ export type PlayerServerOption = {
    * Round 42 — the entry's playback protocol. 'dash' for VidFlix rows
    * (one DASH .mpd per audio language — the VOD DASH engine); absent
    * means 'hls' (every pre-existing group — hls.js engine).
+   * Round 50 — 'mp4' for VidMovies rows (direct MP4 files — the NATIVE
+   * playback path; never hls.js, never the VOD DASH engine).
    */
-  protocol?: 'hls' | 'dash';
+  protocol?: 'hls' | 'dash' | 'mp4';
 };
 
 /**
@@ -184,10 +186,10 @@ export type PlayerSource = {
       server?: string;
       language?: string;
       qualities?: Array<{ label: string; url: string }>;
-      /** Round 42 — per-entry protocol ('hls' | 'dash'); absent = 'hls'. */
-      protocol?: 'hls' | 'dash';
+      /** Round 42 — per-entry protocol ('hls' | 'dash'); absent = 'hls'. Round 50 — 'mp4' added for VidMovies rows. */
+      protocol?: 'hls' | 'dash' | 'mp4';
     }>;
-    /** Round 36/41/42/45 — default server ('vidstream' | 'vidsrc' | 'vidstart' | 'vidflix') for preselection. */
+    /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidstart' | 'vidflix' | 'vidmovies') for preselection. */
     defaultServer?: string;
   };
   error?: {

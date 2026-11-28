@@ -417,6 +417,14 @@
   // round 45) toggle, same pattern as the other DirectStream toggles.
   // svelte-ignore state_referenced_locally
   let dsVidflixEnabled = $state(data.dsConfig?.vidflixEnabled ?? true);
+  // Round 50 — VidMovies (ski245raja MP4) toggle + base domain + language
+  // list, same pattern as the other DirectStream toggles.
+  // svelte-ignore state_referenced_locally
+  let dsVidmoviesEnabled = $state(data.dsConfig?.vidmoviesEnabled ?? true);
+  // svelte-ignore state_referenced_locally
+  let dsVidmoviesBaseDomain = $state(data.dsConfig?.vidmoviesBaseDomain ?? 'https://ski245raja.bar');
+  // svelte-ignore state_referenced_locally
+  let dsVidmoviesLanguages = $state(data.dsConfig?.vidmoviesLanguages ?? 'Hindi,English,Tamil,Telugu,Kannada,Malayalam');
   // svelte-ignore state_referenced_locally
   let dsDefaultServer = $state(data.dsConfig?.defaultServer ?? 'vidstream');
   const storedSourceIconExists = $derived(Boolean(typeof editingSource?.icon === 'string' && editingSource.icon.trim()));
@@ -1194,11 +1202,26 @@
             <input type="checkbox" name="ds_vidflix_enabled" value="true" checked={dsVidflixEnabled} onchange={() => dsVidflixEnabled = !dsVidflixEnabled} />
           </label>
           <label class="a2-field">
+            <span>VidMovies (ski245raja MP4)</span>
+            <input type="checkbox" name="ds_vidmovies_enabled" value="true" checked={dsVidmoviesEnabled} onchange={() => dsVidmoviesEnabled = !dsVidmoviesEnabled} />
+          </label>
+          <label class="a2-field">
+            <span>VidMovies Base Domain</span>
+            <input type="text" name="ds_vidmovies_base_domain" value={dsVidmoviesBaseDomain} placeholder="https://ski245raja.bar" />
+            <span class="a2-field-hint">The ski245raja page domain (https + hostname). Default: https://ski245raja.bar</span>
+          </label>
+          <label class="a2-field">
+            <span>VidMovies Languages</span>
+            <input type="text" name="ds_vidmovies_languages" value={dsVidmoviesLanguages} placeholder="Hindi,English,Tamil,Telugu,Kannada,Malayalam" />
+            <span class="a2-field-hint">Comma-separated languages for SERIES (one fetch per language). Case-sensitive, capitalised. Max 10.</span>
+          </label>
+          <label class="a2-field">
             <span>Default Server</span>
             <select name="ds_default_server" bind:value={dsDefaultServer}>
               <option value="vidstream">Vidstream (Rivestream API)</option>
               <option value="vidstart">VidVelvet (ThugTV media API)</option>
               <option value="vidflix">VidBox (stream.hls.lol DASH)</option>
+              <option value="vidmovies">VidMovies (ski245raja MP4)</option>
               <option value="vidsrc">Vidsrc (vidsrc.party scrape)</option>
             </select>
           </label>

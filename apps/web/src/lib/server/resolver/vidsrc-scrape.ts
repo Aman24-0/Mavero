@@ -78,6 +78,11 @@ import { scrapeVidsrc, ScraperError, DEFAULT_SCRAPER_CONFIG } from '$lib/server/
 import { rivestreamAdapter } from './rivestream';
 import { vidstartAdapter } from './vidstart';
 import { vidboxAdapter } from './vidbox';
+// Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as the
+// FIFTH member, appended LAST. Each row is a direct MP4 file (protocol 'mp4')
+// for one audio language; playback takes the NATIVE path (no hls.js, no VOD DASH engine).
+// Gated by direct_stream_vidmovies_enabled in app_config (default true).
+import { vidmoviesAdapter } from './vidmovies';
 
 export const VIDSRC_SCRAPE_ADAPTER_ID = 'vidsrc-scrape' as const;
 
@@ -208,6 +213,10 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // round 45) toggle + 'vidflix' default server. The stored config key
     // stays the internal 'vidflix' (direct_stream_vidflix_enabled — display-only rename).
     let vidboxEnabled = true;
+    // Round 50 — VidMovies (ski245raja MP4) toggle + 'vidmovies' default server.
+    // Each row is a direct MP4 file (protocol 'mp4'); playback takes the native
+    // path. Gated by direct_stream_vidmovies_enabled (default true).
+    let vidmoviesEnabled = true;
     let defaultServerPref = 'vidstream';
     try {
       const client = createSupabaseAdminClient();
@@ -222,9 +231,10 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
         if (typeof cfgAny.direct_stream_vidstart_enabled === 'boolean') vidstartEnabled = cfgAny.direct_stream_vidstart_enabled;
         if (typeof cfgAny.direct_stream_vidflix_enabled === 'boolean') vidboxEnabled = cfgAny.direct_stream_vidflix_enabled;
+        if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
         if (typeof cfgAny.direct_stream_default_server === 'string') {
           const val = cfgAny.direct_stream_default_server;
-          if (val === 'vidstream' || val === 'vidsrc' || val === 'vidstart' || val === 'vidflix') defaultServerPref = val;
+          if (val === 'vidstream' || val === 'vidsrc' || val === 'vidstart' || val === 'vidflix' || val === 'vidmovies') defaultServerPref = val;
         }
       }
     } catch {
@@ -254,7 +264,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // that fails validation is dropped, never coerced. The label composes
     // the server name with its audio language ("Tethys (English)",
     // "Enceladus (Hindi)") — the celestial roster's per-server language.
-    const servers: Array<{ url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' }> = [];
+    const servers: Array<{ url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' | 'mp4' }> = [];
 
     // Round 56 (H3) — the Vidsrc scrape runs INSIDE the same Promise.allSettled
     // as the adapter groups, so ALL FIVE resolves run CONCURRENTLY. The old
@@ -273,7 +283,10 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     //     are unchanged. The adapters themselves are untouched.
     let rivestreamSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
     let vidflixSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
-    const [vidsrcOut, rivOut, vidOut, flxOut] = await Promise.allSettled([
+    // Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as
+    // the FIFTH member, appended LAST. Each row is a direct MP4 file (protocol
+    // 'mp4'); the merge is non-blocking (a failure logs one warn line).
+    const [vidsrcOut, rivOut, vidOut, flxOut, vmvOut] = await Promise.allSettled([
       vidsrcEnabled
         ? scrapeVidsrc(
             tmdbId,
@@ -286,6 +299,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       vidstreamEnabled ? rivestreamAdapter.resolve(context) : Promise.resolve(null),
       vidstartEnabled ? vidstartAdapter.resolve(context) : Promise.resolve(null),
       vidboxEnabled ? vidboxAdapter.resolve(context) : Promise.resolve(null),
+      vidmoviesEnabled ? vidmoviesAdapter.resolve(context) : Promise.resolve(null),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
@@ -420,30 +434,61 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       console.warn('[direct-stream] vidbox merge failed —', flxOut.reason instanceof Error ? flxOut.reason.message : String(flxOut.reason));
     }
 
-    // Round 36 A4 / Round 41/42/45 — temporary diagnostic: log the server
-    // count + group breakdown (four groups after the round 45 VidPlay
-    // removal + VidFlix→VidBox display rename — the filter matches the
-    // RENAMED server tags).
+    // VidMovies (ski245raja MP4) — round 50. If VidMovies failed (or was
+    // disabled → resolved to null), omit its rows entirely (never block the
+    // other groups). Each row is a direct MP4 file (protocol 'mp4') for one
+    // audio language; playback takes the NATIVE path (no hls.js, no VOD DASH engine).
+    // A SOURCE_DISABLED rejection (the toggle is off) is treated as "group
+    // absent" — the warn line is intentionally suppressed (not a real error).
+    const vidmoviesResult = vmvOut.status === 'fulfilled' ? vmvOut.value : null;
+    if (vidmoviesResult?.metadata?.servers) {
+      for (const srv of vidmoviesResult.metadata.servers) {
+        if (servers.length >= 28) break;
+        servers.push({
+          url: srv.url,
+          label: srv.label,
+          server: srv.server,
+          language: srv.language,
+          protocol: srv.protocol,
+        });
+      }
+    }
+    if (vmvOut.status === 'rejected') {
+      const reason = vmvOut.reason;
+      // SOURCE_DISABLED is the toggle-off path — not a real failure, do not
+      // warn. Every other rejection is a real failure and logs one warn line.
+      if (!(reason instanceof ResolverError && reason.code === 'SOURCE_DISABLED')) {
+        console.warn('[direct-stream] vidmovies merge failed —', reason instanceof Error ? reason.message : String(reason));
+      }
+    }
+
+    // Round 36 A4 / Round 41/42/45/50 — temporary diagnostic: log the server
+    // count + group breakdown (five groups after round 50 — Vidsrc, Vidstream,
+    // VidVelvet, VidBox, VidMovies — the filter matches the RENAMED server
+    // tags).
     const vidsrcCount = servers.filter((s) => (s.server || 'Vidsrc') === 'Vidsrc').length;
     const vidstreamCount = servers.filter((s) => s.server === 'Vidstream').length;
     const vidvelvetCount = servers.filter((s) => s.server === 'VidVelvet').length;
     const vidboxCount = servers.filter((s) => s.server === 'VidBox').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidBox:', vidboxCount, ')');
+    const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidBox:', vidboxCount, 'VidMovies:', vidmoviesCount, ')');
 
     // Round 36 — determine the primary URL. If Vidsrc is available, use its
     // first source. If only Vidstream is available, use the first Vidstream
     // server's URL.
     // Round 42 — the primary's PROTOCOL follows its group: 'dash' when the
     // primary URL comes from the VidBox group (servers[0] is a VidBox
-    // row), else 'hls' as before — never hardcoded, because a server
-    // switch (hls ↔ dash) honours the selected entry's own protocol.
+    // row), 'mp4' when it comes from the VidMovies group, else 'hls' as
+    // before — never hardcoded, because a server switch (hls ↔ dash ↔ mp4)
+    // honours the selected entry's own protocol.
     let primaryUrl: string;
-    let primaryProtocol: 'hls' | 'dash' = 'hls';
+    let primaryProtocol: 'hls' | 'dash' | 'mp4' = 'hls';
     if (firstSource) {
       primaryUrl = buildPlaybackUrl(firstSource.url, resultReferer);
     } else if (servers.length > 0) {
       primaryUrl = servers[0].url;
       if (servers[0].server === 'VidBox') primaryProtocol = 'dash';
+      else if (servers[0].server === 'VidMovies') primaryProtocol = 'mp4';
     } else {
       throw new ResolverError('RESOLUTION_UNAVAILABLE');
     }
@@ -470,18 +515,22 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         providerName: context.config.provider.name,
         sourceName: context.config.source.name,
         protocol: primaryProtocol,
-        // Round 36 C / Round 41/42/45 — the default server from app_config, clamped
+        // Round 36 C / Round 41/42/45/50 — the default server from app_config, clamped
         // to an enabled source: if the configured default is disabled, fall
-        // back to the other enabled one. Clamp order: vidflix → vidstart →
-        // vidstream → vidsrc; the final fallback is unchanged. (The stored
-        // 'vidflix' key IS the VidBox group — display-only rename in round 45.)
+        // back to the other enabled one. Clamp order: vidmovies → vidflix →
+        // vidstart → vidstream → vidsrc; the final fallback is unchanged. (The
+        // stored 'vidflix' key IS the VidBox group — display-only rename in
+        // round 45. 'vidmovies' IS the VidMovies group — added in round 50.)
         defaultServer: (() => {
+          if (defaultServerPref === 'vidmovies' && vidmoviesEnabled) return 'vidmovies';
           if (defaultServerPref === 'vidflix' && vidboxEnabled) return 'vidflix';
           if (defaultServerPref === 'vidstart' && vidstartEnabled) return 'vidstart';
           if (defaultServerPref === 'vidstream' && vidstreamEnabled) return 'vidstream';
           if (defaultServerPref === 'vidsrc' && vidsrcEnabled) return 'vidsrc';
           // Configured default is disabled — fall back to the other enabled one.
-          return vidstreamEnabled ? 'vidstream' : 'vidsrc';
+          if (vidmoviesEnabled) return 'vidmovies';
+          if (vidstreamEnabled) return 'vidstream';
+          return 'vidsrc';
         })(),
         // Round 32/33 — ALL VidCore celestial servers (Earth / Tethys /
         // Enceladus / … with their per-server audio language on the label).
