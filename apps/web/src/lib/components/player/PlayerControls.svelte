@@ -1163,16 +1163,19 @@
   /* Round 54 (B2) — the body is now a fixed flex container (bodyFixed), so the
      two-pane owns the scrolling. The rail and the list scroll INDEPENDENTLY.
      Round 55 (B) — dropped the circular height: 100% (the pane now fills the
-     fixed body via flex: 1 1 auto). */
-  .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; }
-  .server-rail-wrap { flex: 0 0 132px; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+     fixed body via flex: 1 1 auto).
+     Round 56 (A) — height: 100% + overflow: hidden on the pane and both panes
+     so the height chain is bounded at every level and nothing paints outside
+     the panel. */
+  .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; height: 100%; overflow: hidden; }
+  .server-rail-wrap { flex: 0 0 132px; height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .rail-label { display: block; padding: 4px 10px 8px 12px; color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .server-rail { display: flex; flex-direction: column; gap: 2px; }
   .rail-item { position: relative; display: block; min-height: 36px; padding: 8px 10px 8px 14px; border: 0; border-radius: 12px; color: rgba(255, 255, 255, 0.72); background: transparent; cursor: pointer; text-align: left; font: inherit; font-size: 13px; font-weight: 600; transition: color var(--motion-fast) var(--pl-ease), background var(--motion-fast) var(--pl-ease); }
   .rail-item:hover, .rail-item:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.05); }
   .rail-item.active { color: #fff; background: rgba(255, 255, 255, 0.06); }
   .rail-item.active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 1px; background: #fff; }
-  .server-list { flex: 1 1 auto; min-width: 0; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .server-list { flex: 1 1 auto; min-width: 0; height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .server-list .option-list { gap: 0; }
   .server-list .option-row { min-height: 56px; border-radius: 12px; }
   .server-list .option-row + .option-row { box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.08); }
@@ -1251,6 +1254,23 @@
        compact rule — round 52 F4 moved it with the component). */
     .paused-zone { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 12px; }
     .paused-zone > :global(.paused-card) { position: static; }
+  }
+  /* Round 56 (B) — portrait: icon-only controls. The selected value text is
+     what pushes the row past the viewport once the audio chip appears
+     (fullscreen was clipped at 360-430px). Landscape keeps its labels/values
+     unchanged (the landscape band below). */
+  @media (max-width: 640px) and (orientation: portrait) {
+    .select-control { padding: 0 9px; gap: 0; }
+    .select-control .chip-label,
+    .select-control .chip-value { display: none; }
+    .select-control.subtitles,
+    .select-control.quality,
+    .select-control.server,
+    .select-control.audio,
+    .select-control.speed { max-width: none; }
+    .secondary-row { gap: 5px; }
+    .left-controls { gap: 5px; }
+    .right-controls { gap: 3px; }
   }
   /* (The Up-next card's reduced-motion rule moved with the card into
      PlayerUpNextCard.svelte — round 52 F4.) */

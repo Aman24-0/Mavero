@@ -275,6 +275,10 @@
     const signature = JSON.stringify(payload);
     if (signature === engineQualitySignature) return;
     engineQualitySignature = signature;
+    // Round 56 (D) — URL-free diagnostic: the engine's track counts so the
+    // logs can tell whether the client loses the track list after a source
+    // switch (the series Audio chip appears/disappears asymmetry).
+    console.info('[player] engine tracks', { levels: payload.options.length, audio: payload.audioTracks.length });
     dispatch('enginequality', payload);
   }
 

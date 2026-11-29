@@ -155,8 +155,11 @@
   /* Round 55 (B) — a two-pane body needs a DEFINITE height: the rail and the
      list scroll independently, so the surface can no longer size to content.
      Without this the 1fr grid row collapses to 0 (its children have
-     min-height: 0) and the whole sheet shrinks to the header. */
-  .player-option-sheet.fixed-body { height: min(70dvh, 560px); }
+     min-height: 0) and the whole sheet shrinks to the header.
+     Round 56 (A) — the surface is a HARD CLIP: no child may ever paint
+     outside the rounded panel (a two-pane body whose height chain leaked
+     showed the rows on top of the video). */
+  .player-option-sheet.fixed-body { height: min(70dvh, 560px); max-height: min(70dvh, 560px); overflow: hidden; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; }
   .sheet-head .eyebrow { color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.06); cursor: pointer; }
@@ -169,8 +172,10 @@
      so a child (the server two-pane) can own the scrolling. The rail and the
      list then scroll INDEPENDENTLY — switching groups never needs a scroll
      back to the top. Round 55 (B) — flex: 1 1 auto so the body fills the
-     definite-height surface. */
-  .sheet-body.fixed { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+     definite-height surface. Round 56 (A) — height: 0 + flex: 1 1 auto is the
+     reliable way to make a flex child take exactly the leftover grid row and
+     never grow past it. */
+  .sheet-body.fixed { flex: 1 1 auto; min-height: 0; height: 0; overflow: hidden; display: flex; flex-direction: column; }
   @keyframes option-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
   @keyframes option-sheet-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes option-sheet-out { to { opacity: 0; } }

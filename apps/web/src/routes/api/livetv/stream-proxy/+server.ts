@@ -254,6 +254,15 @@ export const GET: RequestHandler = async ({ request, url, locals }) => {
                         return new Response(null, { status: response.status, headers: { ...CORS_HEADERS } });
                 }
                 const text = await response.text();
+                // Round 56 (D) — URL-free diagnostic: the manifest's rendition counts so
+                // the logs can tell a master with audio renditions from a plain media
+                // playlist (the series Audio chip appears/disappears asymmetry).
+                try {
+                        const audioRenditions = (text.match(/#EXT-X-MEDIA:TYPE=AUDIO/gi) ?? []).length;
+                        const variants = (text.match(/#EXT-X-STREAM-INF/gi) ?? []).length;
+                        const subtitles = (text.match(/#EXT-X-MEDIA:TYPE=SUBTITLES/gi) ?? []).length;
+                        console.info('[stream-proxy] hls manifest', { audioRenditions, variants, subtitles });
+                } catch { /* diagnostics must never break playback */ }
                 // Embed the SAME referer on every rewritten URI so segments replay it.
                 return new Response(rewriteHlsManifest(text, finalUrl.toString(), referer), {
                         status: 200,

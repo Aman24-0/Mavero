@@ -93,11 +93,11 @@ console.log('\n§2 — G2: server sheet glass treatment (two-pane layout unchang
   // Round 54 (B2) — the two-pane now scrolls INDEPENDENTLY (bodyFixed). The
   // rail and the list each own their overflow; the rail dropped position: sticky
   // (it no longer shares a scrollport with the list).
-  // Round 55 (B) — the two-pane now has a DEFINITE height (fixed-body). The
-  // server-pane dropped height: 100% (circular) for flex: 1 1 auto; the
-  // rail-wrap dropped max-height: 100% (the pane fills the fixed body).
-  ok(/\.server-pane \{ display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; \}/.test(controls) && /\.server-rail-wrap \{ flex: 0 0 132px; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; \}/.test(controls), '2c. the two-pane fills the fixed body (flex: 1 1 auto) — rail + list scroll independently (round 55 B)');
-  ok(/class="server-rail" role="tablist" aria-label="Server groups"/.test(controls) && /server-rail-wrap/.test(controls) && /\.server-list \{ flex: 1 1 auto; min-width: 0; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; \}/.test(controls), '2d. the rail tablist + the list pane are untouched (the list scrolls on its own)');
+  // Round 56 (A) — the height chain is bounded at every level: the surface
+  // has a definite height + overflow: hidden; the server-pane has height: 100%
+  // + overflow: hidden; both panes have height: 100% + overflow-x: hidden.
+  ok(/\.server-pane \{ display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; height: 100%; overflow: hidden; \}/.test(controls) && /\.server-rail-wrap \{ flex: 0 0 132px; height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; \}/.test(controls), '2c. the two-pane height chain is bounded (height: 100% + overflow: hidden at every level — round 56 A)');
+  ok(/class="server-rail" role="tablist" aria-label="Server groups"/.test(controls) && /server-rail-wrap/.test(controls) && /\.server-list \{ flex: 1 1 auto; min-width: 0; height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; \}/.test(controls), '2d. the rail tablist + the list pane are untouched (the list scrolls on its own)');
   // The rail items adopt the G1 chip language.
   ok(/\.rail-item \{ position: relative; display: block; min-height: 36px; padding: 8px 10px 8px 14px; border: 0; border-radius: 12px; color: rgba\(255, 255, 255, 0\.72\);/.test(controls), '2e. the rail items: 36px tall, radius 12, 72% white — the G1 chip language');
   ok(/font-size: 13px;\s*font-weight: 600;/.test(controls.slice(controls.indexOf('.rail-item {'), controls.indexOf('.rail-item.active::before'))), '2f. the rail label is 13px/600');

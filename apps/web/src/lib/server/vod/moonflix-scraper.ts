@@ -61,6 +61,7 @@
  */
 
 import { ScraperError } from './vidsrc-scraper';
+import { isInAppProxyOnlyUrl } from '$lib/shared/livetv-proxy';
 
 /** The scraper's config — sourced from `app_config` (admin-editable). */
 export type MoonflixConfig = {
@@ -82,6 +83,14 @@ export const MOONFLIX_REFERER = 'https://embed.filmu.in/';
 
 /** One resolved HLS source (the master playlist URL + its quality label). */
 export type MoonflixSource = { url: string; quality?: string };
+
+/** Round 56 (D) — the manifest kind, discovered by probing. 'master' carries
+ *  EXT-X-STREAM-INF variants + EXT-X-MEDIA:TYPE=AUDIO renditions; 'media' is a
+ *  plain media playlist with audio muxed in. */
+export type MoonflixSourceKind = 'master' | 'media';
+
+/** Round 56 (D) — a source + its probed kind + whether it has audio renditions + probe status. */
+export type MoonflixProbedSource = MoonflixSource & { kind: MoonflixSourceKind; audioRenditions: number; status: 'ok' | 'stale' };
 
 // ---------------------------------------------------------------------------
 // In-memory cache (3-minute TTL, bounded to 200 entries)
@@ -252,6 +261,28 @@ export function parseMoonflixResponse(json: unknown): MoonflixSource | null {
         return { url, quality };
 }
 
+/**
+ * Round 56 (D) — parses ALL valid sources from the API response (not just
+ * `sources[0]`). Each entry is validated the same way as
+ * `parseMoonflixResponse`. Returns an empty array when the response is a miss
+ * or no URL is usable.
+ */
+export function parseAllMoonflixSources(json: unknown): MoonflixSource[] {
+        if (!json || typeof json !== 'object') return [];
+        const payload = json as MoonflixApiResponse;
+        if (payload.available === false) return [];
+        const sources = Array.isArray(payload.sources) ? payload.sources : [];
+        const results: MoonflixSource[] = [];
+        for (const entry of sources) {
+                if (!entry || typeof entry !== 'object') continue;
+                const url = typeof entry.url === 'string' ? entry.url.trim() : '';
+                if (!url || !isValidHlsUrl(url)) continue;
+                const quality = typeof entry.quality === 'string' && entry.quality.trim() ? entry.quality.trim() : undefined;
+                results.push({ url, quality });
+        }
+        return results;
+}
+
 // ---------------------------------------------------------------------------
 // The fetcher
 // ---------------------------------------------------------------------------
@@ -325,6 +356,120 @@ function classifyError(outcomes: FetchOutcome[]): ScraperError {
 }
 
 // ---------------------------------------------------------------------------
+// Round 56 (C+D) — playlist probe + source selection
+// ---------------------------------------------------------------------------
+
+const PROBE_TIMEOUT_MS = 8_000;
+
+/**
+ * Round 56 (C) — probes a playlist URL server-side. The Moonflix API caches a
+ * resolved URL for up to 24 h, but the CDN's signed token expires much sooner;
+ * a cached stale URL 403s in the player (the user had to retry 3-4 times before
+ * the API refreshed).
+ *
+ * Returns `'ok'` for 200/206 (the token is fresh), `'stale'` for 401/403/404/410
+ * (the token is dead), and `'ok'` for anything else (never block playback on a
+ * probe we cannot interpret). Never throws.
+ */
+async function probePlaylist(url: string): Promise<'ok' | 'stale'> {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+        try {
+                const response = await fetch(url, {
+                        signal: controller.signal,
+                        method: 'GET',
+                        headers: {
+                                'user-agent': BROWSER_UA,
+                                referer: MOONFLIX_REFERER,
+                                accept: '*/*',
+                                range: 'bytes=0-0',
+                        },
+                        redirect: 'follow',
+                });
+                if (response.ok || response.status === 206) return 'ok';
+                if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410) return 'stale';
+                return 'ok';
+        } catch {
+                return 'ok';
+        } finally {
+                clearTimeout(timer);
+        }
+}
+
+/**
+ * Round 56 (D) — probes a playlist URL and classifies it as a master (has
+ * EXT-X-STREAM-INF or EXT-X-MEDIA:TYPE=AUDIO) or a plain media playlist.
+ * Reads at most 4 KB of the body. Returns `{ kind, audioRenditions, status }`.
+ * Never throws.
+ */
+async function probePlaylistKind(url: string): Promise<{ kind: MoonflixSourceKind; audioRenditions: number; status: 'ok' | 'stale' }> {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+        try {
+                const response = await fetch(url, {
+                        signal: controller.signal,
+                        method: 'GET',
+                        headers: {
+                                'user-agent': BROWSER_UA,
+                                referer: MOONFLIX_REFERER,
+                                accept: '*/*',
+                                range: 'bytes=0-4095',
+                        },
+                        redirect: 'follow',
+                });
+                const status: 'ok' | 'stale' = (response.ok || response.status === 206)
+                        ? 'ok'
+                        : (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410)
+                                ? 'stale'
+                                : 'ok';
+                if (status === 'stale') return { kind: 'media', audioRenditions: 0, status };
+                const text = await response.text();
+                const audioRenditions = (text.match(/#EXT-X-MEDIA:TYPE=AUDIO/gi) ?? []).length;
+                const variants = (text.match(/#EXT-X-STREAM-INF/gi) ?? []).length;
+                const kind: MoonflixSourceKind = (variants > 0 || audioRenditions > 0) ? 'master' : 'media';
+                return { kind, audioRenditions, status };
+        } catch {
+                return { kind: 'media', audioRenditions: 0, status: 'ok' };
+        } finally {
+                clearTimeout(timer);
+        }
+}
+
+/**
+ * Round 56 (D) — selects the best source from a list of probed sources.
+ * Preference order:
+ *   1. the highest-quality entry whose manifest is a MASTER with ≥1 audio rendition;
+ *   2. the highest-quality entry that probed OK;
+ *   3. `sources[0]` (today's behaviour).
+ *
+ * Deterministic: quality desc (by the quality string's numeric prefix), then
+ * API order. Never invents a URL, never drops an entry that probed OK.
+ */
+function selectBestSource(sources: MoonflixSource[], probed: MoonflixProbedSource[]): MoonflixSource {
+        // 1. Master with audio renditions — highest quality first.
+        const mastersWithAudio = probed.filter((s) => s.kind === 'master' && s.audioRenditions > 0);
+        if (mastersWithAudio.length > 0) {
+                mastersWithAudio.sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
+                return mastersWithAudio[0]!;
+        }
+        // 2. Any source that probed OK (not stale) — highest quality first.
+        const okSources = probed.filter((s) => s.status !== 'stale');
+        if (okSources.length > 0) {
+                okSources.sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
+                return okSources[0]!;
+        }
+        // 3. sources[0] (today's behaviour).
+        return sources[0]!;
+}
+
+/** Extracts a numeric rank from a quality label like "1080p" → 1080, "720p" → 720. */
+function qualityRank(quality?: string): number {
+        if (!quality) return 0;
+        const match = quality.match(/(\d{3,4})/);
+        return match ? parseInt(match[1]!, 10) : 0;
+}
+
+// ---------------------------------------------------------------------------
 // The scraper
 // ---------------------------------------------------------------------------
 
@@ -332,6 +477,15 @@ function classifyError(outcomes: FetchOutcome[]): ScraperError {
  * The Moonflix API scrape. Tries the main API first, then the backup API on any
  * failure (throw, timeout, non-2xx, or `parseMoonflixResponse` returning null).
  * Only when both fail does the scraper throw.
+ *
+ * Round 56 (C) — for in-app-proxy-only hosts (proxy.vidbolt.xyz), the resolved
+ * URL is probed server-side; if the CDN's signed token is stale (401/403/404/410),
+ * the API is re-asked once with a cache-buster (`&_cb=<timestamp>`) so the
+ * resolver never hands the player a dead URL.
+ *
+ * Round 56 (D) — when the API returns more than one `sources` entry, each is
+ * probed (kind + audio renditions) and the best is selected: prefer a master
+ * with audio renditions, else the highest-quality OK source, else `sources[0]`.
  *
  * @param tmdbId     The TMDB id (positive integer string). NEVER an IMDb id.
  * @param mediaType  'movie' | 'series'.
@@ -369,7 +523,7 @@ export async function scrapeMoonflix(
         const mainOutcome = await fetchJson(mainUrl);
         outcomes.push(mainOutcome);
         if (mainOutcome.kind === 'ok') {
-                const source = parseMoonflixResponse(mainOutcome.json);
+                const source = await resolveWithProbe(mainOutcome.json, mainUrl);
                 if (source) {
                         setCached(key, source, MOONFLIX_REFERER);
                         console.info('[moonflix] resolved', source.quality ?? 'auto');
@@ -382,7 +536,7 @@ export async function scrapeMoonflix(
         const backupOutcome = await fetchJson(backupUrl);
         outcomes.push(backupOutcome);
         if (backupOutcome.kind === 'ok') {
-                const source = parseMoonflixResponse(backupOutcome.json);
+                const source = await resolveWithProbe(backupOutcome.json, backupUrl);
                 if (source) {
                         setCached(key, source, MOONFLIX_REFERER);
                         console.info('[moonflix] resolved (backup)', source.quality ?? 'auto');
@@ -395,6 +549,63 @@ export async function scrapeMoonflix(
         // "the API answered but the payload shape changed" from "the API is down".
         console.warn('[moonflix] both attempts failed', describeOutcomes(outcomes));
         throw classifyError(outcomes);
+}
+
+/**
+ * Round 56 (C+D) — resolves a source from an API response, applying:
+ *   1. the stale-token probe + cache-buster refresh (for in-app-proxy-only hosts);
+ *   2. multi-source selection (probe each source's kind + audio renditions, pick
+ *      the best).
+ *
+ * Returns the selected source, or `null` when the response is a miss or no URL
+ * is usable. Never throws (falls back to the URL already have).
+ */
+async function resolveWithProbe(
+        json: unknown,
+        apiUrl: string,
+): Promise<MoonflixSource | null> {
+        const allSources = parseAllMoonflixSources(json);
+        if (allSources.length === 0) return null;
+
+        // Round 56 (C) — for in-app-proxy-only hosts, probe the first source; if
+        // stale, re-ask the API with a cache-buster.
+        if (isInAppProxyOnlyUrl(allSources[0]!.url)) {
+                const probeStatus = await probePlaylist(allSources[0]!.url);
+                if (probeStatus === 'stale') {
+                        console.info('[moonflix] stale token — refreshed');
+                        const cacheBustUrl = apiUrl + (apiUrl.includes('?') ? '&' : '?') + `_cb=${Date.now()}`;
+                        const refreshOutcome = await fetchJson(cacheBustUrl);
+                        if (refreshOutcome.kind === 'ok') {
+                                const refreshed = parseAllMoonflixSources(refreshOutcome.json);
+                                if (refreshed.length > 0) {
+                                        return await selectProbedSource(refreshed);
+                                }
+                        }
+                        // Fall back to the original URL (never block playback on a probe).
+                }
+        }
+
+        // Round 56 (D) — multi-source selection.
+        return await selectProbedSource(allSources);
+}
+
+/**
+ * Round 56 (D) — probes each source (kind + audio renditions) and selects the
+ * best one. For a single source, returns it directly without probing (the
+ * common case — the API usually returns exactly one entry).
+ */
+async function selectProbedSource(sources: MoonflixSource[]): Promise<MoonflixSource> {
+        if (sources.length === 1) return sources[0]!;
+        const probed: MoonflixProbedSource[] = [];
+        for (const source of sources) {
+                try {
+                        const probe = await probePlaylistKind(source.url);
+                        probed.push({ ...source, kind: probe.kind, audioRenditions: probe.audioRenditions, status: probe.status });
+                } catch {
+                        probed.push({ ...source, kind: 'media', audioRenditions: 0, status: 'ok' });
+                }
+        }
+        return selectBestSource(sources, probed);
 }
 
 /** Compact, URL-free description of the fetch outcomes for the logs. */
