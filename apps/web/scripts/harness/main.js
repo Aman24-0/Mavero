@@ -41,6 +41,7 @@ window.mountControls = (props) => {
   try { component?.$destroy?.(); } catch { /* not yet created */ }
   host.innerHTML = '';
   component = new PlayerControls({ target: host, props: buildProps() });
+  window.updateControlsProps = (nextProps) => component?.$set?.(nextProps);
   // Force the surface visible (the shell normally fades it via the parent).
   const surface = host.querySelector('.controls');
   if (surface) surface.style.opacity = '1';

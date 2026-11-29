@@ -98,7 +98,7 @@ console.log('§4 — PlayerOptionSheet bodyFixed + fixed-body height (server-she
 ok(optionSheet.includes('export let bodyFixed = false;'), '§4.1 PlayerOptionSheet exposes bodyFixed prop');
 ok(optionSheet.includes('class:fixed={bodyFixed}'), '§4.2 the sheet-body element binds class:fixed={bodyFixed}');
 ok(optionSheet.includes('class:fixed-body={bodyFixed}'), '§4.3 the surface element binds class:fixed-body={bodyFixed}');
-ok(/\.sheet-body\.fixed \{ height: min\(56dvh, 430px\); min-height: 0; overflow: hidden; display: flex; flex-direction: column; \}/.test(optionSheet), '§4.4 .sheet-body.fixed has the ONE explicit height (min(56dvh, 430px)) + overflow: hidden + flex column (round 56)');
+ok(/\.sheet-body\.fixed \{[\s\S]*?flex: 0 0 auto;[\s\S]*?height: 430px;[\s\S]*?min-height: 430px;[\s\S]*?max-height: 430px;[\s\S]*?overflow: hidden;[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?\}/.test(optionSheet) && /@media \(max-height: 560px\)[\s\S]*?height: 300px; min-height: 300px; max-height: 300px/.test(optionSheet), '§4.4 .sheet-body.fixed owns a non-shrinking 430px pixel height with a 300px short-viewport override (round 57)');
 ok(/\.player-option-sheet\.fixed-body \{ display: flex; flex-direction: column; height: auto; max-height: none; overflow: hidden; \}/.test(optionSheet), '§4.5 .player-option-sheet.fixed-body is display: flex (not grid) + height: auto + overflow: hidden (round 56)');
 
 // ============================================================

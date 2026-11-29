@@ -1193,6 +1193,7 @@
      Round 56 (A) — height: 100% + overflow: hidden on the pane and both panes
      so the height chain is bounded at every level and nothing paints outside
      the panel. */
+  /* no viewport units and no flex-shrink anywhere in this chain — the body owns ONE pixel height. */
   .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
   .server-rail-wrap { flex: 0 0 132px; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .rail-label { display: block; padding: 4px 10px 8px 12px; color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }

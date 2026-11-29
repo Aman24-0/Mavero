@@ -182,7 +182,24 @@
      column, so the body is a flex child that takes this height. No grid row,
      no flex-basis 0, no height: 100% — just one definite height and flex
      sizing below it. */
-  .sheet-body.fixed { height: min(56dvh, 430px); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  /* round 57 — the ONE definite height, in PIXELS, and it can never shrink:
+     no dvh/vh (a fullscreen webview reports a tiny dynamic viewport), no
+     flex-shrink (flex: 0 0 auto), no min-height: 0. The surface clips. */
+  .sheet-body.fixed {
+    box-sizing: border-box;
+    padding: 0;
+    flex: 0 0 auto;
+    height: 430px;
+    min-height: 430px;
+    max-height: 430px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Short viewports: keep the panel usable without viewport units. */
+  @media (max-height: 560px) {
+    .sheet-body.fixed { height: 300px; min-height: 300px; max-height: 300px; }
+  }
   @keyframes option-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
   @keyframes option-sheet-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes option-sheet-out { to { opacity: 0; } }
