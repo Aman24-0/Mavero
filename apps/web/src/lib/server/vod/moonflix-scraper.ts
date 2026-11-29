@@ -197,15 +197,27 @@ export function buildMoonflixApiUrl(
 // ---------------------------------------------------------------------------
 
 /**
- * Validates that an extracted URL is an https URL whose pathname ends in
- * `.m3u8` (query string allowed — the `api_key` must survive untouched).
+ * Validates that an extracted URL is an https URL that carries a legitimate
+ * HLS signal. TWO shapes are accepted (both observed in production):
+ *   1. PATH form — the pathname ends in `.m3u8` (query string allowed — the
+ *      `api_key` must survive untouched), e.g.
+ *      `https://img.rousav.tech/media/<id>/index.m3u8?api_key=…`.
+ *   2. QUERY form — an extensionless, tokenised path whose playlist signal
+ *      lives in the QUERY string, e.g.
+ *      `https://proxy.vidbolt.xyz/m/<token>?f=.m3u8`.
+ * 2026-11 round 52: the QUERY form was added after the API started serving TV
+ * titles through a path-based proxy — the old pathname-only rule rejected a
+ * perfectly valid playlist, so the TV resolve fell through to the backup API
+ * and surfaced as SCRAPE_FAILED.
  */
 function isValidHlsUrl(raw: string): boolean {
         try {
                 const url = new URL(raw);
                 if (url.protocol !== 'https:') return false;
-                // Pathname must end in .m3u8 (case-insensitive). A query string is allowed.
-                return /\.m3u8(?:[?#]|$)/i.test(url.pathname);
+                // 1. Path form: .../index.m3u8 (query string allowed).
+                if (/\.m3u8(?:[?#]|$)/i.test(url.pathname)) return true;
+                // 2. Query form: ...?f=.m3u8 (extensionless, tokenised path).
+                return /\.m3u8/i.test(url.search) || /\.m3u8/i.test(url.hash);
         } catch {
                 return false;
         }
@@ -378,5 +390,19 @@ export async function scrapeMoonflix(
                 }
         }
 
+        // URL-free diagnostic: which attempt failed and HOW. Without this the
+        // only signal was the mapped ScraperError code, which cannot distinguish
+        // "the API answered but the payload shape changed" from "the API is down".
+        console.warn('[moonflix] both attempts failed', describeOutcomes(outcomes));
         throw classifyError(outcomes);
+}
+
+/** Compact, URL-free description of the fetch outcomes for the logs. */
+function describeOutcomes(outcomes: FetchOutcome[]): string {
+        return outcomes
+                .map((outcome, index) => {
+                        const attempt = index === 0 ? 'main' : 'backup';
+                        return `${attempt}=${outcome.kind === 'http' ? `http${outcome.status}` : outcome.kind}`;
+                })
+                .join(' ');
 }

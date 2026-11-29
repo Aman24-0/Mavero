@@ -85,7 +85,13 @@
 // gzip.rousav.tech for TV). The suffix covers both. The *.onrender.com API
 // hosts are NOT added — the API is fetched server-side by the app, never by the
 // Worker.
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'stream.hls.lol', 'sacdn.hakunaymatata.com', 'cacdn.hakunaymatata.com', 'schooling.cfd', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech'];
+// 2026-11 round 52 — proxy.vidbolt.xyz joins the allowlist: the Moonflix API
+// serves SOME titles (observed on TV) from this path-based playlist proxy
+// instead of the rousav.tech CDNs. The tokenised path carries the playlist and
+// the HLS signal rides the query (`?f=.m3u8`), so the host must be proxied for
+// both the manifest AND its segments. No forced identity: the signed token is
+// in the path and the request's own `&r=` passthrough is correct here.
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'stream.hls.lol', 'sacdn.hakunaymatata.com', 'cacdn.hakunaymatata.com', 'schooling.cfd', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },

@@ -196,6 +196,30 @@ console.log('§3 pure unit tests — response parsing (movie + TV)');
   ok(source === null, '§3.10 http:// URL returns null');
 }
 
+// --- round 52 REGRESSION: the extensionless, query-signalled playlist shape ---
+// The API serves some titles (observed on TV) from a path-based proxy where the
+// HLS signal lives in the QUERY string, not the pathname. The old pathname-only
+// validator rejected it and the resolve surfaced as SCRAPE_FAILED.
+{
+  const vidboltUrl = 'https://proxy.vidbolt.xyz/m/iaFMPiQY0NvrEZH2wiEPvl2GP7Liz-TW5hwKsWuKkXRNGsPtcPmNQ8M4kqQaKz5-lc6df1b?f=.m3u8';
+  const source = parseMoonflixResponse({ available: true, sources: [{ url: vidboltUrl, quality: '720p' }] });
+  ok(source !== null, '§3.13 extensionless path with ?f=.m3u8 is accepted (vidbolt shape)');
+  ok(source!.url === vidboltUrl, '§3.14 the query-signalled URL is returned byte-for-byte', source?.url);
+  ok(source!.quality === '720p', '§3.15 its quality label is preserved');
+}
+
+// --- the query form survives extra parameters and mixed case ---
+{
+  const source = parseMoonflixResponse({ available: true, sources: [{ url: 'https://proxy.vidbolt.xyz/m/abc?f=.M3U8&token=xyz', quality: '480p' }] });
+  ok(source !== null, '§3.16 query signal with extra params + mixed case is accepted');
+}
+
+// --- a URL with NO HLS signal anywhere is still rejected ---
+{
+  const source = parseMoonflixResponse({ available: true, sources: [{ url: 'https://proxy.vidbolt.xyz/m/abc?f=.mp4', quality: '720p' }] });
+  ok(source === null, '§3.17 a URL with no .m3u8 signal in path, query or hash is rejected');
+}
+
 // --- parseMoonflixResponse: quality is undefined when missing ---
 {
   const source = parseMoonflixResponse({ available: true, sources: [{ url: 'https://img.rousav.tech/x/index.m3u8' }] });
