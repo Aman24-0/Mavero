@@ -98,7 +98,7 @@ console.log('§4 — PlayerOptionSheet bodyFixed + fixed-body height (server-she
 ok(optionSheet.includes('export let bodyFixed = false;'), '§4.1 PlayerOptionSheet exposes bodyFixed prop');
 ok(optionSheet.includes('class:fixed={bodyFixed}'), '§4.2 the sheet-body element binds class:fixed={bodyFixed}');
 ok(optionSheet.includes('class:fixed-body={bodyFixed}'), '§4.3 the surface element binds class:fixed-body={bodyFixed}');
-ok(/\.sheet-body\.fixed \{ flex: 1 1 auto; min-height: 0; height: 0; overflow: hidden; display: flex; flex-direction: column; \}/.test(optionSheet), '§4.4 .sheet-body.fixed sets flex: 1 1 auto + height: 0 + overflow: hidden + flex column (round 56 A)');
+ok(/\.sheet-body\.fixed \{ min-height: 0; overflow: hidden; display: flex; flex-direction: column; \}/.test(optionSheet), '§4.4 .sheet-body.fixed sets min-height: 0 + overflow: hidden + flex column (no height: 0 — it is a grid item, round 56 A fix)');
 ok(/\.player-option-sheet\.fixed-body \{ height: min\(70dvh, 560px\); max-height: min\(70dvh, 560px\); overflow: hidden; \}/.test(optionSheet), '§4.5 .player-option-sheet.fixed-body sets a definite height + max-height + overflow: hidden (round 56 A hard clip)');
 
 // ============================================================

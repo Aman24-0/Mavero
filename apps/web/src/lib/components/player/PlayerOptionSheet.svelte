@@ -171,11 +171,12 @@
   /* Round 54 (B2) — fixed body: the body becomes a non-scrolling flex container
      so a child (the server two-pane) can own the scrolling. The rail and the
      list then scroll INDEPENDENTLY — switching groups never needs a scroll
-     back to the top. Round 55 (B) — flex: 1 1 auto so the body fills the
-     definite-height surface. Round 56 (A) — height: 0 + flex: 1 1 auto is the
-     reliable way to make a flex child take exactly the leftover grid row and
-     never grow past it. */
-  .sheet-body.fixed { flex: 1 1 auto; min-height: 0; height: 0; overflow: hidden; display: flex; flex-direction: column; }
+     back to the top. Round 56 (A) — the surface is display: grid with
+     grid-template-rows: auto minmax(0, 1fr), so .sheet-body is a GRID ITEM,
+     not a flex child — flex: 1 1 auto and height: 0 do nothing useful here
+     (height: 0 actually collapses the body to zero). The grid row minmax(0,
+     1fr) plus the surface's definite height already bound the body. */
+  .sheet-body.fixed { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   @keyframes option-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
   @keyframes option-sheet-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes option-sheet-out { to { opacity: 0; } }
