@@ -1,6 +1,11 @@
 /**
  * VidFlix (Moonflix API, direct HLS) resolver adapter — round 51 (2026-11).
  *
+ * MOVIE-ONLY since round 60: the CDN's series playlists are intermittent (the
+ * same episode plays only on the 2nd/3rd attempt), so `resolve()` returns null
+ * for anything that is not a movie BEFORE any config read / API call / probe —
+ * an episode resolve costs zero requests and never shows a VidFlix row.
+ *
  * SEVENTH DirectStream server group (after Vidsrc, Vidstream/Rivestream,
  * VidVelvet/ThugTV media, VidBox/stream.hls.lol DASH, VidMovies/ski245raja
  * MP4). Calls the Moonflix JSON API server-side and exposes ONE server row
@@ -71,14 +76,6 @@ function requireTmdbId(raw: string | undefined): string {
   const value = typeof raw === 'string' ? raw.trim() : '';
   if (!TMDB_ID_PATTERN.test(value)) throw new ResolverError('MISSING_IDENTIFIER');
   return value;
-}
-
-/** Upper bound mirrors the resolver request's own season/episode validation. */
-function requirePositiveInt(raw: number | undefined): number {
-  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 10000) {
-    throw new ResolverError('MISSING_IDENTIFIER');
-  }
-  return raw;
 }
 
 /**
@@ -166,24 +163,24 @@ export const moonflixAdapter: ProviderAdapter = {
   integrationType: 'api',
   adapterId: MOONFLIX_ADAPTER_ID,
   async resolve(context): Promise<AdapterResult | null> {
-    // 1. Defensive media-type gate (mirrors bluevelvet/vixolity/vidsrc).
-    if (context.request.mediaType !== 'movie' && context.request.mediaType !== 'series') {
-      throw new ResolverError('UNSUPPORTED_MEDIA_TYPE');
-    }
+    // 0. MOVIE-ONLY GATE (round 60). VidFlix plays reliably for movies only —
+    //    the CDN's series playlists are intermittent (the same episode plays
+    //    on the 2nd/3rd attempt), so the group is intentionally hidden for
+    //    series. This returns BEFORE any config read, any API call, any probe
+    //    and therefore any proxy traffic: an episode resolve costs zero
+    //    requests. The merge treats a null result as "this group has no rows"
+    //    (it only warns on a REJECTION), so the player never sees a VidFlix
+    //    row for an episode and nothing is logged as a failure.
+    if (context.request.mediaType !== 'movie') return null;
 
-    // 2. Identity: TMDB id from the resolver context (never internal DB ids,
-    //    never an IMDb id — this source is TMDB-driven).
+    // 1. Identity: TMDB id from the resolver context (never internal DB ids,
+    //    never an IMDb id — this source is TMDB-driven). Movies never carry a
+    //    season/episode, so both stay undefined for the only supported type.
     const tmdbId = requireTmdbId(context.identifiers.tmdbId);
+    const season: number | undefined = undefined;
+    const episode: number | undefined = undefined;
 
-    // 3. Series require season + episode (positive integers).
-    let season: number | undefined;
-    let episode: number | undefined;
-    if (context.request.mediaType === 'series') {
-      season = requirePositiveInt(context.request.season);
-      episode = requirePositiveInt(context.request.episode);
-    }
-
-    // 4. Read the config + enabled flag in ONE DB call. When disabled →
+    // 2. Read the config + enabled flag in ONE DB call. When disabled →
     //    SOURCE_DISABLED (the merge treats this as "group absent", not an
     //    error). A read failure fails CLOSED (the merge still does not push
     //    the group) — same defensive pattern as getVidMoviesConfig().

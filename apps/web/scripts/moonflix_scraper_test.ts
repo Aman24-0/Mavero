@@ -386,6 +386,15 @@ console.log('§5 structural tests — adapter labelling rule');
   ok(adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'moonflix'"), "§5.5 adapter id is 'moonflix' (never 'vidbox')");
   ok(!adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'vidbox'"), "§5.6 adapter id is 'moonflix', not 'vidbox' (VidBox)");
   ok(adapterSrc.includes('MOONFLIX_REFERER'), '§5.7 adapter references MOONFLIX_REFERER');
+
+  // round 60 — VidFlix is MOVIE-ONLY. The gate must return null BEFORE any
+  // config read / API call / probe, so a series resolve costs zero requests
+  // and never produces a row.
+  const gateIndex = adapterSrc.indexOf("if (context.request.mediaType !== 'movie') return null;");
+  const configIndex = adapterSrc.indexOf('getMoonflixConfig(');
+  ok(gateIndex > -1, '§5.8 adapter has the movie-only gate (series returns null)');
+  ok(gateIndex > -1 && configIndex > -1 && gateIndex < configIndex, '§5.9 the gate runs BEFORE any config read / API call');
+  ok(!adapterSrc.includes('requirePositiveInt('), '§5.10 no dead series season/episode validation remains');
 }
 
 // ============================================================
