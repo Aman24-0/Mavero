@@ -134,8 +134,11 @@ console.log('\n§3 — K3: landscape top row');
   ok(/max-width: min\(560px, calc\(100vw - \(max\(8px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 8px\) - 352px\)\)/.test(landscapeHeader), '3f. the width CAP can never reach the first chip (the 352px chips reserve + right inset)');
   ok(/\.header-title \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap;[^}]*\}/.test(controls), '3g. the title TRUNCATES (ellipsis — never wraps, never pushes)');
 
-  // (c) The meta line hides when the available width is ≤520px (100vw ≤ 940).
-  ok(/@media \(orientation: landscape\) and \(max-height: 500px\) and \(max-width: 940px\) \{\s*\.header-meta \{ display: none; \}\s*\}/.test(controls), '3h. the meta line HIDES while the header\'s available width is ≤520px (available = 100vw − left − 352 − 12 → 100vw ≤ 940)');
+  // (c) Round 53 (B3) — the meta line is now VISIBLE in landscape (1-line
+  // ellipsis, not hidden). The old display: none rule was deleted; the meta
+  // line respects the landscape .header-zone width cap and never collides
+  // with the first chip.
+  ok(!/@media \(orientation: landscape\) and \(max-height: 500px\) and \(max-width: 940px\) \{\s*\.header-meta \{ display: none; \}\s*\}/.test(controls), '3h. the meta line is NO LONGER hidden in landscape (round 53 B3: the display: none rule is deleted; the meta line is 1-line ellipsis)');
 
   // (d) SUBTITLE CHIP: the heading + a SHORT code; the FULL name stays in
   //     aria-label + title.

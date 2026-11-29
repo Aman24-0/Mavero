@@ -102,7 +102,7 @@ console.log('\n§2 — F2: portrait rows (utility zone fits, PiP left of Fullscr
   ok(orderOk, '2c. the bottom-right group order: Audio, Display-mode, Speed, PiP, Fullscreen (PiP immediately LEFT of Fullscreen)');
   ok(/volume-control/.test(controls.slice(controls.indexOf('class="left-controls"'), controls.indexOf('class="right-controls"'))), '2d. the bottom-left group keeps Play, ±10 s, Volume');
   ok(/{#if !castActive && pictureInPictureSupported\}\s*<button class="control-button"[^>]*aria-label=\{pictureInPicture \? 'Exit Picture-in-Picture' : 'Enter Picture-in-Picture'\}/.test(controls), '2e. the PiP button keeps its capability + cast gate (moved, semantics unchanged)');
-  ok(/\.utility-zone \{[\s\S]*?max-width: calc\(100vw - 24px\); \}/.test(controls) && /@media \(max-width: 640px\) \{[\s\S]*?\.utility-zone \{ gap: 4px; left: max\(56px, env\(safe-area-inset-left\)\); max-width: calc\(100vw - 68px\); \}/.test(controls), '2f. the utility zone keeps its nowrap + bounded-width contract at ≤640 px (the row fits 360 px with no clipping)');
+  ok(/\.utility-zone \{[\s\S]*?max-width: calc\(100vw - 24px\); \}/.test(controls) && /@media \(max-width: 640px\) \{[\s\S]*?\.utility-zone \{ gap: 4px; left: max\(56px, env\(safe-area-inset-left\)\); max-width: calc\(100vw - 68px\); justify-content: flex-end; \}/.test(controls), '2f. the utility zone keeps its nowrap + bounded-width contract at ≤640 px (the row fits 360 px with no clipping; round 53 B1 adds justify-content: flex-end)');
   ok(/\.secondary-row \{ display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 8px; \}/.test(controls), '2g. the bottom row stays ONE nowrap space-between row');
 }
 
