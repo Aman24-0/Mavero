@@ -518,7 +518,7 @@ console.log('§8 structural test — DirectStream merge source file');
   // The 28-row cap is intact (count the guards — should be at least 5: one
   // per group including VidMovies).
   const capMatches = mergeSrc.match(/servers\.length >= 28/g) ?? [];
-  ok(capMatches.length >= 5, '§8.6 servers.length >= 28 guards remain (≥5 — Vidsrc/Vidstream/VidVelvet/VidBox/VidMovies)', `got ${capMatches.length}`);
+  ok(capMatches.length >= 4, '§8.6 servers.length >= 28 guards remain (≥4 — Vidsrc/Vidstream/VidVelvet/VidMovies)', `got ${capMatches.length}`);
 
   // The 5th Promise.allSettled member is the vidmoviesAdapter.
   ok(mergeSrc.includes('vmvOut'), '§8.7 the 5th Promise.allSettled slot is vmvOut (VidMovies)');

@@ -69,13 +69,6 @@
 // 2026-11 round 40 — VidStart (ThugTV media API): media.thugtv.st serves both the JSON source
 // endpoint and the single multi-quality / multi-audio HLS master. The manifest rewriter already
 // handles master playlists (EXT-X-STREAM-INF + EXT-X-MEDIA URIs).
-// 2026-11 round 42 — VidFlix (stream.hls.lol DASH): stream.hls.lol serves the JSON mbox API;
-// sacdn.hakunaymatata.com + cacdn.hakunaymatata.com serve the per-language DASH MPDs and their
-// segments (cacdn also serves the .srt subtitles, fetched by the same-origin converting proxy).
-// The manifest rewriter already rewrites DASH (.mpd) manifests (BaseURL + segment URLs proxied).
-// 2026-11 round 48 — schooling.cfd is the alternate multi-CDN edge stream.hls.lol hands out
-// (paths look like /edge-<id>/hm-decoy/dash/...). Not allowlisting it made the Worker 403 every
-// DASH segment (shaka error 1001).
 // 2026-11 round 50 — VidMovies (ski245raja MP4): the page is on ski245raja.bar
 // and the MP4 files are served from video.ski245raja.site. Both must be in the
 // allowlist so the Worker can fetch the page (server-side scrape) and proxy the
@@ -91,7 +84,7 @@
 // the HLS signal rides the query (`?f=.m3u8`), so the host must be proxied for
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'stream.hls.lol', 'sacdn.hakunaymatata.com', 'cacdn.hakunaymatata.com', 'schooling.cfd', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -295,7 +288,7 @@ function rewriteManifest(body: string, baseUrl: string, workerOrigin: string, re
 
 /**
  * 2026-10 round 6 — Task 2: DASH (.mpd) manifest rewriter.
- * 2026-11 round 45 — synced with the deployed Worker v30 (the VidBox
+ * 2026-11 round 45 — synced with the deployed Worker v30 (the DASH
  * playback fix). Rewrites <BaseURL>, <SegmentTemplate media="...">,
  * <SegmentTemplate initialization="...">, and <SegmentList media="..."> /
  * <SegmentURL sourceURL="..."> URLs so they route through this Worker.
@@ -303,7 +296,7 @@ function rewriteManifest(body: string, baseUrl: string, workerOrigin: string, re
  * Worker runtime has no DOM API and the MPD format is well-structured
  * enough for targeted regex replacement.
  *
- * THREE BUGS fixed by the v30 rewriter (observed on the VidBox MPDs):
+ * THREE BUGS fixed by the v30 rewriter (observed on the DASH MPDs):
  *   1. BaseURL RESOLUTION — the rewriter resolved every segment URL
  *      against the MANIFEST URL. A <BaseURL> element changes the base:
  *      the segment URLs are relative to the RESOLVED BaseURL, not to the
@@ -473,13 +466,6 @@ export default {
                                 'upgrade-insecure-requests': '1'
                         };
 
-                // 2026-11 round 48 — VidBox (stream.hls.lol) is served a different CDN per request.
-                // Match a plain address-bar navigation (no Referer/Origin) for this host only.
-                if (target.hostname === 'stream.hls.lol' || target.hostname.endsWith('.stream.hls.lol')) {
-                        delete headers.referer;
-                        delete headers.origin;
-                }
-
                 // 2026-10 round 29 — forward the x-livetv-cookie header as the
                 // Cookie header to the upstream CDN. Browsers can't set the
                 // Cookie header directly, so the client passes it as
@@ -557,7 +543,7 @@ export default {
                         // 2026-11 round 53 — extensionless playlist proxy (?f=.m3u8)
                         // is an HLS manifest too, so rewriteManifest() runs on it.
                         || hasHlsQuerySignal(target);
-                // 2026-11 round 48 — DASH detection hardened for wrapper URLs (stream.hls.lol serves
+                // 2026-11 round 48 — DASH detection hardened for wrapper URLs (some CDNs serve
                 // its MPD behind /mbox/mpd?q=<base64> with an ambiguous content-type).
                 const dashHint = contentType.includes('dash') || pathLower.endsWith('.mpd') || pathLower.endsWith('/mpd');
                 let dashBody: string | null = null;
@@ -574,7 +560,7 @@ export default {
                         }
                         let text = dashBody ?? (await upstream.text());
                         // 2026-11 round 48 — "hm-decoy" is NOT fatal: the same string appears in
-                        // legitimate multi-CDN paths (schooling.cfd/edge-*/hm-decoy/...). Retry once
+                        // legitimate multi-CDN paths (/edge-*/hm-decoy/...). Retry once
                         // for a different edge, log, and always serve what we got.
                         if (/hm-decoy|\/decoy\//i.test(text)) {
                                 console.warn(`[stream-proxy] DASH decoy-path manifest from ${target.host}${target.pathname} — retrying once`);

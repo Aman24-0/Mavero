@@ -67,12 +67,9 @@
 
   // Round 36 E / Round 42/45/53 — subtitle source selector. Tracks with
   // origin: 'vidstream' are grouped under the "Vidstream" source, tracks
-  // with origin 'vidbox' (VidBox / stream.hls.lol, served through the
-  // same-origin SRT→VTT proxy — the origin key was renamed vidflix → vidbox
-  // in round 53) under
-  // "VidBox"; everything else is "Default". The source selector filters
-  // the visible track list.
-  const subtitleSourceLabels: Record<string, string> = { vidstream: 'Vidstream', vidbox: 'VidBox' };
+  // Subtitle source labels: the origin tag stamped by the adapter that produced
+  // the track.
+  const subtitleSourceLabels: Record<string, string> = { vidstream: 'Vidstream' };
   $: subtitleSources = [...new Set(tracks.map((t) => t.origin ?? 'default'))];
   let activeSubtitleSource = 'all';
   $: filteredTracks = activeSubtitleSource === 'all'

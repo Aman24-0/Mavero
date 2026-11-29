@@ -341,7 +341,7 @@ function section_registry(): void {
   const unifiedSql = read(`supabase/migrations/${unifiedMigration}`);
   const unifiedSqlNoComments = unifiedSql.replace(/--[^\n]*/g, '');
   ok(
-    added.length === 35
+    added.length === 36
       && added.includes(migrationName)
       && added.includes(phase2Migration)
       && added.includes(phase3Migration)
@@ -409,8 +409,11 @@ function section_registry(): void {
       // rewrite stored default-server values, DROP dead thugtv/vidplay
       // columns. No new tables, no registry surface, no download_providers
       // reference.
-      && added.includes('20261130000000_direct_stream_naming_vidvelvet_vidbox.sql'),
-    `§A10: exactly the CS-5 + Phase 2 + Phase 3 + FINAL TASK + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source + DirectStream-vidmovies + DirectStream-moonflix + DirectStream-naming-vidvelvet-vidbox migrations were added (${added.join(', ') || 'none'})`,
+      && added.includes('20261130000000_direct_stream_naming_vidvelvet_vidbox.sql')
+      // 2026-11 round 60: the VidBox group was removed — drops its app_config
+      // column and rewrites a stored 'vidbox' default-server value.
+      && added.includes('20261201000000_direct_stream_remove_vidbox.sql'),
+    `§A10: exactly the CS-5 + Phase 2 + Phase 3 + FINAL TASK + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source + DirectStream-vidmovies + DirectStream-moonflix + DirectStream-naming-vidvelvet-vidbox + DirectStream-remove-vidbox migrations were added (${added.join(', ') || 'none'})`,
   );
   // VIDRIFT (sanctioned): insert-only registration — no destructive verbs,
   // no download_providers / registry-table references.

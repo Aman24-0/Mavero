@@ -1237,7 +1237,7 @@ function pristineFile(relative: string): string | null {
   // touched — behaviorally proven by
   // scripts/livetv_phase7_migration_test.ts (35 PGlite checks).
   ok(
-    addedMigrations.length === 32
+    addedMigrations.length === 33
       && addedMigrations.includes('20261004000000_unified_downloader_global_order.sql')
       && addedMigrations.includes('20261102000000_adapter_build_lifecycle.sql')
       && addedMigrations.includes('20261103000000_live_tv_analytics_events.sql')
@@ -1320,8 +1320,9 @@ function pristineFile(relative: string): string | null {
       // rewrite stored default-server values, and DROP the dead
       // direct_stream_thugtv_enabled + direct_stream_vidplay_enabled columns.
       // No new tables, no cloudstream/downloader/registry surface touched.
-      && addedMigrations.includes('20261130000000_direct_stream_naming_vidvelvet_vidbox.sql'),
-    `F3: the ONLY added migrations are the FINAL TASK unified-order + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source + DirectStream-vidmovies + DirectStream-moonflix + DirectStream-naming-vidvelvet-vidbox migrations (${addedMigrations.join(', ') || 'none'})`,
+      && addedMigrations.includes('20261130000000_direct_stream_naming_vidvelvet_vidbox.sql')
+      && addedMigrations.includes('20261201000000_direct_stream_remove_vidbox.sql'),
+    `F3: the ONLY added migrations are the FINAL TASK unified-order + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source + DirectStream-vidmovies + DirectStream-moonflix + DirectStream-naming-vidvelvet-vidbox + DirectStream-remove-vidbox migrations (${addedMigrations.join(', ') || 'none'})`,
   );
   ok(removedMigrations.length === 0, 'F3: no migration was removed');
 

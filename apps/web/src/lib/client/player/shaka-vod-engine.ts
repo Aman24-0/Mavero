@@ -20,7 +20,7 @@ import {
 } from '$lib/client/live-tv/player';
 
 /**
- * Shaka VOD playback engine — round 42 (2026-11), VidBox (DASH/.mpd).
+ * Shaka VOD playback engine — round 42 (2026-11), DASH/.mpd sources.
  *
  * A SMALL adapter for the EXISTING direct `<video>` path, mirroring the
  * PUBLIC SURFACE of the hls engine (`hls-engine.ts`) EXACTLY — same
@@ -68,8 +68,8 @@ import {
  *     recreates the engine.
  *
  * NO subtitle pipeline here — the existing PlayerShell <track> path stays
- * (VidBox SRTs are converted to VTT server-side by
- * /api/content/subtitles/vtt/proxy).
+ * (DASH SRTs are converted to VTT server-side by
+ * a server-side converter).
  *
  * SSR BOUNDARY: this module is CLIENT-ONLY. It contains no top-level
  * browser globals and no top-level side effects, so importing it during

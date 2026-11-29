@@ -217,7 +217,7 @@
   // 'playing' and on source change) so the fallback walk is finite.
   let selectedServer = '';
   // Round 36 D — per-server-entry qualities (for Vidstream language entries).
-  // Round 42 — optional per-entry protocol: 'dash' for VidBox rows, absent
+  // Round 42 — optional per-entry protocol: 'dash' for DASH rows, absent
   // ('hls') for every pre-existing group. Round 50 — 'mp4' added for VidMovies
   // rows (direct MP4 — the NATIVE playback path; never hls.js, never the VOD DASH engine).
   let selectedServerEntry: { url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' | 'mp4' } | undefined;
@@ -262,7 +262,7 @@
   // server/quality/source switch; reset by every switch that re-prepares the
   // stream (setServer / setQuality / chooseSource / a new source session / a
   // cleared source). A viewport error BEFORE any playback (a failed switch —
-  // e.g. a VidBox row whose MPD never starts, reported by the 12s DASH
+  // e.g. a DASH row whose MPD never starts, reported by the 12s DASH
   // watchdog) goes STRAIGHT to the terminal error card instead of entering
   // the server-fallback / auto-retry walk, which kept the switching overlay
   // up for minutes across a DASH-heavy server list (and forever when a wired
@@ -592,14 +592,14 @@
   }
   // Round 36 C / Round 41/42/45 — preselect the default server on first resolve.
   // When the source metadata carries a defaultServer hint
-  // ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidbox' | 'vidmovies' | 'moonflix'), find the first server
+  // ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidmovies' | 'moonflix'), find the first server
   // entry whose `server` field matches (case-insensitive) and preselect it.
   // Fall back to servers[0] when no match. Round 53 — the stored keys are
-  // 'vidvelvet'/'vidbox' (renamed from vidstart/vidflix in round 53;
+  // 'vidvelvet' (renamed from vidstart in round 53;
   // VidPlay/'vidplay' was deleted in round 45);
   // the LABELS are the display names the resolver stamps on the server tags
-  // (VidVelvet / VidBox).
-  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidvelvet: 'VidVelvet', vidbox: 'VidBox', vidsrc: 'Vidsrc', vidmovies: 'VidMovies', moonflix: 'VidFlix' };
+  // (VidVelvet).
+  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidvelvet: 'VidVelvet', vidsrc: 'Vidsrc', vidmovies: 'VidMovies', moonflix: 'VidFlix' };
   // Round 58 (J1) — a hinted group with NO entry for THIS title (e.g. the
   // VidVelvet default on a title VidVelvet simply does not carry) is a
   // NORMAL MISS, never an error: preselect servers[0] SILENTLY so playback
@@ -2083,7 +2083,7 @@
     // Round 58 (J1) — the SERVER WALK runs FIRST for EVERY failure (a fatal
     // engine error, STREAM_NOT_FOUND / expired-token manifests, a failed
     // resolve of the active entry): while untried entries remain in `servers`
-    // order (Vidsrc → Vidstream → VidVelvet → VidBox as merged), playback
+    // order (Vidsrc → Vidstream → VidVelvet as merged), playback
     // moves to the next one and NO terminal error renders — this now covers
     // pre-establishment failures too (round 45 previously went straight to
     // the error card there, dead-ending a player whose other groups were

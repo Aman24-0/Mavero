@@ -81,18 +81,17 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   }
 
   // Round 36 C / Round 41/42/45/50/53 — read DirectStream per-source settings from
-  // app_config. The stored 'vidbox' key IS the VidBox group (display-only
-  // rename in round 45; the internal key was renamed vidflix → vidbox in
+  // app_config. (Round 60 — the VidBox group was removed entirely; its
+  // `direct_stream_vidbox_enabled` column is dropped by migration.)
   // round 53). Round 50 — VidMovies (ski245raja MP4) toggle + base domain +
   // language list join the same read; 'vidmovies' is the new default-server
   // option. Round 53 — VidVelvet (ThugTV media) internal key renamed vidstart
-  // → vidvelvet; VidBox internal key renamed vidflix → vidbox. The dead
+  // → vidvelvet. The dead
   // VidPlay columns were dropped in round 53.
   const dsConfig: {
     vidsrcEnabled: boolean;
     vidstreamEnabled: boolean;
     vidvelvetEnabled: boolean;
-    vidboxEnabled: boolean;
     vidmoviesEnabled: boolean;
     vidmoviesBaseDomain: string;
     vidmoviesLanguages: string;
@@ -104,7 +103,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     vidsrcEnabled: true,
     vidstreamEnabled: true,
     vidvelvetEnabled: true,
-    vidboxEnabled: true,
     vidmoviesEnabled: true,
     vidmoviesBaseDomain: 'https://ski245raja.bar',
     vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
@@ -120,7 +118,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       if (typeof cfgAny.direct_stream_vidsrc_enabled === 'boolean') dsConfig.vidsrcEnabled = cfgAny.direct_stream_vidsrc_enabled;
       if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') dsConfig.vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
       if (typeof cfgAny.direct_stream_vidvelvet_enabled === 'boolean') dsConfig.vidvelvetEnabled = cfgAny.direct_stream_vidvelvet_enabled;
-      if (typeof cfgAny.direct_stream_vidbox_enabled === 'boolean') dsConfig.vidboxEnabled = cfgAny.direct_stream_vidbox_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') dsConfig.vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_base_domain === 'string' && cfgAny.direct_stream_vidmovies_base_domain.trim()) {
         dsConfig.vidmoviesBaseDomain = cfgAny.direct_stream_vidmovies_base_domain.trim();
@@ -290,8 +287,8 @@ export const actions: Actions = {
       // checkboxes). Round 41 — added the VidVelvet (ThugTV media) toggle;
       // Round 42 — added the VidBox (stream.hls.lol DASH; display-renamed
       // from VidFlix in round 45) toggle; validate default_server ∈
-      // {vidsrc, vidstream, vidvelvet, vidbox, vidmovies, moonflix} (the stored
-      // 'vidbox' key IS the VidBox group; the vidplay option was removed
+      // {vidsrc, vidstream, vidvelvet, vidmovies, moonflix} (the vidplay and
+      // vidbox options were removed
       // with the adapter in round 45 and its dead DB column was dropped in
       // round 53; 'vidmovies' added in round 50 for the ski245raja MP4
       // group). Round 50 — added VidMovies toggle + base domain + language
@@ -303,11 +300,10 @@ export const actions: Actions = {
         const vidsrc = form.get('ds_vidsrc_enabled') === 'true';
         const vidstream = form.get('ds_vidstream_enabled') === 'true';
         const vidvelvet = form.get('ds_vidvelvet_enabled') === 'true';
-        const vidbox = form.get('ds_vidbox_enabled') === 'true';
         const vidmovies = form.get('ds_vidmovies_enabled') === 'true';
         const moonflix = form.get('ds_moonflix_enabled') === 'true';
         let defaultServer = String(form.get('ds_default_server') ?? 'vidstream');
-        if (defaultServer !== 'vidsrc' && defaultServer !== 'vidstream' && defaultServer !== 'vidvelvet' && defaultServer !== 'vidbox' && defaultServer !== 'vidmovies' && defaultServer !== 'moonflix') {
+        if (defaultServer !== 'vidsrc' && defaultServer !== 'vidstream' && defaultServer !== 'vidvelvet' && defaultServer !== 'vidmovies' && defaultServer !== 'moonflix') {
           defaultServer = 'vidstream';
         }
         // Round 50 — VidMovies base domain + language list. Validate the
@@ -343,7 +339,7 @@ export const actions: Actions = {
         }
         // Round 51 — VidFlix (Moonflix API) main + backup API domains.
         // Validate each as https + hostname (fall back to the default on
-        // invalid). Internal key 'moonflix' (never 'vidbox').
+        // invalid). Internal key 'moonflix'.
         let moonflixApiDomain = 'https://vidb-02at.onrender.com';
         const rawMainApi = String(form.get('ds_moonflix_api_domain') ?? '').trim();
         if (rawMainApi) {
@@ -372,7 +368,6 @@ export const actions: Actions = {
               direct_stream_vidsrc_enabled: vidsrc,
               direct_stream_vidstream_enabled: vidstream,
               direct_stream_vidvelvet_enabled: vidvelvet,
-              direct_stream_vidbox_enabled: vidbox,
               direct_stream_vidmovies_enabled: vidmovies,
               direct_stream_vidmovies_base_domain: vidmoviesBaseDomain,
               direct_stream_vidmovies_languages: vidmoviesLanguages,

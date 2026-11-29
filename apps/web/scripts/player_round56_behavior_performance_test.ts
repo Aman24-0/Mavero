@@ -27,12 +27,12 @@
  *      unchanged.
  *
  *   §3 H3 — DIRECTSTREAM PARALLEL SCRAPE: the Vidsrc scrape runs INSIDE the
- *      same Promise.allSettled as the Rivestream / VidVelvet / VidBox
+ *      same Promise.allSettled as the Rivestream / VidVelvet groups
  *      adapter resolves — all five run CONCURRENTLY (the old form awaited
  *      the 2–4s scrape first, then started the adapters: serial
  *      scrape→adapters, ~2–3s slower on every resolve). firstSource /
  *      resultReferer, the error mapping, the append order (Vidsrc →
- *      Vidstream → VidVelvet → VidBox under the 28 cap), the subtitles
+ *      Vidstream → VidVelvet under the 28 cap), the subtitles
  *      concat, the defaultServer clamp and the diagnostic line are all
  *      preserved exactly.
  *
@@ -143,7 +143,7 @@ console.log('\n§3 — H3: all five DirectStream resolves run concurrently');
   ok(/const \[vidsrcOut, rivOut, vidOut, flxOut(?:, vmvOut)?(?:, mnxOut)?\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the adapter groups; round 50 adds VidMovies as the fifth member, round 51 adds VidFlix as the sixth)');
   const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vidOut, flxOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
   ok(/vidsrcEnabled\s*\?\s*scrapeVidsrc\(\s*tmdbId,/.test(settleBlock), '3b. the Vidsrc scrape runs INSIDE the same allSettled (no serial await before it)');
-  ok(/vidstreamEnabled \? rivestreamAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidvelvetEnabled \? vidvelvetAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidboxEnabled \? vidboxAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the three adapter resolves ride the SAME allSettled, each still gated by its own toggle');
+  ok(/vidstreamEnabled \? rivestreamAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidvelvetEnabled \? vidvelvetAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled, each still gated by its own toggle');
   ok(!/result = await scrapeVidsrc\(/.test(vidsrcScrape), '3d. the old serial `await scrapeVidsrc(...)` (before the adapters) is GONE');
 
   // Behaviour preservation pins.
@@ -152,10 +152,10 @@ console.log('\n§3 — H3: all five DirectStream resolves run concurrently');
   ok(/if \(!firstSource && !vidstreamEnabled\) \{[\s\S]*?throw new ResolverError\('RESOLUTION_UNAVAILABLE'\);[\s\S]*?\}/.test(vidsrcScrape), '3g. the disabled-everywhere guard is byte-identical');
   const vidsrcMergeAt = vidsrcScrape.indexOf("servers.push({ url: candidateUrl, label, server: 'Vidsrc' });");
   const rivestreamMergeAt = vidsrcScrape.indexOf('for (const srv of rivestreamResult.metadata.servers)');
-  ok(vidsrcMergeAt > -1 && rivestreamMergeAt > vidsrcMergeAt, '3h. the server append order is unchanged: Vidsrc entries first, then Vidstream (VidVelvet, VidBox follow in their blocks)');
+  ok(vidsrcMergeAt > -1 && rivestreamMergeAt > vidsrcMergeAt, '3h. the server append order is unchanged: Vidsrc entries first, then Vidstream (VidVelvet, VidMovies, VidFlix follow in their blocks)');
   ok(/servers\.length >= 28/.test(vidsrcScrape), '3i. the 28-entry cap survives every merge loop');
   ok(/\[direct-stream\] resolve complete — servers:/.test(vidsrcScrape), '3j. the diagnostic line is unchanged');
-  ok(/const mergedSubtitles = \[\.\.\.\(rivestreamSubtitles \?\? \[\]\), \.\.\.\(vidboxSubtitles \?\? \[\]\)\];/.test(vidsrcScrape), '3k. the subtitles concat is unchanged');
+  ok(/const mergedSubtitles = \[\.\.\.\(rivestreamSubtitles \?\? \[\]\)\];/.test(vidsrcScrape), '3k. the subtitles concat is unchanged (VidBox captions removed with the group)');
   ok(/defaultServer: \(\(\) => \{/.test(vidsrcScrape), '3l. the defaultServer clamp is unchanged');
 }
 

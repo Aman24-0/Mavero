@@ -383,8 +383,8 @@ console.log('§5 structural tests — adapter labelling rule');
   const adapterSrc = readFileSync(adapterPath, 'utf8');
   ok(adapterSrc.includes("server: 'VidFlix'"), "§5.3 adapter stamps server: 'VidFlix'");
   ok(adapterSrc.includes("protocol: 'hls'"), "§5.4 adapter stamps protocol: 'hls'");
-  ok(adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'moonflix'"), "§5.5 adapter id is 'moonflix' (never 'vidbox')");
-  ok(!adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'vidbox'"), "§5.6 adapter id is 'moonflix', not 'vidbox' (VidBox)");
+  ok(adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'moonflix'"), "§5.5 adapter id is 'moonflix'");
+  ok(!adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'vidbox'"), "§5.6 adapter id is 'moonflix'");
   ok(adapterSrc.includes('MOONFLIX_REFERER'), '§5.7 adapter references MOONFLIX_REFERER');
 
   // round 60 — VidFlix is MOVIE-ONLY. The gate must return null BEFORE any
@@ -419,7 +419,7 @@ console.log('§6 structural tests — DirectStream merge source file');
   // The 28-row cap is intact (count the guards — should be at least 6: one
   // per group including VidFlix).
   const capMatches = mergeSrc.match(/servers\.length >= 28/g) ?? [];
-  ok(capMatches.length >= 6, '§6.7 servers.length >= 28 guards remain (≥6 — Vidsrc/Vidstream/VidVelvet/VidBox/VidMovies/VidFlix)', `got ${capMatches.length}`);
+  ok(capMatches.length >= 5, '§6.7 servers.length >= 28 guards remain (≥5 — Vidsrc/Vidstream/VidVelvet/VidMovies/VidFlix)', `got ${capMatches.length}`);
 
   // The diagnostic line includes the VidFlix count.
   ok(mergeSrc.includes("'VidFlix:'"), '§6.8 the diagnostic line includes the VidFlix count');
@@ -428,8 +428,8 @@ console.log('§6 structural tests — DirectStream merge source file');
   ok(mergeSrc.includes("defaultServerPref === 'moonflix'"), "§6.9 defaultServer clamp recognises 'moonflix'");
   ok(mergeSrc.includes("moonflixEnabled) return 'moonflix'"), "§6.10 clamp returns 'moonflix' when enabled");
 
-  // The internal key is 'moonflix' — the 'vidbox' key is NOT repurposed.
-  ok(mergeSrc.includes("direct_stream_vidbox_enabled") && mergeSrc.includes("direct_stream_moonflix_enabled"), '§6.11 both vidbox (VidBox) and moonflix (VidFlix) keys coexist');
+  // Round 60 — the VidBox group is gone; only the moonflix key remains.
+  ok(mergeSrc.includes('direct_stream_moonflix_enabled') && !mergeSrc.includes('direct_stream_vidbox_enabled'), '§6.11 the moonflix key exists and the removed vidbox key is gone');
 }
 
 // ============================================================

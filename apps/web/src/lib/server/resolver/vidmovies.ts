@@ -2,10 +2,10 @@
  * VidMovies (ski245raja MP4) resolver adapter — round 50 (2026-11).
  *
  * SIXTH DirectStream server group (after Vidsrc, Vidstream/Rivestream,
- * VidVelvet/ThugTV media, VidBox/stream.hls.lol DASH). Scrapes
+ * VidVelvet/ThugTV media). Scrapes
  * `https://ski245raja.bar/fast/{imdbId}` for direct MP4 URLs and exposes ONE
  * SERVER ROW PER AUDIO LANGUAGE in the player's Server sheet — exactly the way
- * Vidstream, VidVelvet and VidBox already appear there.
+ * Vidstream and VidVelvet already appear there.
  *
  * MOVIES and SERIES are scraped DIFFERENTLY (see vidmovies-scraper.ts §1):
  *   * MOVIE — one fetch (no query string), every language parsed from the
@@ -31,7 +31,7 @@
  *
  * No new `streaming_sources` row and no new `adapter_id` in the database —
  * VidMovies is a GROUP inside the existing DirectStream source, exactly like
- * VidBox. The admin toggle lives in the DirectStream settings section of
+ * The admin toggle lives in the DirectStream settings section of
  * /admin/system/api-sources.
  *
  * SECURITY: the adapter NEVER logs playback URLs. The scrape runs server-side
@@ -87,7 +87,7 @@ function requirePositiveInt(raw: number | undefined): number {
  * /api/livetv/stream-proxy via the isLivetvProxyUrl() check.
  *
  * Local copy of the helper — kept local on purpose (mirrors the vidvelvet.ts /
- * vidbox.ts convention) so the file has no import cycle with vidsrc-scrape.ts.
+ * vidvelvet.ts convention) so the file has no import cycle with vidsrc-scrape.ts.
  */
 function buildPlaybackUrl(rawMp4Url: string, referer: string): string {
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');

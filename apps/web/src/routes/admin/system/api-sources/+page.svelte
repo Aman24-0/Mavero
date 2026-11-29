@@ -413,10 +413,6 @@
   // DirectStream toggles.
   // svelte-ignore state_referenced_locally
   let dsVidvelvetEnabled = $state(data.dsConfig?.vidvelvetEnabled ?? true);
-  // Round 42 — VidBox (stream.hls.lol DASH; display-renamed from VidFlix in
-  // round 45) toggle, same pattern as the other DirectStream toggles.
-  // svelte-ignore state_referenced_locally
-  let dsVidboxEnabled = $state(data.dsConfig?.vidboxEnabled ?? true);
   // Round 50 — VidMovies (ski245raja MP4) toggle + base domain + language
   // list, same pattern as the other DirectStream toggles.
   // svelte-ignore state_referenced_locally
@@ -426,7 +422,7 @@
   // svelte-ignore state_referenced_locally
   let dsVidmoviesLanguages = $state(data.dsConfig?.vidmoviesLanguages ?? 'Hindi,English,Tamil,Telugu,Kannada,Malayalam');
   // Round 51 — VidFlix (Moonflix API, direct HLS) toggle + main + backup API
-  // domains. Internal key 'moonflix' (never 'vidbox' — that is the VidBox group).
+  // domains. Internal key 'moonflix'.
   // svelte-ignore state_referenced_locally
   let dsMoonflixEnabled = $state(data.dsConfig?.moonflixEnabled ?? true);
   // svelte-ignore state_referenced_locally
@@ -1206,10 +1202,6 @@
             <input type="checkbox" name="ds_vidvelvet_enabled" value="true" checked={dsVidvelvetEnabled} onchange={() => dsVidvelvetEnabled = !dsVidvelvetEnabled} />
           </label>
           <label class="a2-field">
-            <span>VidBox (stream.hls.lol DASH)</span>
-            <input type="checkbox" name="ds_vidbox_enabled" value="true" checked={dsVidboxEnabled} onchange={() => dsVidboxEnabled = !dsVidboxEnabled} />
-          </label>
-          <label class="a2-field">
             <span>VidMovies (ski245raja MP4)</span>
             <input type="checkbox" name="ds_vidmovies_enabled" value="true" checked={dsVidmoviesEnabled} onchange={() => dsVidmoviesEnabled = !dsVidmoviesEnabled} />
           </label>
@@ -1242,7 +1234,6 @@
             <select name="ds_default_server" bind:value={dsDefaultServer}>
               <option value="vidstream">Vidstream (Rivestream API)</option>
               <option value="vidvelvet">VidVelvet (ThugTV media API)</option>
-              <option value="vidbox">VidBox (stream.hls.lol DASH)</option>
               <option value="vidmovies">VidMovies (ski245raja MP4)</option>
               <option value="moonflix">VidFlix (Moonflix API)</option>
               <option value="vidsrc">Vidsrc (vidsrc.party scrape)</option>

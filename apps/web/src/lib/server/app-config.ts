@@ -205,7 +205,6 @@ export async function getVidMoviesConfig(
  * the merge treats disabled as "group absent", never an error).
  *
  * NOTE: the internal key is `moonflix`; the display name is `VidFlix`. The
- * `vidbox` key belongs to the VidBox group (renamed from `vidflix` in round 53) and is
  * NOT touched here.
  *
  * @returns `{ config: MoonflixConfig, enabled: boolean }` so the adapter makes

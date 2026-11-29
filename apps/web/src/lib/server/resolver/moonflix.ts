@@ -7,7 +7,7 @@
  * an episode resolve costs zero requests and never shows a VidFlix row.
  *
  * SEVENTH DirectStream server group (after Vidsrc, Vidstream/Rivestream,
- * VidVelvet/ThugTV media, VidBox/stream.hls.lol DASH, VidMovies/ski245raja
+ * VidVelvet/ThugTV media, VidMovies/ski245raja
  * MP4). Calls the Moonflix JSON API server-side and exposes ONE server row
  * whose URL is a single HLS master playlist. That master carries every audio
  * language, every quality level and every subtitle track — the player's
@@ -36,7 +36,7 @@
  *     becomes the ROW TITLE in the right pane.
  *
  * No new `streaming_sources` row and no new `adapter_id` collision — the
- * internal key is `moonflix` (the `vidbox` key belongs to the VidBox group
+ * internal key is `moonflix`
  * and is NOT touched). The admin toggle lives in the DirectStream settings
  * section of /admin/system/api-sources.
  *
@@ -97,7 +97,7 @@ function requireTmdbId(raw: string | undefined): string {
  * in-app-proxy-only.
  *
  * Local copy of the helper — kept local on purpose (mirrors the vidmovies.ts /
- * vidbox.ts convention) so the file has no import cycle with vidsrc-scrape.ts.
+ * vidvelvet.ts convention) so the file has no import cycle with vidsrc-scrape.ts.
  */
 function buildPlaybackUrl(rawHlsUrl: string, referer: string): string {
   // 2026-11 round 55 — in-app-proxy-only CDNs: return the raw URL untouched
