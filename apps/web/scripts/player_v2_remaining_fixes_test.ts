@@ -236,7 +236,10 @@ console.log('\n§4 — landscape control alignment');
   // SUPERSESSION (round 25): the portrait base row is a single NOWRAP
   // space-between row (LEFT play/seek group vs RIGHT controls group).
   ok(/\.secondary-row \{ display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 8px; \}/.test(controls), '4b. portrait/base rule = ONE space-between nowrap row (round 25 approved layout)');
-  ok((controls.match(/justify-content: flex-end/g) ?? []).length === 1, '4c. exactly ONE flex-end rule (landscape only — no leakage)');
+  // Round 53 (B1) — the portrait ≤640px .utility-zone gains justify-content:
+  // flex-end so the utility chips RIGHT-align. The count is now 2 (the
+  // original .right-controls base rule + the portrait .utility-zone override).
+  ok((controls.match(/justify-content: flex-end/g) ?? []).length === 2, '4c. exactly TWO flex-end rules (the .right-controls base + the portrait .utility-zone override added in round 53 B1)');
   // Back FAB + center cluster untouched (top-left + centered).
   ok(/\.back-fab \{ position: absolute; z-index: 12; top: max\(12px, env\(safe-area-inset-top\)\); left: max\(12px, env\(safe-area-inset-left\)\);/.test(shell), '4d. Back FAB stays top-left with the safe-area floor');
   // SUPERSESSION (round 20): the center cluster is REMOVED — Play/Pause and
