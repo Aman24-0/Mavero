@@ -153,7 +153,7 @@ console.log('\n§5 — F5: tap to toggle (behavioral)');
   ok(!/Single taps have NO action/.test(gestures), '5b. the gestures module comment no longer says "Single taps have NO action"');
   ok(/onSingleTap\?: \(\) => void;/.test(gestures), '5c. the tap controller takes an OPTIONAL onSingleTap callback');
   ok(/onSingleTap: handleSingleTap,/.test(shell), '5d. the shell wires the tap controller to handleSingleTap');
-  ok(/function handleSingleTap\(\) \{[\s\S]*?void togglePlay\(\);[\s\S]*?\}/.test(shell), '5e. a confirmed single tap toggles play/pause (guarded to ready direct sources)');
+  ok(/function handleSingleTap\(\) \{[\s\S]*?if \(!playing\) void togglePlay\(\);[\s\S]*?\}/.test(shell), '5e. a confirmed single tap only RESUMES (gates on !playing — round 54 E: pause is the bottom button\'s job)');
   ok(/enabled: \(\) => !touchLocked && source\?\.type === 'direct' && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen && sourceReady && !castConnected,/.test(shell), '5f. locked / sheet / cast / embed states keep taps inert (the existing gate — the unlock FAB stays the only affordance)');
 
   type FakeTouch = { identifier: number; clientX: number; clientY: number };

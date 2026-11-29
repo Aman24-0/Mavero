@@ -43,6 +43,30 @@ export function isLivetvProxyUrl(rawUrl: string): boolean {
         }
 }
 
+/**
+ * 2026-11 round 54 — CDN host suffixes that must NEVER be proxied — the
+ * browser fetches them directly. `proxy.vidbolt.xyz` (the Moonflix/VidFlix TV
+ * playlist proxy) 403s every Cloudflare Worker request while serving the same
+ * URL fine to a normal client, so a proxy hop is the failure, not the fix.
+ * CSP already allows https://*.vidbolt.xyz in media-src/connect-src.
+ */
+export const LIVETV_DIRECT_ONLY_HOST_SUFFIXES: readonly string[] = ['vidbolt.xyz'];
+
+/** True when `hostname` is (or is a subdomain of) a direct-only CDN. */
+export function isDirectOnlyHost(hostname: string): boolean {
+        const host = hostname.toLowerCase().replace(/\.$/, '');
+        return LIVETV_DIRECT_ONLY_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
+
+/** True when an absolute URL must be played WITHOUT any proxy hop. Safe on malformed input. */
+export function isDirectOnlyUrl(rawUrl: string): boolean {
+        try {
+                return isDirectOnlyHost(new URL(rawUrl).hostname);
+        } catch {
+                return false;
+        }
+}
+
 /** The same-origin proxy URL for an absolute media URL. */
 export function livetvStreamProxyUrl(absUrl: string, base = ''): string {
         const root = base ? `${base.replace(/\/+$/, '')}/` : LIVETV_STREAM_PROXY_PATH;

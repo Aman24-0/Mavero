@@ -34,6 +34,11 @@
   /** Round 51 (server two-pane) — widen the popover to the two-pane width
    *  (min(560px, viewport-safe)); every other sheet keeps the compact width. */
   export let wide = false;
+  /** Round 54 (B2) — when true the body becomes a non-scrolling flex container
+   *  so a child (the server two-pane) can own the scrolling. The rail and the
+   *  list then scroll INDEPENDENTLY — switching groups never needs a scroll
+   *  back to the top. */
+  export let bodyFixed = false;
   /** The trigger chip the popover anchors to (round 50). */
   export let anchor: HTMLElement | null = null;
   /** True while the parent is running the 90ms exit animation (round 50) —
@@ -107,7 +112,7 @@
     <span class="eyebrow">{title}</span>
     <button bind:this={closeBtn} class="close-button" type="button" aria-label={`Close ${title || 'menu'}`} onclick={onClose}><X size={15} /></button>
   </div>
-  <div class="sheet-body"><slot /></div>
+  <div class="sheet-body" class:fixed={bodyFixed}><slot /></div>
 </div>
 
 <style>
@@ -155,6 +160,11 @@
      ring system (2px solid white, 2px offset, the element's own radius). */
   .close-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .sheet-body { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 12px max(14px, env(safe-area-inset-bottom)); }
+  /* Round 54 (B2) — fixed body: the body becomes a non-scrolling flex container
+     so a child (the server two-pane) can own the scrolling. The rail and the
+     list then scroll INDEPENDENTLY — switching groups never needs a scroll
+     back to the top. */
+  .sheet-body.fixed { overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
   @keyframes option-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
   @keyframes option-sheet-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes option-sheet-out { to { opacity: 0; } }

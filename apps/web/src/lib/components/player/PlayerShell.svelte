@@ -1425,7 +1425,10 @@
   // affordance).
   function handleSingleTap() {
     if (!sourceReady || source?.type !== 'direct') return;
-    void togglePlay();
+    // Round 54 (E) — pause is the bottom Play/Pause button's job. A surface
+    // tap only RESUMES (when paused); while playing it just reveals/hides the
+    // chrome, which the reveal listeners already handle on this same touch.
+    if (!playing) void togglePlay();
   }
 
   function handleHoldStart() {
@@ -2627,7 +2630,7 @@
     let keyboardFocus = true;
     try { keyboardFocus = active.matches(':focus-visible'); } catch { keyboardFocus = true; }
     if (!keyboardFocus) return false;
-    return Boolean(active.closest('.back-fab, .control-fab-group, .source-chip, .episode-chip, .direct-controls-overlay, .source-sheet, .episode-sheet, .player-option-sheet, .unlock-fab, .skip-intro-button'));
+    return Boolean(active.closest('.back-fab, .control-fab-group, .source-chip, .episode-chip, .direct-controls-overlay, .source-sheet, .episode-sheet, .player-option-sheet, .unlock-fab, .skip-intro-button, .upnext-card'));
   }
 
   // Player UI V2 (Part 1, Phase 1A): the former in-row source-sheet opener
@@ -3888,6 +3891,12 @@
      (18px) on the same tile. */
   .option-mark { display: grid; flex: 0 0 40px; place-items: center; width: 40px; height: 40px; border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 12px; background: rgba(255, 255, 255, 0.06); color: var(--muted); }
   .option-mark.selected { border: 1px solid var(--line-strong); border-radius: 12px; color: var(--accent); }
+  /* Round 54 (C) — Source sheet: icon only — no tile, no border. The 40px
+     footprint stays so rows never shift. Scoped to .source-sheet so the other
+     sheets (quality/subtitle rows, which use .option-mark for the Check glyph)
+     are untouched. */
+  .source-sheet .option-mark { border: 0; background: transparent; border-radius: 0; }
+  .source-sheet .option-mark.selected { border: 0; background: transparent; color: var(--accent); }
   .option-copy { min-width: 0; flex: 1; }
   /* Round 57 (I6) — one line per row at every width: the title row never
      wraps (flex-wrap: nowrap) and the name ellipsizes; the badges keep their

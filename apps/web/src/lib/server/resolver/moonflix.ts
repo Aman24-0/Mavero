@@ -55,6 +55,7 @@ import {
   MOONFLIX_REFERER,
   type MoonflixSource,
 } from '$lib/server/vod/moonflix-scraper';
+import { isDirectOnlyUrl } from '$lib/shared/livetv-proxy';
 
 export const MOONFLIX_ADAPTER_ID = 'moonflix' as const;
 
@@ -88,10 +89,21 @@ function requirePositiveInt(raw: number | undefined): number {
  * and the client's wireHlsEngine routes it through the in-app
  * /api/livetv/stream-proxy via the isLivetvProxyUrl() check.
  *
+ * 2026-11 round 54 — DIRECT-ONLY CDNs: `proxy.vidbolt.xyz` (the TV playlist
+ * proxy) 403s every Cloudflare Worker request while serving the same URL fine
+ * to a normal client (verified live: direct fetch = 200 #EXTM3U, same fresh
+ * token through the Worker = 403). So a Worker hop is the failure, not the
+ * fix. For direct-only hosts the RAW URL is returned BEFORE the Worker wrap;
+ * the browser fetches it directly. Movies (img.rousav.tech) still go through
+ * the Worker — only this TV CDN is direct.
+ *
  * Local copy of the helper — kept local on purpose (mirrors the vidmovies.ts /
  * vidbox.ts convention) so the file has no import cycle with vidsrc-scrape.ts.
  */
 function buildPlaybackUrl(rawHlsUrl: string, referer: string): string {
+  // 2026-11 round 54 — direct-only CDNs: a Worker hop is what gets 403'd here.
+  // Return the raw URL untouched so the browser hits the CDN itself.
+  if (isDirectOnlyUrl(rawHlsUrl)) return rawHlsUrl;
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
   if (workerBase) {
     return `${workerBase}/?u=${encodeURIComponent(rawHlsUrl)}&r=${encodeURIComponent(referer)}`;
