@@ -52,9 +52,13 @@ const servers = [
   { url: 'https://v12.example.com/m12.m3u8', label: 'Auto', server: 'VidMovies' },
 ];
 try {
-  for (const { width, height, expectedBody, minimumSheet } of [
-    { width: 390, height: 844, expectedBody: 430, minimumSheet: 380 },
-    { width: 390, height: 430, expectedBody: 300, minimumSheet: 280 },
+  // round 58 — the sheet is CONTENT-DRIVEN: the panes carry the 430 px cap
+  // (300 px under 560 px of viewport height) and the body has no height of its
+  // own, so the assertions check a MINIMUM body height plus the real overflow,
+  // never an exact body height.
+  for (const { width, height, minimumBody, minimumSheet } of [
+    { width: 390, height: 844, minimumBody: 380, minimumSheet: 380 },
+    { width: 390, height: 430, minimumBody: 200, minimumSheet: 240 },
   ]) {
     console.log(`\n§ Server sheet layout (${width}×${height})`);
     const page = await browser.newPage({ viewport: { width, height } });
@@ -85,8 +89,9 @@ try {
     });
     console.log('  DOM metrics:', JSON.stringify(metrics));
     check(`${width}×${height}: sheet height > ${minimumSheet}px`, metrics.sheetHeight > minimumSheet, `sheet=${metrics.sheetHeight}px`);
-    check(`${width}×${height}: body CSS height exactly ${expectedBody}px`, metrics.bodyCssHeight === `${expectedBody}px` && Math.abs(metrics.bodyHeight - expectedBody) < 1, `CSS=${metrics.bodyCssHeight} rect=${metrics.bodyHeight}px`);
+    check(`${width}×${height}: body height > ${minimumBody}px`, metrics.bodyHeight > minimumBody, `CSS=${metrics.bodyCssHeight} rect=${metrics.bodyHeight}px`);
     check(`${width}×${height}: server-pane within 2px of body height`, Math.abs(metrics.paneHeight - metrics.bodyHeight) <= 2, `pane=${metrics.paneHeight}px body=${metrics.bodyHeight}px`);
+    check(`${width}×${height}: list client height matches the pane`, Math.abs(metrics.listClientHeight - metrics.paneHeight) <= 2, `list=${metrics.listClientHeight}px pane=${metrics.paneHeight}px`);
     const expectedRail = width <= 640 ? 104 : 132;
     check(`${width}×${height}: rail width ${expectedRail}px`, Math.abs(metrics.railWidth - expectedRail) <= 1, `rail=${metrics.railWidth}px`);
     check(`${width}×${height}: server list width > 150px`, metrics.listWidth > 150, `list=${metrics.listWidth}px`);

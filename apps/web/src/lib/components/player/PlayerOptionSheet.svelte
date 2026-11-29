@@ -162,7 +162,7 @@
      overflow: hidden + min-height: 0. Switch to display: flex (removes the
      grid row from the equation entirely) and put the ONE explicit height on
      the body instead of the surface. The surface just clips. */
-  .player-option-sheet.fixed-body { display: flex; flex-direction: column; height: auto; max-height: none; overflow: hidden; }
+  .player-option-sheet.fixed-body { display: flex; flex-direction: column; height: auto; max-height: 560px; overflow: hidden; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; }
   /* Round 56 — when the eyebrow is hidden (server sheet), the close button
      must stay top-right (space-between would push it to the left). */
@@ -182,23 +182,24 @@
      column, so the body is a flex child that takes this height. No grid row,
      no flex-basis 0, no height: 100% — just one definite height and flex
      sizing below it. */
-  /* round 57 — the ONE definite height, in PIXELS, and it can never shrink:
-     no dvh/vh (a fullscreen webview reports a tiny dynamic viewport), no
-     flex-shrink (flex: 0 0 auto), no min-height: 0. The surface clips. */
+  /* round 58 — CONTENT-DRIVEN, the last iteration on this sheet:
+     the body carries NO height at all, so there is nothing that can collapse
+     to 0 or 74 px and nothing that can be shrunk by an ancestor. The panel is
+     as tall as its rows, and the CAP lives on the two scroll panes (430 px,
+     300 px on short viewports) — that is what makes a long list scroll.
+     No dvh/vh (a fullscreen webview reports a tiny dynamic viewport), no
+     explicit body height, no flex-basis, no percentage. */
   .sheet-body.fixed {
     box-sizing: border-box;
     padding: 0;
-    flex: 0 0 auto;
-    height: 430px;
-    min-height: 430px;
-    max-height: 430px;
+    min-height: 0;
     overflow: hidden;
     display: flex;
     flex-direction: column;
   }
-  /* Short viewports: keep the panel usable without viewport units. */
+  /* Short viewports: cap the surface so the panel can never exceed the screen. */
   @media (max-height: 560px) {
-    .sheet-body.fixed { height: 300px; min-height: 300px; max-height: 300px; }
+    .player-option-sheet.fixed-body { max-height: 300px; }
   }
   @keyframes option-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
   @keyframes option-sheet-fade { from { opacity: 0; } to { opacity: 1; } }

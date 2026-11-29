@@ -1193,21 +1193,26 @@
      Round 56 (A) — height: 100% + overflow: hidden on the pane and both panes
      so the height chain is bounded at every level and nothing paints outside
      the panel. */
-  /* no viewport units and no flex-shrink anywhere in this chain — the body owns ONE pixel height. */
+  /* round 58 — CONTENT-DRIVEN: the panes carry the only cap (430 px, 300 px on
+     short viewports) and the sheet body has NO height, so nothing in this chain
+     can collapse or be shrunk by an ancestor. No viewport units here. */
   .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-  .server-rail-wrap { flex: 0 0 132px; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .server-rail-wrap { flex: 0 0 132px; min-height: 0; max-height: 430px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .rail-label { display: block; padding: 4px 10px 8px 12px; color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .server-rail { display: flex; flex-direction: column; gap: 2px; }
   .rail-item { position: relative; display: block; min-height: 36px; padding: 8px 10px 8px 14px; border: 0; border-radius: 12px; color: rgba(255, 255, 255, 0.72); background: transparent; cursor: pointer; text-align: left; font: inherit; font-size: 13px; font-weight: 600; transition: color var(--motion-fast) var(--pl-ease), background var(--motion-fast) var(--pl-ease); }
   .rail-item:hover, .rail-item:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.05); }
   .rail-item.active { color: #fff; background: rgba(255, 255, 255, 0.06); }
   .rail-item.active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 1px; background: #fff; }
-  .server-list { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .server-list { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: 430px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .server-list .option-list { gap: 0; }
   .server-list .option-row { min-height: 56px; border-radius: 12px; }
   .server-list .option-row + .option-row { box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.08); }
   .server-list .option-row:hover, .server-list .option-row:focus-visible, .server-list .option-row.selected { border-color: transparent; background: rgba(255, 255, 255, 0.05); }
   .server-list .option-row.selected { background: rgba(255, 255, 255, 0.08); }
+  @media (max-height: 560px) {
+    .server-rail-wrap, .server-list { max-height: 300px; }
+  }
   .server-list .row-copy strong { display: block; color: #fff; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .server-list .row-copy small { display: block; margin-top: 2px; color: var(--pl-ink-3); font-size: 12.5px; }
   .server-empty { margin: 8px 4px; padding: 10px 12px; color: rgba(255, 255, 255, 0.6); font-size: 13px; line-height: 1.4; }
