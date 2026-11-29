@@ -132,7 +132,9 @@ console.log('\n§4 — F4: auto up-next near the end');
   ok(/\$: upNextAutoOpen = playing && upNext !== null && openSheet === null && !locked && safeDuration > 0 && safeDuration - currentTime <= UP_NEXT_REMAINING_S;/.test(controls), '4b. the auto card opens only while PLAYING (seeking back above the threshold hides it), with a next episode, no open sheet, not locked');
   ok(/\{#if upNextAutoOpen && upNext\}\s*\n\s*<PlayerUpNextCard \{upNext\} onUpNext=\{onUpNext\} variant="auto" \/>/.test(controls), '4c. the auto instance renders OUTSIDE the !pausedSettled zones (it shows WITH the normal chrome while playing)');
   ok(/\{#if upNext\}\s*\n\s*<PlayerUpNextCard \{upNext\} onUpNext=\{onUpNext\} \/>/.test(controls.slice(controls.indexOf('class="paused-zone"'), controls.indexOf('class="bottom-zone"'))), '4d. the paused zone keeps showing the SAME card component while paused (the existing paused behaviour stays)');
-  ok(/class="upnext-card" class:auto=\{variant === 'auto'\}/.test(card), '4e. ONE card component serves both contexts (no duplicated markup that can drift)');
+  // Round 55 (C) — the card root was reformatted across multiple lines (added
+  // stopPropagation handlers). The class + auto toggle are still there.
+  ok(/class="upnext-card"[\s\S]*?class:auto=\{variant === 'auto'\}/.test(card), '4e. ONE card component serves both contexts (no duplicated markup that can drift)');
   ok(/\.upnext-still \{ aspect-ratio: 16 \/ 9;/.test(card) && /loading="lazy"/.test(card), '4f. the card carries the 16:9 fixed-aspect lazy still (no CLS)');
   ok(/UP NEXT<\/span>/.test(card) && /S\{upNext\.season\} · E\{String\(upNext\.episode\)\.padStart\(2, '0'\)\}/.test(card), '4g. the card carries the UP NEXT label, the episode title and the S<n> · E<m> meta');
   ok(/aria-label=\{`Play \$\{upNext\.title \|\| `episode \$\{upNext\.episode\}`\}`\}/.test(card), '4h. the Play pill keeps its aria-label');

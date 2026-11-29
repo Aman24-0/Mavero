@@ -1161,9 +1161,11 @@
      BETWEEN rows (not boxes). NO layout change — the two-pane rail + list
      structure stays exactly as it is. */
   /* Round 54 (B2) — the body is now a fixed flex container (bodyFixed), so the
-     two-pane owns the scrolling. The rail and the list scroll INDEPENDENTLY. */
-  .server-pane { display: flex; align-items: stretch; gap: 8px; height: 100%; min-height: 0; }
-  .server-rail-wrap { flex: 0 0 132px; overflow-y: auto; min-height: 0; max-height: 100%; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+     two-pane owns the scrolling. The rail and the list scroll INDEPENDENTLY.
+     Round 55 (B) — dropped the circular height: 100% (the pane now fills the
+     fixed body via flex: 1 1 auto). */
+  .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; }
+  .server-rail-wrap { flex: 0 0 132px; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .rail-label { display: block; padding: 4px 10px 8px 12px; color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .server-rail { display: flex; flex-direction: column; gap: 2px; }
   .rail-item { position: relative; display: block; min-height: 36px; padding: 8px 10px 8px 14px; border: 0; border-radius: 12px; color: rgba(255, 255, 255, 0.72); background: transparent; cursor: pointer; text-align: left; font: inherit; font-size: 13px; font-weight: 600; transition: color var(--motion-fast) var(--pl-ease), background var(--motion-fast) var(--pl-ease); }

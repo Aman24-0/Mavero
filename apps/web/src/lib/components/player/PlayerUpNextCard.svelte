@@ -14,15 +14,35 @@
   // FIXED aspect box (aspect-ratio + object-fit cover, lazy) so the image can
   // never shift the layout (no CLS); a missing still renders nothing — never
   // fabricated.
+  //
+  // Round 55 (C) — the card and its Play button stop propagation on
+  // click/pointer events so the tap gesture controller NEVER swallows the
+  // tap (it would otherwise toggle play/pause or resume instead of switching
+  // episodes). The button also fires the callback defensively.
   import { Play } from 'lucide-svelte';
 
   export let upNext: { still: string; title: string; season: number; episode: number };
   export let onUpNext: (() => void) | null = null;
   /** 'zone' = paused-zone anchor (portrait stacks in the zone); 'auto' = floating above the bottom bar. */
   export let variant: 'zone' | 'auto' = 'zone';
+
+  /** Round 55 (C) — diagnostic so the next report is conclusive (URL-free). */
+  function handleUpNext(event: MouseEvent) {
+    event.stopPropagation();
+    console.info('[upnext] play clicked', upNext.season, upNext.episode);
+    onUpNext?.();
+  }
 </script>
 
-<div class="upnext-card" class:auto={variant === 'auto'} role="complementary" aria-label={`Up next: ${upNext.title || `Season ${upNext.season}, Episode ${upNext.episode}`}`}>
+<div
+  class="upnext-card"
+  class:auto={variant === 'auto'}
+  role="presentation"
+  aria-label={`Up next: ${upNext.title || `Season ${upNext.season}, Episode ${upNext.episode}`}`}
+  onclick={(event) => event.stopPropagation()}
+  onpointerdown={(event) => event.stopPropagation()}
+  onpointerup={(event) => event.stopPropagation()}
+>
   {#if upNext.still}
     <div class="upnext-still"><img src={upNext.still} alt="" loading="lazy" /></div>
   {/if}
@@ -30,7 +50,12 @@
   {#if upNext.title}<div class="upnext-title">{upNext.title}</div>{/if}
   <div class="upnext-ep">S{upNext.season} · E{String(upNext.episode).padStart(2, '0')}</div>
   {#if onUpNext}
-    <button class="upnext-play" type="button" aria-label={`Play ${upNext.title || `episode ${upNext.episode}`}`} onclick={onUpNext}>
+    <button
+      class="upnext-play"
+      type="button"
+      aria-label={`Play ${upNext.title || `episode ${upNext.episode}`}`}
+      onclick={handleUpNext}
+    >
       <Play size={14} fill="currentColor" aria-hidden="true" />
       <span>Play</span>
     </button>
@@ -55,6 +80,7 @@
     padding: 6px 14px 6px 16px;
     border-left: 4px solid #fff;
     animation: paused-card-in 140ms var(--pl-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+    pointer-events: auto;
   }
   /* Round 52 (F4) — the AUTO variant: while PLAYING near the end the card
      floats at the shell's bottom-right ABOVE the bottom bar (an absolute
@@ -70,7 +96,7 @@
   .upnext-label { font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5); }
   .upnext-title { font-size: 15px; font-weight: 650; letter-spacing: -0.2px; line-height: 1.2; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5); }
   .upnext-ep { font-size: 13px; color: var(--pl-ink-2, rgba(255, 255, 255, 0.72)); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5); }
-  .upnext-play { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; height: 38px; margin-top: 6px; padding: 0 18px; border: 0; border-radius: 999px; color: #101013; background: #fff; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4); transition: transform var(--motion-fast) var(--pl-ease, cubic-bezier(0.2, 0.8, 0.2, 1)), box-shadow var(--motion-fast) var(--pl-ease, cubic-bezier(0.2, 0.8, 0.2, 1)); }
+  .upnext-play { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; height: 38px; margin-top: 6px; padding: 0 18px; border: 0; border-radius: 999px; color: #101013; background: #fff; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4); transition: transform var(--motion-fast) var(--pl-ease, cubic-bezier(0.2, 0.8, 0.2, 1)), box-shadow var(--motion-fast) var(--pl-ease, cubic-bezier(0.2, 0.8, 0.2, 1)); pointer-events: auto; touch-action: manipulation; }
   .upnext-play:hover, .upnext-play:focus-visible { transform: scale(1.02); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
   .upnext-play:active { transform: scale(.98); }
   /* Round 51 (Phase 4 — keyboard focus): the white focus ring, following the

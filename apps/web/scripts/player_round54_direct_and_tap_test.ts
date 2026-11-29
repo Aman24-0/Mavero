@@ -1,6 +1,6 @@
 /**
- * Round 54 — VidFlix direct playback (no Worker) + tap-to-resume + up-next
- * card + server-sheet scroll + PlayerOptionSheet bodyFixed.
+ * Round 54/55 — VidFlix in-app proxy + tap-to-resume + up-next card
+ * hardening + server-sheet height/scroll + PlayerOptionSheet bodyFixed.
  *
  * Structural checks that the new contract set is in place. No network, no
  * browser — pure source-file string/regex assertions. Mirrors the repo's
@@ -30,59 +30,82 @@ const viewport = read('src/lib/components/player/PlayerViewport.svelte');
 const shell = read('src/lib/components/player/PlayerShell.svelte');
 const optionSheet = read('src/lib/components/player/PlayerOptionSheet.svelte');
 const livetvProxy = read('src/lib/shared/livetv-proxy.ts');
+const streamProxy = read('src/routes/api/livetv/stream-proxy/+server.ts');
+const upnextCard = read('src/lib/components/player/PlayerUpNextCard.svelte');
 
 // ============================================================
-console.log('§1 — VidFlix direct playback (no Worker for vidbolt.xyz)');
+console.log('§1 — VidFlix TV through the in-app proxy (round 55 rename)');
 // ============================================================
 
-// 1. The shared contract exists in livetv-proxy.ts.
-ok(livetvProxy.includes('LIVETV_DIRECT_ONLY_HOST_SUFFIXES'), '§1.1 livetv-proxy.ts exports LIVETV_DIRECT_ONLY_HOST_SUFFIXES');
-ok(livetvProxy.includes('function isDirectOnlyHost'), '§1.2 livetv-proxy.ts exports isDirectOnlyHost');
-ok(livetvProxy.includes('function isDirectOnlyUrl'), '§1.3 livetv-proxy.ts exports isDirectOnlyUrl');
-ok(livetvProxy.includes("'vidbolt.xyz'"), '§1.4 vidbolt.xyz is in the direct-only list');
+// 1. The shared contract exists in livetv-proxy.ts (renamed from direct-only).
+ok(livetvProxy.includes('LIVETV_INAPP_PROXY_ONLY_HOST_SUFFIXES'), '§1.1 livetv-proxy.ts exports LIVETV_INAPP_PROXY_ONLY_HOST_SUFFIXES');
+ok(livetvProxy.includes('function isInAppProxyOnlyHost'), '§1.2 livetv-proxy.ts exports isInAppProxyOnlyHost');
+ok(livetvProxy.includes('function isInAppProxyOnlyUrl'), '§1.3 livetv-proxy.ts exports isInAppProxyOnlyUrl');
+ok(livetvProxy.includes("'vidbolt.xyz'"), '§1.4 vidbolt.xyz is in the in-app-proxy-only list');
+ok(livetvProxy.includes('function hasHlsQuerySignal'), '§1.5 livetv-proxy.ts exports hasHlsQuerySignal');
+// The old names are gone.
+ok(!livetvProxy.includes('LIVETV_DIRECT_ONLY_HOST_SUFFIXES'), '§1.6 the old LIVETV_DIRECT_ONLY_HOST_SUFFIXES name is gone');
+ok(!livetvProxy.includes('function isDirectOnlyHost'), '§1.7 the old isDirectOnlyHost name is gone');
+ok(!livetvProxy.includes('function isDirectOnlyUrl'), '§1.8 the old isDirectOnlyUrl name is gone');
 
-// 2. moonflix.ts uses isDirectOnlyUrl and returns the raw URL BEFORE the Worker wrap.
-ok(moonflix.includes('isDirectOnlyUrl'), '§1.5 moonflix.ts imports isDirectOnlyUrl');
-ok(/if \(isDirectOnlyUrl\(rawHlsUrl\)\) return rawHlsUrl;/.test(moonflix), '§1.6 moonflix.ts returns the raw URL before the Worker wrap when isDirectOnlyUrl is true');
-// The direct-only check must come BEFORE the workerBase wrap.
-const directOnlyIdx = moonflix.indexOf('if (isDirectOnlyUrl(rawHlsUrl)) return rawHlsUrl;');
+// 2. moonflix.ts uses isInAppProxyOnlyUrl and returns the raw URL BEFORE the Worker wrap.
+ok(moonflix.includes('isInAppProxyOnlyUrl'), '§1.9 moonflix.ts imports isInAppProxyOnlyUrl');
+ok(/if \(isInAppProxyOnlyUrl\(rawHlsUrl\)\) return rawHlsUrl;/.test(moonflix), '§1.10 moonflix.ts returns the raw URL before the Worker wrap when isInAppProxyOnlyUrl is true');
+// The in-app-proxy-only check must come BEFORE the workerBase wrap.
+const inAppOnlyIdx = moonflix.indexOf('if (isInAppProxyOnlyUrl(rawHlsUrl)) return rawHlsUrl;');
 const workerWrapIdx = moonflix.indexOf('const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL');
-ok(directOnlyIdx > -1 && workerWrapIdx > -1 && directOnlyIdx < workerWrapIdx, '§1.7 the direct-only check runs BEFORE the Worker wrap');
+ok(inAppOnlyIdx > -1 && workerWrapIdx > -1 && inAppOnlyIdx < workerWrapIdx, '§1.11 the in-app-proxy-only check runs BEFORE the Worker wrap');
 
-// 3. PlayerViewport.svelte's wrap condition includes !isDirectOnlyUrl(.
-ok(viewport.includes('isDirectOnlyUrl'), '§1.8 PlayerViewport.svelte imports isDirectOnlyUrl');
-ok(viewport.includes('!isDirectOnlyUrl(mediaUrl)'), '§1.9 PlayerViewport.svelte skips the in-app proxy wrap for direct-only URLs');
+// 3. PlayerViewport.svelte wraps isInAppProxyOnlyUrl URLs BEFORE the !workerBase branch.
+ok(viewport.includes('isInAppProxyOnlyUrl'), '§1.12 PlayerViewport.svelte imports isInAppProxyOnlyUrl');
+ok(/if \(origin && isInAppProxyOnlyUrl\(mediaUrl\)\)/.test(viewport), '§1.13 PlayerViewport.svelte wraps isInAppProxyOnlyUrl URLs even when PUBLIC_STREAM_PROXY_URL is set');
+const viewportInAppIdx = viewport.indexOf('if (origin && isInAppProxyOnlyUrl(mediaUrl))');
+const viewportFallbackIdx = viewport.indexOf('if (!workerBase && origin && isLivetvProxyUrl(mediaUrl))');
+ok(viewportInAppIdx > -1 && viewportFallbackIdx > -1 && viewportInAppIdx < viewportFallbackIdx, '§1.14 the in-app-proxy-only wrap runs BEFORE the !workerBase fallback branch');
+
+// 4. routes/api/livetv/stream-proxy/+server.ts imports and uses hasHlsQuerySignal.
+ok(streamProxy.includes('hasHlsQuerySignal'), '§1.15 stream-proxy +server.ts imports hasHlsQuerySignal');
+ok(/hasHlsQuerySignal\(finalUrl\)/.test(streamProxy), '§1.16 stream-proxy uses hasHlsQuerySignal(finalUrl) in the isManifest check');
 
 // ============================================================
-console.log('§2 — Up-next card tap (interactive-target guard)');
+console.log('§2 — Up-next card tap (interactive-target guard + hardening)');
 // ============================================================
 
-// 4. PlayerShell.svelte's guard list contains .upnext-card.
+// 5. PlayerShell.svelte's guard list contains .upnext-card.
 ok(/\.upnext-card/.test(shell), '§2.1 PlayerShell.svelte guard list contains .upnext-card');
 ok(/closest\('\.back-fab.*\.upnext-card'\)/.test(shell), '§2.2 the guard selector includes .upnext-card at the end');
+
+// 6. PlayerUpNextCard.svelte calls stopPropagation on both the card and the button.
+ok(/onclick=\{\(event\) => event\.stopPropagation\(\)\}/.test(upnextCard), '§2.3 the card root stops click propagation');
+ok(/onpointerdown=\{\(event\) => event\.stopPropagation\(\)\}/.test(upnextCard), '§2.4 the card root stops pointerdown propagation');
+ok(/onpointerup=\{\(event\) => event\.stopPropagation\(\)\}/.test(upnextCard), '§2.5 the card root stops pointerup propagation');
+ok(/function handleUpNext\(event: MouseEvent\)[\s\S]*?event\.stopPropagation\(\);[\s\S]*?onUpNext\?\.\(\);/.test(upnextCard), '§2.6 the button handler stops propagation and fires onUpNext defensively');
+ok(upnextCard.includes('[upnext] play clicked'), '§2.7 the diagnostic console.info line is present');
 
 // ============================================================
 console.log('§3 — Tap-to-resume only (handleSingleTap gates on !playing)');
 // ============================================================
 
-// 5. handleSingleTap gates on !playing.
+// 7. handleSingleTap gates on !playing.
 ok(/function handleSingleTap\(\) \{[\s\S]*?if \(!playing\) void togglePlay\(\);[\s\S]*?\}/.test(shell), '§3.1 handleSingleTap gates on !playing (only resumes when paused)');
 ok(!/function handleSingleTap\(\) \{[\s\S]*?^\s*void togglePlay\(\);/m.test(shell), '§3.2 handleSingleTap no longer unconditionally calls togglePlay()');
 
 // ============================================================
-console.log('§4 — PlayerOptionSheet bodyFixed (server-sheet independent scroll)');
+console.log('§4 — PlayerOptionSheet bodyFixed + fixed-body height (server-sheet)');
 // ============================================================
 
-// 6. PlayerOptionSheet exposes bodyFixed and .sheet-body.fixed sets overflow: hidden.
+// 8. PlayerOptionSheet exposes bodyFixed and .sheet-body.fixed + .fixed-body.
 ok(optionSheet.includes('export let bodyFixed = false;'), '§4.1 PlayerOptionSheet exposes bodyFixed prop');
 ok(optionSheet.includes('class:fixed={bodyFixed}'), '§4.2 the sheet-body element binds class:fixed={bodyFixed}');
-ok(/\.sheet-body\.fixed \{ overflow: hidden; display: flex; flex-direction: column; min-height: 0; \}/.test(optionSheet), '§4.3 .sheet-body.fixed sets overflow: hidden + flex column');
+ok(optionSheet.includes('class:fixed-body={bodyFixed}'), '§4.3 the surface element binds class:fixed-body={bodyFixed}');
+ok(/\.sheet-body\.fixed \{ flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; \}/.test(optionSheet), '§4.4 .sheet-body.fixed sets flex: 1 1 auto + overflow: hidden + flex column');
+ok(/\.player-option-sheet\.fixed-body \{ height: min\(70dvh, 560px\); \}/.test(optionSheet), '§4.5 .player-option-sheet.fixed-body sets a definite height (min(70dvh, 560px))');
 
 // ============================================================
 console.log('§5 — Source sheet icon tile dropped (scoped to .source-sheet)');
 // ============================================================
 
-// 7. The .source-sheet .option-mark override exists (no tile, no border).
+// 9. The .source-sheet .option-mark override exists (no tile, no border).
 ok(/\.source-sheet \.option-mark \{ border: 0; background: transparent; border-radius: 0; \}/.test(shell), '§5.1 .source-sheet .option-mark drops the tile (border 0, transparent background, radius 0)');
 ok(/\.source-sheet \.option-mark\.selected \{ border: 0; background: transparent; color: var\(--accent\); \}/.test(shell), '§5.2 .source-sheet .option-mark.selected keeps the accent color but drops the tile');
 

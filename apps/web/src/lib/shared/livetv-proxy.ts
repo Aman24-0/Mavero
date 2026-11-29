@@ -44,27 +44,34 @@ export function isLivetvProxyUrl(rawUrl: string): boolean {
 }
 
 /**
- * 2026-11 round 54 — CDN host suffixes that must NEVER be proxied — the
- * browser fetches them directly. `proxy.vidbolt.xyz` (the Moonflix/VidFlix TV
- * playlist proxy) 403s every Cloudflare Worker request while serving the same
- * URL fine to a normal client, so a proxy hop is the failure, not the fix.
- * CSP already allows https://*.vidbolt.xyz in media-src/connect-src.
+ * 2026-11 round 55 — CDN host suffixes that must be served through the SAME-ORIGIN
+ * in-app proxy and NEVER through the Cloudflare Worker or a direct browser fetch.
+ * `proxy.vidbolt.xyz` (the Moonflix/VidFlix TV playlist proxy) answers 403 to every
+ * Worker request and sends no CORS header for a browser fetch, while a plain
+ * server-side fetch from non-Cloudflare egress returns 200 — so the same-origin
+ * proxy is the only path that works for it.
  */
-export const LIVETV_DIRECT_ONLY_HOST_SUFFIXES: readonly string[] = ['vidbolt.xyz'];
+export const LIVETV_INAPP_PROXY_ONLY_HOST_SUFFIXES: readonly string[] = ['vidbolt.xyz'];
 
-/** True when `hostname` is (or is a subdomain of) a direct-only CDN. */
-export function isDirectOnlyHost(hostname: string): boolean {
+/** True when `hostname` is (or is a subdomain of) an in-app-proxy-only CDN. */
+export function isInAppProxyOnlyHost(hostname: string): boolean {
         const host = hostname.toLowerCase().replace(/\.$/, '');
-        return LIVETV_DIRECT_ONLY_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+        return LIVETV_INAPP_PROXY_ONLY_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
 }
 
-/** True when an absolute URL must be played WITHOUT any proxy hop. Safe on malformed input. */
-export function isDirectOnlyUrl(rawUrl: string): boolean {
+/** True when an absolute URL must be served through the same-origin in-app proxy. Safe on malformed input. */
+export function isInAppProxyOnlyUrl(rawUrl: string): boolean {
         try {
-                return isDirectOnlyHost(new URL(rawUrl).hostname);
+                return isInAppProxyOnlyHost(new URL(rawUrl).hostname);
         } catch {
                 return false;
         }
+}
+
+/** True when the URL carries an HLS signal in the QUERY or HASH instead of the path
+ *  (the extensionless `…?f=.m3u8` playlist shape). */
+export function hasHlsQuerySignal(url: URL): boolean {
+        return /\.m3u8?(\b|$|&|=)/i.test(url.search) || /\.m3u8/i.test(url.hash);
 }
 
 /** The same-origin proxy URL for an absolute media URL. */

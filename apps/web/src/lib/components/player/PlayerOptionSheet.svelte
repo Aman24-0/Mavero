@@ -107,7 +107,7 @@
      blurs). The sheet itself is a sibling, so clicks inside never bubble
      into the overlay. -->
 <div class="option-sheet-overlay" role="presentation" onclick={onClose}></div>
-<div class="player-option-sheet" class:wide class:closing use:popoverAnchor={{ anchor }} role="dialog" aria-label={title} tabindex="-1" onkeydown={handleKeydown}>
+<div class="player-option-sheet" class:wide class:fixed-body={bodyFixed} class:closing use:popoverAnchor={{ anchor }} role="dialog" aria-label={title} tabindex="-1" onkeydown={handleKeydown}>
   <div class="sheet-head">
     <span class="eyebrow">{title}</span>
     <button bind:this={closeBtn} class="close-button" type="button" aria-label={`Close ${title || 'menu'}`} onclick={onClose}><X size={15} /></button>
@@ -152,6 +152,11 @@
      the 132px group rail + the row list need more room than the compact
      420px popover. */
   .player-option-sheet.wide { width: min(560px, calc(100vw - 24px)); }
+  /* Round 55 (B) — a two-pane body needs a DEFINITE height: the rail and the
+     list scroll independently, so the surface can no longer size to content.
+     Without this the 1fr grid row collapses to 0 (its children have
+     min-height: 0) and the whole sheet shrinks to the header. */
+  .player-option-sheet.fixed-body { height: min(70dvh, 560px); }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; }
   .sheet-head .eyebrow { color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.06); cursor: pointer; }
@@ -163,8 +168,9 @@
   /* Round 54 (B2) — fixed body: the body becomes a non-scrolling flex container
      so a child (the server two-pane) can own the scrolling. The rail and the
      list then scroll INDEPENDENTLY — switching groups never needs a scroll
-     back to the top. */
-  .sheet-body.fixed { overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+     back to the top. Round 55 (B) — flex: 1 1 auto so the body fills the
+     definite-height surface. */
+  .sheet-body.fixed { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   @keyframes option-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
   @keyframes option-sheet-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes option-sheet-out { to { opacity: 0; } }

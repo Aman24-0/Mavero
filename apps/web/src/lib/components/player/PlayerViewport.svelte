@@ -24,7 +24,7 @@
   // HLS engine can't fetch it directly (CORS — vidsrc.party sends no
   // Access-Control-Allow-Origin header). Route it through the in-app proxy
   // (same as Live TV does). The Worker case is already wrapped server-side.
-  import { isLivetvProxyUrl, livetvStreamProxyUrl, isDirectOnlyUrl } from '$lib/shared/livetv-proxy';
+  import { isLivetvProxyUrl, livetvStreamProxyUrl, isInAppProxyOnlyUrl } from '$lib/shared/livetv-proxy';
   import { env as publicEnv } from '$env/dynamic/public';
   // Focused player fixes (Issues 1+2): custom subtitle rendering — the
   // overlay renders the SELECTED track's cues (browser keeps parsing the
@@ -132,16 +132,15 @@
   $: effectiveMediaUrl = (() => {
     if (!mediaUrl) return mediaUrl;
     const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
-    // 2026-11 round 54 — direct-only CDNs (proxy.vidbolt.xyz) must NEVER be
-    // proxied: the in-app proxy hop is what gets 403'd. The browser fetches
-    // the CDN directly.
-    if (!workerBase && isLivetvProxyUrl(mediaUrl) && !isDirectOnlyUrl(mediaUrl)) {
-      const origin = typeof location !== 'undefined' ? location.origin : '';
-      if (origin) {
-        try {
-          return new URL(livetvStreamProxyUrl(mediaUrl), origin).toString();
-        } catch { return mediaUrl; }
-      }
+    const origin = typeof location !== 'undefined' ? location.origin : '';
+    // 2026-11 round 55 — in-app-proxy-only CDNs: ALWAYS the same-origin proxy.
+    // A Worker hop is 403'd by the CDN and a direct fetch is blocked by CORS.
+    if (origin && isInAppProxyOnlyUrl(mediaUrl)) {
+      try { return new URL(livetvStreamProxyUrl(mediaUrl), origin).toString(); } catch { return mediaUrl; }
+    }
+    // existing behaviour — unchanged for every other host
+    if (!workerBase && origin && isLivetvProxyUrl(mediaUrl)) {
+      try { return new URL(livetvStreamProxyUrl(mediaUrl), origin).toString(); } catch { return mediaUrl; }
     }
     return mediaUrl;
   })();
