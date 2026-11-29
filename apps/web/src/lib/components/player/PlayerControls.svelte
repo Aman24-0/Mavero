@@ -875,7 +875,7 @@
     </PlayerOptionSheet>
   {/if}
   {#if openSheet === 'servers'}
-    <PlayerOptionSheet title="Server" wide bodyFixed hideEyebrow anchor={serverAnchor ?? null} closing={sheetClosing} onClose={closeMenu}>
+    <PlayerOptionSheet title="Server" hideEyebrow anchor={serverAnchor ?? null} closing={sheetClosing} onClose={closeMenu}>
       <!-- Round 51 (approved-concept fix C2) — two-pane server popover: a
            vertical group rail (All, then one entry per group present in
            `servers`) + the selected group's rows in the right pane. Same
@@ -1196,22 +1196,26 @@
   /* round 58 — CONTENT-DRIVEN: the panes carry the only cap (430 px, 300 px on
      short viewports) and the sheet body has NO height, so nothing in this chain
      can collapse or be shrunk by an ancestor. No viewport units here. */
-  .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-  .server-rail-wrap { flex: 0 0 132px; min-height: 0; max-height: 430px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  /* round 59 — the server sheet is now built EXACTLY like the Quality/Subtitles
+     sheet (compact 420 px surface, content-driven height, body scroll). The two
+     panes are plain scrollers with their own cap — no flex growth, no min-height
+     games, no overflow on the pane itself, so nothing can collapse the panel. */
+  .server-pane { display: flex; align-items: flex-start; gap: 8px; }
+  .server-rail-wrap { flex: 0 0 120px; max-height: 380px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .rail-label { display: block; padding: 4px 10px 8px 12px; color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .server-rail { display: flex; flex-direction: column; gap: 2px; }
   .rail-item { position: relative; display: block; min-height: 36px; padding: 8px 10px 8px 14px; border: 0; border-radius: 12px; color: rgba(255, 255, 255, 0.72); background: transparent; cursor: pointer; text-align: left; font: inherit; font-size: 13px; font-weight: 600; transition: color var(--motion-fast) var(--pl-ease), background var(--motion-fast) var(--pl-ease); }
   .rail-item:hover, .rail-item:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.05); }
   .rail-item.active { color: #fff; background: rgba(255, 255, 255, 0.06); }
   .rail-item.active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 1px; background: #fff; }
-  .server-list { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: 430px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .server-list { flex: 1 1 auto; min-width: 0; max-height: 380px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .server-list .option-list { gap: 0; }
   .server-list .option-row { min-height: 56px; border-radius: 12px; }
   .server-list .option-row + .option-row { box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.08); }
   .server-list .option-row:hover, .server-list .option-row:focus-visible, .server-list .option-row.selected { border-color: transparent; background: rgba(255, 255, 255, 0.05); }
   .server-list .option-row.selected { background: rgba(255, 255, 255, 0.08); }
   @media (max-height: 560px) {
-    .server-rail-wrap, .server-list { max-height: 300px; }
+    .server-rail-wrap, .server-list { max-height: 260px; }
   }
   .server-list .row-copy strong { display: block; color: #fff; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .server-list .row-copy small { display: block; margin-top: 2px; color: var(--pl-ink-3); font-size: 12.5px; }
@@ -1273,7 +1277,7 @@
     .control-button { min-width: 32px; min-height: 32px; }
     /* Round 51 — the server rail stays visible beside the list (104px);
        the list takes the rest — still two columns, no tabs. */
-    .server-rail-wrap { flex: 0 0 104px; }
+    .server-rail-wrap { flex: 0 0 96px; }
     /* Round 51 — paused zone portrait: same edges as the back chip (12px)
        and the card's top stays safely below the back chip's bottom edge
        (12 + 36 + 12 = 60px; 64px keeps a little slack). */

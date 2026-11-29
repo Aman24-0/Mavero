@@ -56,9 +56,13 @@ try {
   // (300 px under 560 px of viewport height) and the body has no height of its
   // own, so the assertions check a MINIMUM body height plus the real overflow,
   // never an exact body height.
-  for (const { width, height, minimumBody, minimumSheet } of [
-    { width: 390, height: 844, minimumBody: 380, minimumSheet: 380 },
-    { width: 390, height: 430, minimumBody: 200, minimumSheet: 240 },
+  // round 59 — the sheet now mirrors the compact Quality/Subtitles surface
+  // (auto height, body scroll) and the two panes carry a 380 px cap (260 px on
+  // short viewports). Assertions therefore check a MINIMUM body height, the
+  // pane cap, and real overflow — never an exact body height.
+  for (const { width, height, minimumBody, minimumSheet, cap } of [
+    { width: 390, height: 844, minimumBody: 350, minimumSheet: 380, cap: 380 },
+    { width: 390, height: 430, minimumBody: 200, minimumSheet: 240, cap: 260 },
   ]) {
     console.log(`\n§ Server sheet layout (${width}×${height})`);
     const page = await browser.newPage({ viewport: { width, height } });
@@ -68,7 +72,7 @@ try {
     await page.click('.select-control.server');
     await page.waitForTimeout(120);
     const metrics = await page.evaluate(() => {
-      const sheet = document.querySelector('.player-option-sheet.fixed-body');
+      const sheet = document.querySelector('.player-option-sheet');
       const body = sheet?.querySelector('.sheet-body');
       const pane = sheet?.querySelector('.server-pane');
       const rail = sheet?.querySelector('.server-rail-wrap');
@@ -92,7 +96,8 @@ try {
     check(`${width}×${height}: body height > ${minimumBody}px`, metrics.bodyHeight > minimumBody, `CSS=${metrics.bodyCssHeight} rect=${metrics.bodyHeight}px`);
     check(`${width}×${height}: server-pane within 2px of body height`, Math.abs(metrics.paneHeight - metrics.bodyHeight) <= 2, `pane=${metrics.paneHeight}px body=${metrics.bodyHeight}px`);
     check(`${width}×${height}: list client height matches the pane`, Math.abs(metrics.listClientHeight - metrics.paneHeight) <= 2, `list=${metrics.listClientHeight}px pane=${metrics.paneHeight}px`);
-    const expectedRail = width <= 640 ? 104 : 132;
+    check(`${width}×${height}: list is capped at ${cap}px`, Math.abs(metrics.listClientHeight - cap) <= 2, `list=${metrics.listClientHeight}px cap=${cap}px`);
+    const expectedRail = width <= 640 ? 96 : 120;
     check(`${width}×${height}: rail width ${expectedRail}px`, Math.abs(metrics.railWidth - expectedRail) <= 1, `rail=${metrics.railWidth}px`);
     check(`${width}×${height}: server list width > 150px`, metrics.listWidth > 150, `list=${metrics.listWidth}px`);
     check(`${width}×${height}: server list content overflows`, metrics.listScrollHeight > metrics.listClientHeight, `scrollHeight=${metrics.listScrollHeight}px clientHeight=${metrics.listClientHeight}px`);
