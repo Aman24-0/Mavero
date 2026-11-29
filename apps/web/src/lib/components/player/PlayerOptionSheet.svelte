@@ -157,12 +157,12 @@
   .player-option-sheet.wide { width: min(480px, calc(100vw - 24px)); }
   /* Round 55 (B) — a two-pane body needs a DEFINITE height: the rail and the
      list scroll independently, so the surface can no longer size to content.
-     Without this the 1fr grid row collapses to 0 (its children have
-     min-height: 0) and the whole sheet shrinks to the header.
-     Round 56 (A) — the surface is a HARD CLIP: no child may ever paint
-     outside the rounded panel (a two-pane body whose height chain leaked
-     showed the rows on top of the video). */
-  .player-option-sheet.fixed-body { height: min(56dvh, 430px); max-height: min(56dvh, 430px); overflow: hidden; }
+     Round 56 — the surface was display: grid with minmax(0, 1fr); that grid
+     row can collapse to 0 on some mobile engines when the body has
+     overflow: hidden + min-height: 0. Switch to display: flex (removes the
+     grid row from the equation entirely) and put the ONE explicit height on
+     the body instead of the surface. The surface just clips. */
+  .player-option-sheet.fixed-body { display: flex; flex-direction: column; height: auto; max-height: none; overflow: hidden; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; }
   /* Round 56 — when the eyebrow is hidden (server sheet), the close button
      must stay top-right (space-between would push it to the left). */
@@ -177,12 +177,12 @@
   /* Round 54 (B2) — fixed body: the body becomes a non-scrolling flex container
      so a child (the server two-pane) can own the scrolling. The rail and the
      list then scroll INDEPENDENTLY — switching groups never needs a scroll
-     back to the top. Round 56 (A) — the surface is display: grid with
-     grid-template-rows: auto minmax(0, 1fr), so .sheet-body is a GRID ITEM,
-     not a flex child — flex: 1 1 auto and height: 0 do nothing useful here
-     (height: 0 actually collapses the body to zero). The grid row minmax(0,
-     1fr) plus the surface's definite height already bound the body. */
-  .sheet-body.fixed { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+     back to the top. Round 56 — the ONE explicit height in the chain lives
+     HERE (not on the surface). The surface is display: flex; flex-direction:
+     column, so the body is a flex child that takes this height. No grid row,
+     no flex-basis 0, no height: 100% — just one definite height and flex
+     sizing below it. */
+  .sheet-body.fixed { height: min(56dvh, 430px); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   @keyframes option-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
   @keyframes option-sheet-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes option-sheet-out { to { opacity: 0; } }

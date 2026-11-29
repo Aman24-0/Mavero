@@ -216,6 +216,23 @@
     // Round 56 — URL-free diagnostic so a blank panel is instantly diagnosable.
     if (kind === 'servers') {
       console.info('[server-sheet] open', { servers: servers.length, groups: serverGroups.length, filtered: filteredServers.length });
+      requestAnimationFrame(() => {
+        const sheet = document.querySelector('.player-option-sheet.fixed-body');
+        const body = sheet?.querySelector('.sheet-body');
+        const pane = sheet?.querySelector('.server-pane');
+        const rail = sheet?.querySelector('.server-rail-wrap');
+        const list = sheet?.querySelector('.server-list');
+        const rect = (el: Element | null | undefined) => (el ? el.getBoundingClientRect() : null);
+        console.info('[server-sheet] sizes', {
+          servers: servers.length,
+          sheetH: Math.round(rect(sheet)?.height ?? -1),
+          bodyH: Math.round(rect(body)?.height ?? -1),
+          paneH: Math.round(rect(pane)?.height ?? -1),
+          railW: Math.round(rect(rail)?.width ?? -1),
+          listW: Math.round(rect(list)?.width ?? -1),
+          listScroll: list ? list.scrollHeight : -1,
+        });
+      });
     }
     onMenuOpenChange(true);
   }
@@ -1176,7 +1193,7 @@
      Round 56 (A) — height: 100% + overflow: hidden on the pane and both panes
      so the height chain is bounded at every level and nothing paints outside
      the panel. */
-  .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 0; min-height: 0; overflow: hidden; }
+  .server-pane { display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
   .server-rail-wrap { flex: 0 0 132px; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .rail-label { display: block; padding: 4px 10px 8px 12px; color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .server-rail { display: flex; flex-direction: column; gap: 2px; }
