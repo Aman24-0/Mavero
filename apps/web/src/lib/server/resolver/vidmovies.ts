@@ -86,7 +86,7 @@ function requirePositiveInt(raw: number | undefined): number {
  * and the client's wireHlsEngine routes it through the in-app
  * /api/livetv/stream-proxy via the isLivetvProxyUrl() check.
  *
- * Local copy of the helper — kept local on purpose (mirrors the vidstart.ts /
+ * Local copy of the helper — kept local on purpose (mirrors the vidvelvet.ts /
  * vidbox.ts convention) so the file has no import cycle with vidsrc-scrape.ts.
  */
 function buildPlaybackUrl(rawMp4Url: string, referer: string): string {

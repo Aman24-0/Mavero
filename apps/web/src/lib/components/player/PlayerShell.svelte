@@ -592,13 +592,14 @@
   }
   // Round 36 C / Round 41/42/45 — preselect the default server on first resolve.
   // When the source metadata carries a defaultServer hint
-  // ('vidstream' | 'vidsrc' | 'vidstart' | 'vidflix'), find the first server
+  // ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidbox' | 'vidmovies' | 'moonflix'), find the first server
   // entry whose `server` field matches (case-insensitive) and preselect it.
-  // Fall back to servers[0] when no match. Round 45 — the stored keys stay
-  // 'vidstart'/'vidflix' (internal; VidPlay/'vidplay' was deleted in round 45);
+  // Fall back to servers[0] when no match. Round 53 — the stored keys are
+  // 'vidvelvet'/'vidbox' (renamed from vidstart/vidflix in round 53;
+  // VidPlay/'vidplay' was deleted in round 45);
   // the LABELS are the display names the resolver stamps on the server tags
   // (VidVelvet / VidBox).
-  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidstart: 'VidVelvet', vidflix: 'VidBox', vidsrc: 'Vidsrc', vidmovies: 'VidMovies', moonflix: 'VidFlix' };
+  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidvelvet: 'VidVelvet', vidbox: 'VidBox', vidsrc: 'Vidsrc', vidmovies: 'VidMovies', moonflix: 'VidFlix' };
   // Round 58 (J1) — a hinted group with NO entry for THIS title (e.g. the
   // VidVelvet default on a title VidVelvet simply does not carry) is a
   // NORMAL MISS, never an error: preselect servers[0] SILENTLY so playback

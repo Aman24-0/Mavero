@@ -383,8 +383,8 @@ console.log('§5 structural tests — adapter labelling rule');
   const adapterSrc = readFileSync(adapterPath, 'utf8');
   ok(adapterSrc.includes("server: 'VidFlix'"), "§5.3 adapter stamps server: 'VidFlix'");
   ok(adapterSrc.includes("protocol: 'hls'"), "§5.4 adapter stamps protocol: 'hls'");
-  ok(adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'moonflix'"), "§5.5 adapter id is 'moonflix' (never 'vidflix')");
-  ok(!adapterSrc.includes("'vidflix'"), "§5.6 adapter never uses the 'vidflix' key (that is VidBox)");
+  ok(adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'moonflix'"), "§5.5 adapter id is 'moonflix' (never 'vidbox')");
+  ok(!adapterSrc.includes("MOONFLIX_ADAPTER_ID = 'vidbox'"), "§5.6 adapter id is 'moonflix', not 'vidbox' (VidBox)");
   ok(adapterSrc.includes('MOONFLIX_REFERER'), '§5.7 adapter references MOONFLIX_REFERER');
 }
 
@@ -419,8 +419,8 @@ console.log('§6 structural tests — DirectStream merge source file');
   ok(mergeSrc.includes("defaultServerPref === 'moonflix'"), "§6.9 defaultServer clamp recognises 'moonflix'");
   ok(mergeSrc.includes("moonflixEnabled) return 'moonflix'"), "§6.10 clamp returns 'moonflix' when enabled");
 
-  // The internal key is 'moonflix' — the 'vidflix' key is NOT repurposed.
-  ok(mergeSrc.includes("direct_stream_vidflix_enabled") && mergeSrc.includes("direct_stream_moonflix_enabled"), '§6.11 both vidflix (VidBox) and moonflix (VidFlix) keys coexist');
+  // The internal key is 'moonflix' — the 'vidbox' key is NOT repurposed.
+  ok(mergeSrc.includes("direct_stream_vidbox_enabled") && mergeSrc.includes("direct_stream_moonflix_enabled"), '§6.11 both vidbox (VidBox) and moonflix (VidFlix) keys coexist');
 }
 
 // ============================================================
@@ -431,6 +431,34 @@ console.log('§7 default config sanity');
   ok(DEFAULT_MOONFLIX_CONFIG.apiDomain === 'https://vidb-02at.onrender.com', '§7.1 default main API domain');
   ok(DEFAULT_MOONFLIX_CONFIG.backupApiDomain === 'https://vidzy-0aej.onrender.com', '§7.2 default backup API domain');
   ok(MOONFLIX_REFERER === 'https://embed.filmu.in/', '§7.3 MOONFLIX_REFERER is the WAF-mandated embed.filmu.in/');
+}
+
+// ============================================================
+console.log('§8 Worker HLS detection — the extensionless ?f=.m3u8 shape');
+// ============================================================
+// Round 53 — the Worker must classify the extensionless playlist proxy shape
+// (?f=.m3u8 in the query) as HLS in THREE places: the media-path header set,
+// the manifest rewrite gate, and the HEAD content-type. Path-only detection
+// sent document headers → WAF 403, and skipped the manifest rewrite.
+{
+  const here = dirname(fileURLToPath(import.meta.url));
+  const workerPath = resolve(here, '../../../cloudflare-stream-proxy/worker.ts');
+  const workerSrc = readFileSync(workerPath, 'utf8');
+
+  // The shared helper exists.
+  ok(workerSrc.includes('function hasHlsQuerySignal(target: URL): boolean'), '§8.1 worker.ts defines hasHlsQuerySignal helper');
+
+  // 1. isMediaPath uses it (so the request gets media headers, not document headers).
+  ok(/isMediaPath.*hasHlsQuerySignal\(target\)/s.test(workerSrc), '§8.2 isMediaPath appends hasHlsQuerySignal(target)');
+
+  // 2. isHlsManifest uses it (so rewriteManifest() runs on the playlist).
+  ok(/isHlsManifest.*hasHlsQuerySignal\(target\)/s.test(workerSrc), '§8.3 isHlsManifest appends hasHlsQuerySignal(target)');
+
+  // 3. The HEAD probe uses it (so the content-type is application/vnd.apple.mpegurl).
+  ok(/hasHlsQuerySignal\(target\).*application\/vnd\.apple\.mpegurl/s.test(workerSrc), '§8.4 HEAD probe returns application/vnd.apple.mpegurl when hasHlsQuerySignal is true');
+
+  // The regex is narrow: .m3u8 / .m3u as a query value, not any m3u8 substring.
+  ok(/\/\\.m3u8\?\(\\b\|\$\|&\|=\)/i.test(workerSrc), '§8.5 the query-signal regex is narrow (word-boundary anchored)');
 }
 
 // ============================================================

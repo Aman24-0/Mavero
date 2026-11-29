@@ -1237,7 +1237,7 @@ function pristineFile(relative: string): string | null {
   // touched — behaviorally proven by
   // scripts/livetv_phase7_migration_test.ts (35 PGlite checks).
   ok(
-    addedMigrations.length === 31
+    addedMigrations.length === 32
       && addedMigrations.includes('20261004000000_unified_downloader_global_order.sql')
       && addedMigrations.includes('20261102000000_adapter_build_lifecycle.sql')
       && addedMigrations.includes('20261103000000_live_tv_analytics_events.sql')
@@ -1298,8 +1298,8 @@ function pristineFile(relative: string): string | null {
       // tables touched — see docs/provider-evaluations/vidly-evaluation.md.
       && addedMigrations.includes('20261126000000_vidly_provider.sql')
       // 2026-11 round 37: VidPlay (NovaHD) app_config toggle column
-      // (direct_stream_vidplay_enabled). Additive ALTER only — no
-      // cloudstream/downloader/registry surface touched.
+      // (direct_stream_vidplay_enabled, dropped in round 53). Additive
+      // ALTER only — no cloudstream/downloader/registry surface touched.
       && addedMigrations.includes('20261127000000_vidplay_source.sql')
       // 2026-11 round 50: VidMovies (ski245raja MP4) DirectStream group —
       // three additive app_config columns (toggle + base domain + language
@@ -1312,9 +1312,16 @@ function pristineFile(relative: string): string | null {
       // + backup API domain) plus documentation-only notes appends on the
       // existing DirectStream provider/source rows. No new tables, no
       // cloudstream/downloader/registry surface touched. Internal key
-      // 'moonflix' (never 'vidflix' — that is the VidBox group).
-      && addedMigrations.includes('20261129000000_direct_stream_moonflix.sql'),
-    `F3: the ONLY added migrations are the FINAL TASK unified-order + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source + DirectStream-vidmovies + DirectStream-moonflix migrations (${addedMigrations.join(', ') || 'none'})`,
+      // 'moonflix' (never 'vidbox' — that is the VidBox group).
+      && addedMigrations.includes('20261129000000_direct_stream_moonflix.sql')
+      // 2026-11 round 53: VidVelvet/VidBox internal naming cleanup —
+      // RENAME COLUMN direct_stream_vidstart_enabled → direct_stream_vidvelvet_enabled,
+      // RENAME COLUMN direct_stream_vidflix_enabled → direct_stream_vidbox_enabled,
+      // rewrite stored default-server values, and DROP the dead
+      // direct_stream_thugtv_enabled + direct_stream_vidplay_enabled columns.
+      // No new tables, no cloudstream/downloader/registry surface touched.
+      && addedMigrations.includes('20261130000000_direct_stream_naming_vidvelvet_vidbox.sql'),
+    `F3: the ONLY added migrations are the FINAL TASK unified-order + build-lifecycle + LT-5-analytics + LT-15-fallback-event + VidRift-provider + MAVP-4-icon-badge + MAVP-5-default-slots + MAVP-7-unique-assignment + BlueVelvet-provider + Vixolity/TGVID/ZXCStream-provider + VidStuck-cc-origins + Supabase-remediation + Supabase-final-audit + Livetv-source-registry + Livetv-EPG-guide-data + Livetv-refresh-history + App-config-social-links + App-config-admin-write-rls + Livetv-indian-proxy + DirectStream-scraper + DirectStream-domain-fix + DirectStream-vidsrc-party + Multi-Stream-vidcore + Rivestream-source + Vidly-provider + VidPlay-source + DirectStream-vidmovies + DirectStream-moonflix + DirectStream-naming-vidvelvet-vidbox migrations (${addedMigrations.join(', ') || 'none'})`,
   );
   ok(removedMigrations.length === 0, 'F3: no migration was removed');
 

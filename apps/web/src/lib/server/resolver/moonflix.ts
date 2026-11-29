@@ -31,7 +31,7 @@
  *     becomes the ROW TITLE in the right pane.
  *
  * No new `streaming_sources` row and no new `adapter_id` collision — the
- * internal key is `moonflix` (the `vidflix` key belongs to the VidBox group
+ * internal key is `moonflix` (the `vidbox` key belongs to the VidBox group
  * and is NOT touched). The admin toggle lives in the DirectStream settings
  * section of /admin/system/api-sources.
  *

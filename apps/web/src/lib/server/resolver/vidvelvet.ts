@@ -2,7 +2,7 @@
  * VidVelvet (ThugTV media API) resolver adapter — round 41 (2026-11;
  * round 44 DISPLAY RENAME VidStart → VidVelvet — the server tag, the
  * display label fallback and every comment use the VidVelvet name;
- * internal keys/identifiers stay 'vidstart').
+ * internal keys/identifiers stay 'vidvelvet').
  *
  * FOURTH DirectStream server group (after Vidsrc and Vidstream/Rivestream —
  * the former VidPlay/ThugTV group was deleted in round 45). Calls the ThugTV
@@ -49,9 +49,9 @@
 import type { ProviderAdapter, AdapterResult, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
 
-export const VIDSTART_ADAPTER_ID = 'vidstart';
+export const VIDVELVET_ADAPTER_ID = 'vidvelvet';
 
-const VIDSTART_API = 'https://media.thugtv.st/api/stream/source';
+const VIDVELVET_API = 'https://media.thugtv.st/api/stream/source';
 const API_TIMEOUT_MS = 10_000;
 /** Bounded retry — 2 attempts keep the worst-case failure cost low
  *  (one retry + 500ms backoff), same tuning as the other adapters (round 40). */
@@ -116,9 +116,9 @@ function isDashUrl(url: string): boolean {
   return url.split('?')[0]!.includes('.mpd');
 }
 
-export const vidstartAdapter: ProviderAdapter = {
+export const vidvelvetAdapter: ProviderAdapter = {
   integrationType: 'api',
-  adapterId: VIDSTART_ADAPTER_ID,
+  adapterId: VIDVELVET_ADAPTER_ID,
 
   async resolve(context: ResolverContext): Promise<AdapterResult | null> {
     // IMPORTANT: Vite does NOT replace a dynamic `import.meta.env` OBJECT
@@ -132,7 +132,7 @@ export const vidstartAdapter: ProviderAdapter = {
       // Without the Worker the API call would go straight from Netlify to
       // media.thugtv.st, breaking the CORS/origin contract — fail closed
       // and surface the misconfiguration so it shows up in the Netlify log.
-      console.warn('[vidstart] PUBLIC_STREAM_PROXY_URL missing');
+      console.warn('[vidvelvet] PUBLIC_STREAM_PROXY_URL missing');
       return null;
     }
 
@@ -145,16 +145,16 @@ export const vidstartAdapter: ProviderAdapter = {
     // Build the API URL — server-side only.
     let apiUrl: URL;
     if (mediaType === 'movie') {
-      apiUrl = new URL(`${VIDSTART_API}/movie/${rawId}`);
+      apiUrl = new URL(`${VIDVELVET_API}/movie/${rawId}`);
     } else if (season && episode) {
-      apiUrl = new URL(`${VIDSTART_API}/tv/${rawId}/${season}/${episode}`);
+      apiUrl = new URL(`${VIDVELVET_API}/tv/${rawId}/${season}/${episode}`);
     } else {
       // TV without season/episode has nothing to resolve — omit the
       // VidVelvet group (never block the other groups).
-      console.warn('[vidstart] tv resolve without season/episode — skipping', rawId);
+      console.warn('[vidvelvet] tv resolve without season/episode — skipping', rawId);
       return null;
     }
-    console.info('[vidstart] API URL', apiUrl.toString());
+    console.info('[vidvelvet] API URL', apiUrl.toString());
 
     // Short-lived SUCCESS cache (60s TTL — see CACHE_TTL_MS): a fresh hit
     // skips the network ENTIRELY. Only the fetch is short-circuited — the
@@ -176,7 +176,7 @@ export const vidstartAdapter: ProviderAdapter = {
     let succeeded = false;
     let servedFromCache = false;
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
-      console.info('[vidstart] cache hit', cacheKey);
+      console.info('[vidvelvet] cache hit', cacheKey);
       payload = cached.payload;
       succeeded = true;
       servedFromCache = true;
@@ -205,7 +205,7 @@ export const vidstartAdapter: ProviderAdapter = {
             // identify an error page / contract change in the Netlify log.
             const text = await response.text();
             lastBodyHead = text.slice(0, 200);
-            console.warn('[vidstart] attempt', attempt, 'HTTP', response.status, 'body', lastBodyHead);
+            console.warn('[vidvelvet] attempt', attempt, 'HTTP', response.status, 'body', lastBodyHead);
             outcome = RETRYABLE_STATUSES.has(response.status) ? 'retry' : 'fatal';
           } else {
             const text = await response.text();
@@ -215,7 +215,7 @@ export const vidstartAdapter: ProviderAdapter = {
             } catch {
               // Never fail silently — surface enough of the body to identify
               // an HTML error page / contract change in the Netlify log.
-              console.warn('[vidstart] non-JSON response — HTTP', lastStatus, 'type', lastContentType, 'body', JSON.stringify(lastBodyHead));
+              console.warn('[vidvelvet] non-JSON response — HTTP', lastStatus, 'type', lastContentType, 'body', JSON.stringify(lastBodyHead));
               return null;
             }
           }
@@ -223,11 +223,11 @@ export const vidstartAdapter: ProviderAdapter = {
           if (timedOut && (error as { name?: string } | null | undefined)?.name === 'AbortError') {
             // Our OWN 10s timeout — NOT retried: a hung upstream must not
             // hold the composite resolve for MAX_ATTEMPTS × 10s.
-            console.warn('[vidstart] attempt', attempt, 'timed out after', API_TIMEOUT_MS, 'ms —', error instanceof Error ? error.message : String(error));
+            console.warn('[vidvelvet] attempt', attempt, 'timed out after', API_TIMEOUT_MS, 'ms —', error instanceof Error ? error.message : String(error));
             outcome = 'fatal';
           } else {
             // Network error / an abort that is not our timeout — retryable.
-            console.warn('[vidstart] attempt', attempt, 'fetch failed —', error instanceof Error ? error.message : String(error));
+            console.warn('[vidvelvet] attempt', attempt, 'fetch failed —', error instanceof Error ? error.message : String(error));
             outcome = 'retry';
           }
         } finally {
@@ -261,7 +261,7 @@ export const vidstartAdapter: ProviderAdapter = {
       // line, then omit the VidVelvet group (never block the other groups,
       // never throw).
       if (!(payload && lastStatus === 200)) {
-        console.warn('[vidstart] API resolve failed after', attemptsMade, 'attempts — HTTP', lastStatus);
+        console.warn('[vidvelvet] API resolve failed after', attemptsMade, 'attempts — HTTP', lastStatus);
         return null;
       }
     }
@@ -271,19 +271,19 @@ export const vidstartAdapter: ProviderAdapter = {
     const body = payload?.data ?? payload;
     const status = body?.status;
     if (status !== 'ready') {
-      console.warn('[vidstart] not ready — status', status ?? 'unknown');
+      console.warn('[vidvelvet] not ready — status', status ?? 'unknown');
       return null;
     }
 
     // Require a non-empty https source url (normalised: trim + &amp; → &).
     const sourceUrl = normalizeUrl(body?.source?.url);
     if (!sourceUrl || !sourceUrl.startsWith('https://')) {
-      console.warn('[vidstart] ready but no https source url — dropping');
+      console.warn('[vidvelvet] ready but no https source url — dropping');
       return null;
     }
     // HLS ONLY: a .mpd (DASH) url is dropped — the VOD player is hls.js only.
     if (isDashUrl(sourceUrl)) {
-      console.warn('[vidstart] dash (.mpd) source url — dropping');
+      console.warn('[vidvelvet] dash (.mpd) source url — dropping');
       return null;
     }
 
@@ -308,7 +308,7 @@ export const vidstartAdapter: ProviderAdapter = {
       payloadCache.set(cacheKey, { at: now, payload });
     }
 
-    console.info('[vidstart] source', sourceId, 'label', label, 'status', status);
+    console.info('[vidvelvet] source', sourceId, 'label', label, 'status', status);
 
     // EXACTLY ONE server entry. DO NOT set `qualities` and DO NOT set
     // `language`: source.url is a SINGLE HLS master playlist that already
@@ -328,7 +328,7 @@ export const vidstartAdapter: ProviderAdapter = {
       url: entry.url,
       protocol: 'hls',
       metadata: {
-        adapterId: VIDSTART_ADAPTER_ID,
+        adapterId: VIDVELVET_ADAPTER_ID,
         servers: [entry],
       },
     };

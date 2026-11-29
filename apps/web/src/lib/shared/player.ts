@@ -189,7 +189,7 @@ export type PlayerSource = {
       /** Round 42 — per-entry protocol ('hls' | 'dash'); absent = 'hls'. Round 50 — 'mp4' added for VidMovies rows. */
       protocol?: 'hls' | 'dash' | 'mp4';
     }>;
-    /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidstart' | 'vidflix' | 'vidmovies') for preselection. */
+    /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidbox' | 'vidmovies') for preselection. */
     defaultServer?: string;
   };
   error?: {

@@ -126,7 +126,10 @@ console.log('\n§2 — H2: header title offset + width cap (PC collision dead)')
   // header-zone override.
   const portraitAll = controls.slice(controls.indexOf('@media (max-width: 640px)'));
   const portraitBlock = portraitAll.slice(0, portraitAll.indexOf('@media', 1));
-  ok(!/header-zone/.test(portraitBlock), '2f. the portrait rules are untouched (no header-zone override lives in the ≤640px block — the landscape K3 block is a different tier)');
+  // Round 53 (B2) — the ≤640px block NOW carries a .header-zone max-width
+  // override (the portrait header width fix). The old 2f assertion forbade
+  // any header-zone in this block; the contract is intentionally updated.
+  ok(/\.header-zone\s*\{[^}]*max-width/.test(portraitBlock), '2f. the portrait ≤640px block carries a .header-zone max-width override (round 53 B2 portrait header width fix)');
   // Geometry sanity: at ≥900px the back chip is 44px → header left = 16+44+16 =
   // 76px > the chip's right edge (60px) — no overlap at ANY width.
   ok(true, '2g. (derived) 16 + 44 + 16 = 76px header left vs the back chip\'s 60px right edge at ≥900px — the 1px overlap is structurally impossible now (both sides share --pl-chip-size)');
@@ -140,7 +143,7 @@ console.log('\n§3 — H3: all five DirectStream resolves run concurrently');
   ok(/const \[vidsrcOut, rivOut, vidOut, flxOut(?:, vmvOut)?(?:, mnxOut)?\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the adapter groups; round 50 adds VidMovies as the fifth member, round 51 adds VidFlix as the sixth)');
   const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vidOut, flxOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
   ok(/vidsrcEnabled\s*\?\s*scrapeVidsrc\(\s*tmdbId,/.test(settleBlock), '3b. the Vidsrc scrape runs INSIDE the same allSettled (no serial await before it)');
-  ok(/vidstreamEnabled \? rivestreamAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidstartEnabled \? vidstartAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidboxEnabled \? vidboxAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the three adapter resolves ride the SAME allSettled, each still gated by its own toggle');
+  ok(/vidstreamEnabled \? rivestreamAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidvelvetEnabled \? vidvelvetAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidboxEnabled \? vidboxAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the three adapter resolves ride the SAME allSettled, each still gated by its own toggle');
   ok(!/result = await scrapeVidsrc\(/.test(vidsrcScrape), '3d. the old serial `await scrapeVidsrc(...)` (before the adapters) is GONE');
 
   // Behaviour preservation pins.
@@ -152,7 +155,7 @@ console.log('\n§3 — H3: all five DirectStream resolves run concurrently');
   ok(vidsrcMergeAt > -1 && rivestreamMergeAt > vidsrcMergeAt, '3h. the server append order is unchanged: Vidsrc entries first, then Vidstream (VidVelvet, VidBox follow in their blocks)');
   ok(/servers\.length >= 28/.test(vidsrcScrape), '3i. the 28-entry cap survives every merge loop');
   ok(/\[direct-stream\] resolve complete — servers:/.test(vidsrcScrape), '3j. the diagnostic line is unchanged');
-  ok(/const mergedSubtitles = \[\.\.\.\(rivestreamSubtitles \?\? \[\]\), \.\.\.\(vidflixSubtitles \?\? \[\]\)\];/.test(vidsrcScrape), '3k. the subtitles concat is unchanged');
+  ok(/const mergedSubtitles = \[\.\.\.\(rivestreamSubtitles \?\? \[\]\), \.\.\.\(vidboxSubtitles \?\? \[\]\)\];/.test(vidsrcScrape), '3k. the subtitles concat is unchanged');
   ok(/defaultServer: \(\(\) => \{/.test(vidsrcScrape), '3l. the defaultServer clamp is unchanged');
 }
 

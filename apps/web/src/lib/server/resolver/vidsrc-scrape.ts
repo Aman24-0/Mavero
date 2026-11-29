@@ -61,7 +61,7 @@ import { scrapeVidsrc, ScraperError, DEFAULT_SCRAPER_CONFIG } from '$lib/server/
 // Round 40 — the Rivestream + VidVelvet resolves run CONCURRENTLY
 // (Promise.allSettled): a slow or failing retry no longer adds its
 // full backoff+attempt time to every resolve (observed 8.2s end-to-end).
-// Round 41 — VidVelvet (ThugTV media API): the vidstart adapter joins the
+// Round 41 — VidVelvet (ThugTV media API): the vidvelvet adapter joins the
 // SAME concurrent merge. Merge order is the FIXED sequence Vidstream
 // first, then VidVelvet. VidVelvet exposes a single multi-quality /
 // multi-audio HLS master (one server entry, no qualities/language — hls.js
@@ -69,14 +69,14 @@ import { scrapeVidsrc, ScraperError, DEFAULT_SCRAPER_CONFIG } from '$lib/server/
 // Round 42 — the stream.hls.lol mbox adapter joins the SAME concurrent
 // merge (three adapters now), appended LAST. Round 45 display-rename
 // VidFlix → VidBox (the file is vidbox.ts; the app_config gate column
-// direct_stream_vidflix_enabled and the stored 'vidflix' defaultServer key
+// direct_stream_vidbox_enabled and the stored 'vidbox' defaultServer key
 // stay unchanged — display-only rename). Each VidBox track is its own
 // DASH (.mpd) manifest with its own audio — one server row per audio
 // language (protocol 'dash', no qualities — the VOD DASH engine reads
 // the MPD's real levels), plus .srt subtitles converted to VTT through
 // the same-origin /api/content/subtitles/vtt/proxy endpoint.
 import { rivestreamAdapter } from './rivestream';
-import { vidstartAdapter } from './vidstart';
+import { vidvelvetAdapter } from './vidvelvet';
 import { vidboxAdapter } from './vidbox';
 // Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as the
 // FIFTH member, appended LAST. Each row is a direct MP4 file (protocol 'mp4')
@@ -86,7 +86,7 @@ import { vidmoviesAdapter } from './vidmovies';
 // Round 51 — VidFlix (Moonflix API, direct HLS) joins the SAME concurrent merge
 // as the SIXTH member, appended LAST. One HLS master playlist per title → one
 // server row (server 'VidFlix', protocol 'hls'); audio + quality come from the
-// manifest via hls.js. Internal key is 'moonflix' (never 'vidflix' — that is
+// manifest via hls.js. Internal key is 'moonflix' (never 'vidbox' — that is
 // the VidBox group). Gated by direct_stream_moonflix_enabled in app_config.
 import { moonflixAdapter } from './moonflix';
 
@@ -213,11 +213,11 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // Round 36 — per-source toggles + default server. Read from app_config.
     let vidsrcEnabled = true;
     let vidstreamEnabled = true;
-    // Round 41 — VidVelvet (ThugTV media) toggle + 'vidstart' default server.
-    let vidstartEnabled = true;
+    // Round 41 — VidVelvet (ThugTV media) toggle + 'vidvelvet' default server.
+    let vidvelvetEnabled = true;
     // Round 42 — VidBox (stream.hls.lol DASH; display-renamed from VidFlix in
-    // round 45) toggle + 'vidflix' default server. The stored config key
-    // stays the internal 'vidflix' (direct_stream_vidflix_enabled — display-only rename).
+    // round 45) toggle + 'vidbox' default server. The stored config key
+    // stays the internal 'vidbox' (direct_stream_vidbox_enabled — display-only rename).
     let vidboxEnabled = true;
     // Round 50 — VidMovies (ski245raja MP4) toggle + 'vidmovies' default server.
     // Each row is a direct MP4 file (protocol 'mp4'); playback takes the native
@@ -225,7 +225,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     let vidmoviesEnabled = true;
     // Round 51 — VidFlix (Moonflix API, direct HLS) toggle + 'moonflix' default
     // server. One HLS master per title → one server row (protocol 'hls'); audio
-    // + quality come from the manifest. Internal key 'moonflix' (the 'vidflix'
+    // + quality come from the manifest. Internal key 'moonflix' (the 'vidbox'
     // key is the VidBox group — NOT touched here). Gated by
     // direct_stream_moonflix_enabled (default true).
     let moonflixEnabled = true;
@@ -241,13 +241,13 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       if (cfgAny) {
         if (typeof cfgAny.direct_stream_vidsrc_enabled === 'boolean') vidsrcEnabled = cfgAny.direct_stream_vidsrc_enabled;
         if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
-        if (typeof cfgAny.direct_stream_vidstart_enabled === 'boolean') vidstartEnabled = cfgAny.direct_stream_vidstart_enabled;
-        if (typeof cfgAny.direct_stream_vidflix_enabled === 'boolean') vidboxEnabled = cfgAny.direct_stream_vidflix_enabled;
+        if (typeof cfgAny.direct_stream_vidvelvet_enabled === 'boolean') vidvelvetEnabled = cfgAny.direct_stream_vidvelvet_enabled;
+        if (typeof cfgAny.direct_stream_vidbox_enabled === 'boolean') vidboxEnabled = cfgAny.direct_stream_vidbox_enabled;
         if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
         if (typeof cfgAny.direct_stream_moonflix_enabled === 'boolean') moonflixEnabled = cfgAny.direct_stream_moonflix_enabled;
         if (typeof cfgAny.direct_stream_default_server === 'string') {
           const val = cfgAny.direct_stream_default_server;
-          if (val === 'vidstream' || val === 'vidsrc' || val === 'vidstart' || val === 'vidflix' || val === 'vidmovies' || val === 'moonflix') defaultServerPref = val;
+          if (val === 'vidstream' || val === 'vidsrc' || val === 'vidvelvet' || val === 'vidbox' || val === 'vidmovies' || val === 'moonflix') defaultServerPref = val;
         }
       }
     } catch {
@@ -295,13 +295,13 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     //   * the subtitles concat, defaultServer clamp and the diagnostic line
     //     are unchanged. The adapters themselves are untouched.
     let rivestreamSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
-    let vidflixSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
+    let vidboxSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
     // Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as
     // the FIFTH member, appended LAST. Each row is a direct MP4 file (protocol
     // 'mp4'); the merge is non-blocking (a failure logs one warn line).
     // Round 51 — VidFlix (Moonflix API, direct HLS) joins as the SIXTH member,
     // appended LAST. One HLS master per title → one server row (protocol 'hls');
-    // the merge is non-blocking. Internal key 'moonflix' (never 'vidflix').
+    // the merge is non-blocking. Internal key 'moonflix' (never 'vidbox').
     const [vidsrcOut, rivOut, vidOut, flxOut, vmvOut, mnxOut] = await Promise.allSettled([
       vidsrcEnabled
         ? scrapeVidsrc(
@@ -313,7 +313,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
           )
         : Promise.resolve(null),
       vidstreamEnabled ? rivestreamAdapter.resolve(context) : Promise.resolve(null),
-      vidstartEnabled ? vidstartAdapter.resolve(context) : Promise.resolve(null),
+      vidvelvetEnabled ? vidvelvetAdapter.resolve(context) : Promise.resolve(null),
       vidboxEnabled ? vidboxAdapter.resolve(context) : Promise.resolve(null),
       vidmoviesEnabled ? vidmoviesAdapter.resolve(context) : Promise.resolve(null),
       moonflixEnabled ? moonflixAdapter.resolve(context) : Promise.resolve(null),
@@ -407,9 +407,9 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // carries NO qualities/language: the single HLS master already carries
     // the quality variants + audio renditions, and hls.js builds the
     // Quality/Audio menus from the manifest.
-    const vidstartResult = vidOut.status === 'fulfilled' ? vidOut.value : null;
-    if (vidstartResult?.metadata?.servers) {
-      for (const srv of vidstartResult.metadata.servers) {
+    const vidvelvetResult = vidOut.status === 'fulfilled' ? vidOut.value : null;
+    if (vidvelvetResult?.metadata?.servers) {
+      for (const srv of vidvelvetResult.metadata.servers) {
         if (servers.length >= 28) break;
         servers.push({
           url: srv.url,
@@ -422,7 +422,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       // VidVelvet failure is non-blocking, but log it so any pre-fetch
       // throw is visible in the Netlify log instead of being silently
       // swallowed.
-      console.warn('[direct-stream] vidstart merge failed —', vidOut.reason instanceof Error ? vidOut.reason.message : String(vidOut.reason));
+      console.warn('[direct-stream] vidvelvet merge failed —', vidOut.reason instanceof Error ? vidOut.reason.message : String(vidOut.reason));
     }
 
     // VidBox (stream.hls.lol DASH; display-renamed from VidFlix in round 45)
@@ -442,7 +442,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
           protocol: srv.protocol,
         });
       }
-      vidflixSubtitles = vidboxResult.subtitles;
+      vidboxSubtitles = vidboxResult.subtitles;
     }
     if (flxOut.status === 'rejected') {
       // VidBox failure is non-blocking, but log it so any pre-fetch
@@ -485,7 +485,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // (protocol 'hls'); audio + quality come from the manifest via hls.js. A
     // SOURCE_DISABLED rejection (the toggle is off) is treated as "group
     // absent" — the warn line is intentionally suppressed (not a real error).
-    // Internal key 'moonflix' (never 'vidflix' — that is the VidBox group).
+    // Internal key 'moonflix' (never 'vidbox' — that is the VidBox group).
     const moonflixResult = mnxOut.status === 'fulfilled' ? mnxOut.value : null;
     if (moonflixResult?.metadata?.servers) {
       for (const srv of moonflixResult.metadata.servers) {
@@ -516,8 +516,8 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const vidvelvetCount = servers.filter((s) => s.server === 'VidVelvet').length;
     const vidboxCount = servers.filter((s) => s.server === 'VidBox').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
-    const vidflixCount = servers.filter((s) => s.server === 'VidFlix').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidBox:', vidboxCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', vidflixCount, ')');
+    const moonflixCount = servers.filter((s) => s.server === 'VidFlix').length;
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidBox:', vidboxCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', moonflixCount, ')');
 
     // Round 36 — determine the primary URL. If Vidsrc is available, use its
     // first source. If only Vidstream is available, use the first Vidstream
@@ -544,7 +544,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // in group order (Vidstream first, VidBox last); included only when at
     // least one group produced tracks. Round 42 — VidBox's proxied .srt→VTT
     // tracks are concatenated in the SAME group order.
-    const mergedSubtitles = [...(rivestreamSubtitles ?? []), ...(vidflixSubtitles ?? [])];
+    const mergedSubtitles = [...(rivestreamSubtitles ?? []), ...(vidboxSubtitles ?? [])];
 
     // Direct result — the HLS engine owns playback for hls sources and
     // the VOD DASH engine for dash (VidBox) sources; quality levels and
@@ -564,16 +564,16 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         // Round 36 C / Round 41/42/45/50/51 — the default server from app_config, clamped
         // to an enabled source: if the configured default is disabled, fall
         // back to the other enabled one. Clamp order: moonflix → vidmovies →
-        // vidflix → vidstart → vidstream → vidsrc; the final fallback is unchanged.
-        // (The stored 'vidflix' key IS the VidBox group — display-only rename in
+        // vidbox → vidvelvet → vidstream → vidsrc; the final fallback is unchanged.
+        // (The stored 'vidbox' key IS the VidBox group — display-only rename in
         // round 45. 'vidmovies' IS the VidMovies group — added in round 50.
         // 'moonflix' IS the VidFlix group — added in round 51; the display name
-        // is 'VidFlix' but the internal key is 'moonflix', never 'vidflix'.)
+        // is 'VidFlix' but the internal key is 'moonflix', never 'vidbox'.)
         defaultServer: (() => {
           if (defaultServerPref === 'moonflix' && moonflixEnabled) return 'moonflix';
           if (defaultServerPref === 'vidmovies' && vidmoviesEnabled) return 'vidmovies';
-          if (defaultServerPref === 'vidflix' && vidboxEnabled) return 'vidflix';
-          if (defaultServerPref === 'vidstart' && vidstartEnabled) return 'vidstart';
+          if (defaultServerPref === 'vidbox' && vidboxEnabled) return 'vidbox';
+          if (defaultServerPref === 'vidvelvet' && vidvelvetEnabled) return 'vidvelvet';
           if (defaultServerPref === 'vidstream' && vidstreamEnabled) return 'vidstream';
           if (defaultServerPref === 'vidsrc' && vidsrcEnabled) return 'vidsrc';
           // Configured default is disabled — fall back to the other enabled one.

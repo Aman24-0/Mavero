@@ -67,12 +67,12 @@
  *     the SAME-ORIGIN converting proxy /api/content/subtitles/vtt/proxy
  *     (strict cacdn.hakunaymatata.com host allowlist, SRT→VTT conversion,
  *     bounded fetch — see that route). Capped at 40 tracks. The subtitle
- *     origin stays the INTERNAL key 'vidflix' (the app_config gate column
- *     direct_stream_vidflix_enabled is unchanged too — display-only rename).
+ *     origin stays the INTERNAL key vidbox (renamed from vidflix in
+ *     round 53; the app_config gate column is direct_stream_vidbox_enabled).
  *   * No NEW audio-selector UI: VidVelvet's single-URL-multi-audio behaviour
  *     is untouched; for VidBox the language choice IS the row choice.
  *
- * RELIABILITY — same conventions as vidstart.ts (rounds 39-42):
+ * RELIABILITY — same conventions as vidvelvet.ts (rounds 39-42):
  *   1. BOUNDED retry loop PER PASS — up to 2 attempts (backoff 500ms after
  *      attempt 1, a fresh 10s AbortController per attempt). Retried: a
  *      thrown fetch (network error / an abort that is NOT our own
@@ -99,7 +99,7 @@ export const VIDBOX_ADAPTER_ID = 'vidbox';
 const VIDBOX_API = 'https://stream.hls.lol/mbox';
 const API_TIMEOUT_MS = 10_000;
 /** Bounded retry per pass — 2 attempts keep the worst-case failure cost low
- *  (one retry + 500ms backoff), same tuning as vidstart.ts. */
+ *  (one retry + 500ms backoff), same tuning as vidvelvet.ts. */
 const MAX_ATTEMPTS = 2;
 /** Backoff BETWEEN attempts of one pass: 500ms after attempt 1. */
 const RETRY_BACKOFF_MS = [500] as const;
@@ -162,28 +162,28 @@ interface VidBoxPayload {
   server?: string;
   subtitles?: VidBoxSubtitle[];
   tracks?: VidBoxTrack[];
-  /** Defensive nested unwrap — same convention as vidstart.ts. */
+  /** Defensive nested unwrap — same convention as vidvelvet.ts. */
   data?: { expiresAt?: string; server?: string; subtitles?: VidBoxSubtitle[]; tracks?: VidBoxTrack[] };
 }
 
 /** Base64url-encode a UTF-8 string (for the ?e= Worker param and the
  *  subtitle proxy's ?u= param). Matches the Worker's decodeBase64Url:
  *  base64 → replace + with -, / with _, strip = padding. Uses Node.js
- *  Buffer (server-side only). Local copy of the vidstart.ts helper —
+ *  Buffer (server-side only). Local copy of the vidvelvet.ts helper —
  *  kept local on purpose. */
 function encodeBase64Url(input: string): string {
   return Buffer.from(input, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 /** Wrap a CDN URL through the Worker proxy using the opaque ?e= param.
- *  Local copy of the vidstart.ts helper — kept local on purpose. */
+ *  Local copy of the vidvelvet.ts helper — kept local on purpose. */
 function proxyUrl(rawUrl: string, workerProxyUrl: string): string {
   const encoded = encodeBase64Url(rawUrl);
   return `${workerProxyUrl}/?e=${encoded}`;
 }
 
 /** Normalise an API-provided URL: trim, and unescape &amp; → & (same
- *  defensive normalisation as vidstart.ts — an escaped query string breaks
+ *  defensive normalisation as vidvelvet.ts — an escaped query string breaks
  *  CDN signatures). These tracks ARE .mpd — they are never dropped here. */
 function normalizeUrl(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().replace(/&amp;/g, '&') : '';
@@ -610,7 +610,7 @@ export const vidboxAdapter: ProviderAdapter = {
         url: `/api/content/subtitles/vtt/proxy?u=${encodeBase64Url(rawUrl)}`,
         language: display,
         label: display,
-        origin: 'vidflix',
+        origin: 'vidbox',
       });
     }
     // Round 43 — subtitle diagnostics: the API can omit `subtitles`

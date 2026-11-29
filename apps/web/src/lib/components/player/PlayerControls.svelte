@@ -968,14 +968,31 @@
        under it at any width (the old fixed-offset pair left a 1px overlap at
        ≥1024px where the back chip is 44px wide). */
     left: calc(max(16px, env(safe-area-inset-left)) + var(--pl-chip-size, 40px) + 16px);
-    max-width: min(480px, calc(100vw - 32px));
+    /* Round 53 — the width subtracts the LEFT offset + a 16px right gutter so
+       the block can never extend past the right edge (the old 100vw − 32px
+       did not subtract the left offset, so the episode line was clipped
+       mid-word at narrow widths). */
+    max-width: min(480px, calc(100vw - (max(16px, env(safe-area-inset-left)) + var(--pl-chip-size, 40px) + 16px) - 16px));
     display: flex;
     flex-direction: column;
     gap: 2px;
     pointer-events: none;
   }
   .header-title { font-size: 20px; font-weight: 650; letter-spacing: -0.2px; line-height: 1.15; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 2px 12px rgba(0,0,0,0.5); }
-  .header-meta { font-size: 12.5px; color: var(--pl-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 8px rgba(0,0,0,0.5); }
+  /* Round 53 — the meta line allows up to TWO lines (the episode text must be
+     visible, not a one-word ellipsis); the title stays one line. */
+  .header-meta {
+    font-size: 12.5px;
+    color: var(--pl-ink-3);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 8px rgba(0,0,0,0.5);
+  }
   @media (min-width: 1024px) {
     /* Round 56 (H2) — same token-derived LEFT offset as the base rule, and a
        width CAP that reserves the right-side 320px (the utility chip row) so
@@ -1198,7 +1215,11 @@
     the chip row can never slide behind it; the chips keep truncating so the
     row stays ONE line at 360px. (The compact top offset rides the root's
     --pl-chrome-top token — round 52 F3.) */
-    .utility-zone { gap: 4px; left: max(56px, env(safe-area-inset-left)); max-width: calc(100vw - 68px); }
+    .utility-zone { gap: 4px; left: max(56px, env(safe-area-inset-left)); max-width: calc(100vw - 68px); justify-content: flex-end; }
+    /* Round 53 — portrait header width: a slightly larger right gutter (20px)
+       so the text never touches the edge. The left offset matches the
+       utility-zone's 56px (the back chip's after-gap). */
+    .header-zone { max-width: min(420px, calc(100vw - (max(56px, env(safe-area-inset-left))) - 20px)); }
     /* Round 59 (K1) — the compact time size applies to BOTH labels through
        the shared token (the LEFT label AND the right duration toggle). */
     .controls { --pl-time-size: 11px; }
@@ -1268,10 +1289,21 @@
       max-width: min(560px, calc(100vw - (max(8px, env(safe-area-inset-left)) + var(--pl-chip-size, 40px) + 8px) - 352px));
     }
   }
-  /* ≤ 940px-wide landscape viewports → the header's available width is
-     ≤ 520px — the meta line would only cram, so it stays hidden. */
-  @media (orientation: landscape) and (max-height: 500px) and (max-width: 940px) {
-    .header-meta { display: none; }
+  /* Round 53 — the meta line is VISIBLE in landscape (1-line ellipsis, not
+     the 2-line clamp) so the episode text is present without cramming. The
+     landscape .header-zone already caps at min(560px, 100vw − leftOffset −
+     352px) and reserves 352px for the chips — the meta line respects that
+     cap and never collides with the first chip. */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .header-meta {
+      display: block;
+      -webkit-line-clamp: unset;
+      line-clamp: unset;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 12px;
+    }
   }
   /* Round 59 (K3) — the FIT RULE for the landscape chips row: BEFORE the row
      could ever overflow or wrap, the chips shrink to 36px height and DROP

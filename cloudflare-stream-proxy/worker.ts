@@ -227,6 +227,19 @@ function guessContentType(pathname: string): string {
 }
 
 /**
+ * 2026-11 round 53 — True when the target carries a legitimate HLS signal in
+ * the QUERY or HASH instead of the pathname — e.g. the Moonflix/VidFlix
+ * playlist proxy shape `https://proxy.vidbolt.xyz/m/<token>?f=.m3u8`. Some
+ * CDNs never put the extension in the path, and path-only detection both
+ * mislabels the request (document headers → WAF 403) and skips the manifest
+ * rewrite. The regex is narrow: `.m3u8` / `.m3u` as a query value
+ * (`?f=.m3u8`, `?format=m3u8`), not any `m3u8` substring.
+ */
+function hasHlsQuerySignal(target: URL): boolean {
+        return /\.m3u8?(\b|$|&|=)/i.test(target.search) || /\.m3u8/i.test(target.hash);
+}
+
+/**
  * 2026-11 round 36 — decode the opaque ?e= target (base64url, padding optional).
  * Returns '' on any malformed input so the caller's existing validation path
  * produces the same INVALID_REQUEST response as a missing ?u=.
@@ -414,7 +427,10 @@ export default {
                 const pathLower = target.pathname.toLowerCase();
                 const isMediaPath = pathLower.endsWith('.m3u8') || pathLower.endsWith('.m3u') || pathLower.endsWith('.mpd')
                         || pathLower.endsWith('.ts') || pathLower.endsWith('.m4s') || pathLower.endsWith('.mp4')
-                        || pathLower.endsWith('.m4a') || pathLower.endsWith('.aac');
+                        || pathLower.endsWith('.m4a') || pathLower.endsWith('.aac')
+                        // 2026-11 round 53 — extensionless playlist proxy shape
+                        // (?f=.m3u8 in the query) is a media path too.
+                        || hasHlsQuerySignal(target);
                 // 2026-10 round 23 — detect API paths (e.g. vidsrc.party/api/play/...)
                 // and send AJAX headers (Accept: application/json, sec-fetch-dest: empty)
                 // instead of document-navigation headers. Cloudflare's bot detection
@@ -477,7 +493,9 @@ export default {
                 // HEAD probe — players check Content-Type before fetching. Always answer
                 // 200 with the upstream (or a best-guess) type and an empty body.
                 if (isHead) {
-                        let contentType = guessContentType(target.pathname);
+                        // 2026-11 round 53 — extensionless playlist proxy (?f=.m3u8)
+                        // reports the right type even though the path has no .m3u8.
+                        let contentType = hasHlsQuerySignal(target) ? 'application/vnd.apple.mpegurl' : guessContentType(target.pathname);
                         try {
                                 const head = await fetch(target.toString(), { method: 'HEAD', headers, redirect: 'follow' });
                                 const upstreamType = head.headers.get('content-type');
@@ -535,7 +553,10 @@ export default {
                 const contentType = (upstream.headers.get('content-type') ?? '').toLowerCase();
                 // pathLower is already declared above (round 15 document-header
                 // block) — reuse it here for manifest detection.
-                const isHlsManifest = contentType.includes('mpegurl') || pathLower.endsWith('.m3u8');
+                const isHlsManifest = contentType.includes('mpegurl') || pathLower.endsWith('.m3u8')
+                        // 2026-11 round 53 — extensionless playlist proxy (?f=.m3u8)
+                        // is an HLS manifest too, so rewriteManifest() runs on it.
+                        || hasHlsQuerySignal(target);
                 // 2026-11 round 48 — DASH detection hardened for wrapper URLs (stream.hls.lol serves
                 // its MPD behind /mbox/mpd?q=<base64> with an ambiguous content-type).
                 const dashHint = contentType.includes('dash') || pathLower.endsWith('.mpd') || pathLower.endsWith('/mpd');

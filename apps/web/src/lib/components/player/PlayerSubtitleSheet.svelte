@@ -65,14 +65,14 @@
   type SubtitleTab = 'languages' | 'settings';
   let activeTab: SubtitleTab = 'languages';
 
-  // Round 36 E / Round 42/45 — subtitle source selector. Tracks with
+  // Round 36 E / Round 42/45/53 — subtitle source selector. Tracks with
   // origin: 'vidstream' are grouped under the "Vidstream" source, tracks
-  // with origin 'vidflix' (VidBox / stream.hls.lol, served through the
-  // same-origin SRT→VTT proxy — the origin key stays the internal
-  // 'vidflix', only the display name changed in round 45) under
+  // with origin 'vidbox' (VidBox / stream.hls.lol, served through the
+  // same-origin SRT→VTT proxy — the origin key was renamed vidflix → vidbox
+  // in round 53) under
   // "VidBox"; everything else is "Default". The source selector filters
   // the visible track list.
-  const subtitleSourceLabels: Record<string, string> = { vidstream: 'Vidstream', vidflix: 'VidBox' };
+  const subtitleSourceLabels: Record<string, string> = { vidstream: 'Vidstream', vidbox: 'VidBox' };
   $: subtitleSources = [...new Set(tracks.map((t) => t.origin ?? 'default'))];
   let activeSubtitleSource = 'all';
   $: filteredTracks = activeSubtitleSource === 'all'

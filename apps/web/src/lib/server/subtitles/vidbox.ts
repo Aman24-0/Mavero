@@ -33,12 +33,12 @@
  */
 
 /** Observed SRT response cap — real files are ~100 KB; 2 MB is generous. */
-const VIDFLIX_SUBTITLE_MAX_BYTES = 2_000_000;
-const VIDFLIX_SUBTITLE_TIMEOUT_MS = 5_000;
+const VIDBOX_SUBTITLE_MAX_BYTES = 2_000_000;
+const VIDBOX_SUBTITLE_TIMEOUT_MS = 5_000;
 /** Base64url params never exceed this in practice — bound the input. */
-const VIDFLIX_PARAM_MAX_LENGTH = 2_048;
+const VIDBOX_PARAM_MAX_LENGTH = 2_048;
 /** The ONLY host this proxy ever fetches (exact match, no subdomains). */
-export const VIDFLIX_SUBTITLE_HOST = 'cacdn.hakunaymatata.com';
+export const VIDBOX_SUBTITLE_HOST = 'cacdn.hakunaymatata.com';
 
 /** Base64url param alphabet ([A-Za-z0-9_-]). */
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
@@ -52,8 +52,8 @@ const TIMESTAMP_LINE_PATTERN = /^\s*(?:\d{1,2}:)?\d{1,2}:\d{2}[,.]\d{1,3}\s*-->/
  * fetch, or null when the param is malformed / not base64url / not https /
  * not the exact allowlisted host.
  */
-export function decodeVidflixSubtitleUrl(raw: string | null): string | null {
-  if (!raw || raw.length === 0 || raw.length > VIDFLIX_PARAM_MAX_LENGTH) return null;
+export function decodeVidboxSubtitleUrl(raw: string | null): string | null {
+  if (!raw || raw.length === 0 || raw.length > VIDBOX_PARAM_MAX_LENGTH) return null;
   if (!BASE64URL_PATTERN.test(raw)) return null;
   let decoded: string;
   try {
@@ -72,7 +72,7 @@ export function decodeVidflixSubtitleUrl(raw: string | null): string | null {
   }
   if (parsed.protocol !== 'https:') return null;
   // EXACT host match — no subdomain suffix matching, no path tricks.
-  if (parsed.hostname !== VIDFLIX_SUBTITLE_HOST) return null;
+  if (parsed.hostname !== VIDBOX_SUBTITLE_HOST) return null;
   return parsed.toString();
 }
 
@@ -109,7 +109,7 @@ export function isWebVttBody(text: string): boolean {
   return /^WEBVTT/.test(text.replace(/^\uFEFF/, '').trimStart());
 }
 
-export type VidflixSubtitleResult =
+export type VidboxSubtitleResult =
   | { ok: true; text: string }
   | { ok: false; status: 502 | 504 };
 
@@ -117,9 +117,9 @@ export type VidflixSubtitleResult =
  * Fetch one already-validated upstream subtitle URL. Bounded: 5s timeout,
  * `redirect: 'error'` (no cross-host redirects), streamed 2 MB size cap.
  */
-export async function fetchVidflixSubtitleText(upstreamUrl: string): Promise<VidflixSubtitleResult> {
+export async function fetchVidboxSubtitleText(upstreamUrl: string): Promise<VidboxSubtitleResult> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), VIDFLIX_SUBTITLE_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), VIDBOX_SUBTITLE_TIMEOUT_MS);
   try {
     const upstream = await fetch(upstreamUrl, {
       signal: controller.signal,
@@ -128,7 +128,7 @@ export async function fetchVidflixSubtitleText(upstreamUrl: string): Promise<Vid
     });
     if (!upstream.ok) return { ok: false, status: 502 };
     const declaredLength = Number.parseInt(upstream.headers.get('content-length') ?? '', 10);
-    if (Number.isFinite(declaredLength) && declaredLength > VIDFLIX_SUBTITLE_MAX_BYTES) return { ok: false, status: 502 };
+    if (Number.isFinite(declaredLength) && declaredLength > VIDBOX_SUBTITLE_MAX_BYTES) return { ok: false, status: 502 };
 
     // Streamed bounded read: abort mid-body when the cap is exceeded
     // (never trusting a missing/lying content-length to bound memory).
@@ -142,7 +142,7 @@ export async function fetchVidflixSubtitleText(upstreamUrl: string): Promise<Vid
       if (done) break;
       if (value) {
         received += value.byteLength;
-        if (received > VIDFLIX_SUBTITLE_MAX_BYTES) {
+        if (received > VIDBOX_SUBTITLE_MAX_BYTES) {
           try { await reader.cancel(); } catch { /* already aborted */ }
           return { ok: false, status: 502 };
         }

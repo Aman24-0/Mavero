@@ -131,7 +131,7 @@ export type SafeSourceMetadata = {
     qualities?: Array<{ label: string; url: string }>;
     protocol?: 'hls' | 'dash' | 'mp4';
   }>;
-  /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidstart' | 'vidflix' | 'vidmovies') for player preselection. */
+  /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidbox' | 'vidmovies') for player preselection. */
   defaultServer?: string;
 };
 
