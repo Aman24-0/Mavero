@@ -6,3 +6,31 @@ compatibility_date = "2026-01-01"
 # After `wrangler deploy` you get a URL like:
 #   https://mavero-stream-proxy.<your-subdomain>.workers.dev
 # Set that as PUBLIC_STREAM_PROXY_URL in the Mavero app (Netlify env).
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Phase 1 (security hardening) — 2026-11
+#
+# The Worker now supports two optional guards (both DARK until configured):
+#
+#   STREAM_TOKEN_SECRET  — shared HMAC secret with the app. When set (>= 16 chars)
+#                          every non-OPTIONS request must carry a valid
+#                          `&t=<exp>.<sig>` token minted by the app; otherwise 401.
+#                          The app side reads the SAME value from the Netlify env
+#                          var STREAM_TOKEN_SECRET.
+#   ALLOWED_ORIGINS      — comma-separated origins allowed to call the proxy
+#                          (e.g. "https://www.maveroweb.space,https://maveroweb.space").
+#                          When set, foreign origins get 403 and CORS reflects the
+#                          caller instead of `*`.
+#
+# Set the secret once (never commit it):
+#     cd cloudflare-stream-proxy && npx wrangler secret put STREAM_TOKEN_SECRET
+#
+# Custom domain (recommended, kills the *.workers.dev exposure — finding F-07):
+#   1. Cloudflare dashboard → Workers & Pages → mavero-stream-proxy → Settings →
+#      Domains & Routes → Add custom domain → `stream.maveroweb.space`
+#      (the zone must be on this Cloudflare account).
+#   2. Then set `workers_dev = false` below and redeploy.
+#   3. Point PUBLIC_STREAM_PROXY_URL (Netlify) at https://stream.maveroweb.space.
+#
+# [vars]
+# ALLOWED_ORIGINS = "https://www.maveroweb.space,https://maveroweb.space"

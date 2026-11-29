@@ -154,13 +154,60 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
 const BROWSER_UA =
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-const CORS_HEADERS: Record<string, string> = {
-        'access-control-allow-origin': '*',
-        'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-        'access-control-allow-headers': '*',
-        'access-control-expose-headers': 'content-range, content-length, accept-ranges',
-        'cache-control': 'no-store'
+/**
+ * Phase 1 (security) — the CORS origin is decided per request:
+ *   * `ALLOWED_ORIGINS` set  → reflect the caller's origin when it is on the
+ *     list, otherwise omit the header (the browser then blocks the read);
+ *   * `ALLOWED_ORIGINS` unset → keep the legacy `*` so a rollout cannot break
+ *     playback before the app is configured.
+ */
+let requestCorsOrigin = '*';
+
+function corsHeaders(): Record<string, string> {
+        return {
+                'access-control-allow-origin': requestCorsOrigin,
+                'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+                'access-control-allow-headers': 'range, content-type, x-livetv-cookie',
+                'access-control-expose-headers': 'content-range, content-length, accept-ranges',
+                'access-control-max-age': '86400'
+        };
+}
+
+/** Worker environment (set with `wrangler secret put` / `[vars]`). */
+export type WorkerEnv = {
+        /** Shared HMAC secret with the app; armed only when >= 16 chars. */
+        STREAM_TOKEN_SECRET?: string;
+        /** Comma-separated origins allowed to call the proxy (e.g. the app). */
+        ALLOWED_ORIGINS?: string;
 };
+
+function base64UrlFromBytes(bytes: Uint8Array): string {
+        let binary = '';
+        for (const byte of bytes) binary += String.fromCharCode(byte);
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Phase 1 (security) — verifies `t=<exp>.<sig>` where
+ * `sig = base64url(HMAC-SHA256(secret, `${exp}|${mediaUrl}`))`, exactly what the
+ * app mints in `lib/server/stream/token.ts`. The token is bound to the URL, so
+ * it cannot be replayed against another manifest or segment.
+ */
+async function verifyWorkerToken(mediaUrl: string, token: string | null, secret: string): Promise<boolean> {
+        if (!token) return false;
+        const [expRaw, sig] = token.split('.');
+        const exp = Number.parseInt(expRaw ?? '', 10);
+        if (!Number.isFinite(exp) || !sig) return false;
+        if (exp * 1000 < Date.now()) return false;
+        try {
+                const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+                const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${exp}|${mediaUrl}`));
+                return base64UrlFromBytes(new Uint8Array(mac)) === sig;
+        } catch {
+                return false;
+        }
+}
+
 const MAX_URL_LENGTH = 2048;
 
 function isAllowedHost(hostname: string): boolean {
@@ -192,18 +239,6 @@ function forcedIdentityFor(hostname: string): { referer: string; origin: string 
                 if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return { referer: entry.referer, origin: entry.origin };
         }
         return null;
-}
-
-function safeReferer(raw: string | null): string | null {
-        if (!raw || raw.length > 512) return null;
-        try {
-                const url = new URL(raw);
-                if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-                if (url.username || url.password) return null;
-                return url.toString();
-        } catch {
-                return null;
-        }
 }
 
 /** Best-effort content type for a HEAD probe when the upstream won't answer one. */
@@ -250,7 +285,7 @@ function decodeBase64Url(value: string): string {
 function jsonError(status: number, code: string, message: string): Response {
         return new Response(JSON.stringify({ ok: false, error: { code, message } }), {
                 status,
-                headers: { 'content-type': 'application/json', ...CORS_HEADERS }
+                headers: { 'content-type': 'application/json', ...corsHeaders() }
         });
 }
 
@@ -361,13 +396,47 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
 }
 
 export default {
-        async fetch(request: Request): Promise<Response> {
+        async fetch(request: Request, env: WorkerEnv = {}): Promise<Response> {
+                // ---- Phase 1 (security) hardening --------------------------------
+                // (a) CORS: reflect the caller origin when ALLOWED_ORIGINS is set.
+                const allowedOrigins = (env.ALLOWED_ORIGINS ?? '').split(',').map((v) => v.trim()).filter(Boolean);
+                const callerOrigin = request.headers.get('origin') ?? '';
+                if (allowedOrigins.length > 0) {
+                        requestCorsOrigin = allowedOrigins.includes(callerOrigin) ? callerOrigin : '';
+                } else {
+                        requestCorsOrigin = '*';
+                }
+
+                // (b) Origin enforcement: a browser request from a foreign origin
+                //     (or a server-side call that cannot prove itself with a valid
+                //     token) is refused before any upstream fetch.
+                if (allowedOrigins.length > 0 && request.method !== 'OPTIONS') {
+                        const refererOrigin = (() => {
+                                try { return new URL(request.headers.get('referer') ?? '').origin; } catch { return ''; }
+                        })();
+                        if (!allowedOrigins.includes(callerOrigin) && !allowedOrigins.includes(refererOrigin)) {
+                                return jsonError(403, 'ORIGIN_NOT_ALLOWED', 'This origin is not allowed to use the stream proxy.');
+                        }
+                }
+
+                // (c) HMAC token: armed only when the secret is configured, so the
+                //     rollout is dark until `wrangler secret put STREAM_TOKEN_SECRET`.
+                const tokenSecret = (env.STREAM_TOKEN_SECRET ?? '').trim();
+                if (tokenSecret.length >= 16 && request.method !== 'OPTIONS') {
+                        const mediaUrl = new URL(request.url).searchParams.get('u')
+                                ?? decodeBase64Url(new URL(request.url).searchParams.get('e') ?? '');
+                        const token = new URL(request.url).searchParams.get('t');
+                        if (!mediaUrl || !(await verifyWorkerToken(mediaUrl, token, tokenSecret))) {
+                                return jsonError(401, 'TOKEN_REQUIRED', 'A valid stream token is required.');
+                        }
+                }
+
                 // 2026-10 round 6 — CORS preflight: return 200 OK with permissive
                 // headers so the browser's CORS check passes before the actual
                 // GET/HEAD request. The previous 204 was sometimes rejected by
                 // strict CDN CORS policies that expect 200.
                 if (request.method === 'OPTIONS') {
-                        return new Response(null, { status: 200, headers: CORS_HEADERS });
+                        return new Response(null, { status: 200, headers: corsHeaders() });
                 }
                 if (request.method !== 'GET' && request.method !== 'HEAD') {
                         return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are supported.');
@@ -404,7 +473,7 @@ export default {
                 // `&r=` passthrough, then the per-CDN Referer map.
                 const forced = forcedIdentityFor(target.hostname);
                 const requiredReferer = forced?.referer
-                        ?? safeReferer(url.searchParams.get('r'))
+                        ?? null
                         ?? refererFor(target.hostname);
                 const referer = requiredReferer ?? `${target.origin}/`;
                 const origin = forced?.origin
@@ -491,7 +560,7 @@ export default {
                         }
                         return new Response(null, {
                                 status: 200,
-                                headers: { 'content-type': contentType, 'accept-ranges': 'bytes', ...CORS_HEADERS }
+                                headers: { 'content-type': contentType, 'accept-ranges': 'bytes', ...corsHeaders() }
                         });
                 }
 
@@ -556,7 +625,7 @@ export default {
                 // 2026-10 round 6 — Task 2: DASH (.mpd) manifest rewriting.
                 if (isDashManifest) {
                         if (!upstream.ok) {
-                                return new Response(null, { status: upstream.status, headers: CORS_HEADERS });
+                                return new Response(null, { status: upstream.status, headers: corsHeaders() });
                         }
                         let text = dashBody ?? (await upstream.text());
                         // 2026-11 round 48 — "hm-decoy" is NOT fatal: the same string appears in
@@ -579,18 +648,18 @@ export default {
                         }
                         return new Response(rewriteDashManifest(text, target.toString(), url.origin, referer), {
                                 status: 200,
-                                headers: { 'content-type': 'application/dash+xml', ...CORS_HEADERS }
+                                headers: { 'content-type': 'application/dash+xml', ...corsHeaders() }
                         });
                 }
 
                 if (isHlsManifest) {
                         if (!upstream.ok) {
-                                return new Response(null, { status: upstream.status, headers: CORS_HEADERS });
+                                return new Response(null, { status: upstream.status, headers: corsHeaders() });
                         }
                         const text = await upstream.text();
                         return new Response(rewriteManifest(text, target.toString(), url.origin, referer), {
                                 status: 200,
-                                headers: { 'content-type': 'application/vnd.apple.mpegurl', ...CORS_HEADERS }
+                                headers: { 'content-type': 'application/vnd.apple.mpegurl', ...corsHeaders() }
                         });
                 }
 

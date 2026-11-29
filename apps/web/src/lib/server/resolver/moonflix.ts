@@ -61,6 +61,7 @@ import {
   type MoonflixSource,
 } from '$lib/server/vod/moonflix-scraper';
 import { isInAppProxyOnlyUrl } from '$lib/shared/livetv-proxy';
+import { mintWorkerToken } from '$lib/server/stream/token';
 
 export const MOONFLIX_ADAPTER_ID = 'moonflix' as const;
 
@@ -105,7 +106,11 @@ function buildPlaybackUrl(rawHlsUrl: string, referer: string): string {
   if (isInAppProxyOnlyUrl(rawHlsUrl)) return rawHlsUrl;
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
   if (workerBase) {
-    return `${workerBase}/?u=${encodeURIComponent(rawHlsUrl)}&r=${encodeURIComponent(referer)}`;
+    // Phase 1 (security) — no client-supplied `&r=`; the Worker pins the CDN
+    // identity itself. `&t=` is the short-lived HMAC token.
+    const token = mintWorkerToken(rawHlsUrl);
+    const suffix = token ? `&t=${encodeURIComponent(token)}` : '';
+    return `${workerBase}/?u=${encodeURIComponent(rawHlsUrl)}${suffix}`;
   }
   return rawHlsUrl;
 }

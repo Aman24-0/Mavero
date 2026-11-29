@@ -47,6 +47,7 @@ import { ResolverError } from './errors';
 import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
+import { mintWorkerToken } from '$lib/server/stream/token';
 import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import { getScraperConfig } from '$lib/server/app-config';
 import { scrapeVidsrc, ScraperError, DEFAULT_SCRAPER_CONFIG } from '$lib/server/vod/vidsrc-scraper';
@@ -169,8 +170,12 @@ function overrideMessage(error: ResolverError, message: string): ResolverError {
 function buildPlaybackUrl(rawManifestUrl: string, _referer: string): string {
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
   if (workerBase) {
-    // Worker configured — wrap server-side (the Worker adds CORS + Referer).
-    return `${workerBase}/?u=${encodeURIComponent(rawManifestUrl)}&r=${encodeURIComponent(_referer)}`;
+    // Phase 1 (security) — the Worker derives the CDN-facing Referer/Origin from
+    // its own FORCED_IDENTITY_BY_HOST map; the client no longer supplies `&r=`.
+    // The short-lived HMAC token is minted here and verified by the Worker.
+    const token = mintWorkerToken(rawManifestUrl);
+    const suffix = token ? `&t=${encodeURIComponent(token)}` : '';
+    return `${workerBase}/?u=${encodeURIComponent(rawManifestUrl)}${suffix}`;
   }
   // No Worker — return the raw URL. The client-side wireHlsEngine will route
   // it through the in-app proxy (/api/livetv/stream-proxy) via the

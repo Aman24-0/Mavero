@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { readJsonBody } from '$lib/server/http/body';
 import { asResolverError } from '$lib/server/resolver/errors';
 import { resolveSource } from '$lib/server/resolver/service';
+import { maskSourceUrls } from '$lib/server/stream/mask-source';
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimit, clientIdentity } from '$lib/server/http/rate-limit';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
@@ -33,7 +34,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       // Silently absorb — demand tracking must NOT break playback.
     });
 
-    return json({ ok: true, source }, { headers: { 'cache-control': 'no-store' } });
+    // Phase 2 (security) — the client only ever receives opaque stream ids,
+    // never an upstream CDN host. No-op unless STREAM_MASKING is armed.
+    return json({ ok: true, source: maskSourceUrls(source) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     const resolverError = asResolverError(error);
     if (resolverError.code === 'INTERNAL_RESOLUTION_ERROR') console.error('[Playback] Resolution failed', { code: resolverError.code });
