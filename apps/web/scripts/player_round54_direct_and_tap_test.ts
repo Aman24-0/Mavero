@@ -99,7 +99,7 @@ ok(optionSheet.includes('export let bodyFixed = false;'), '§4.1 PlayerOptionShe
 ok(optionSheet.includes('class:fixed={bodyFixed}'), '§4.2 the sheet-body element binds class:fixed={bodyFixed}');
 ok(optionSheet.includes('class:fixed-body={bodyFixed}'), '§4.3 the surface element binds class:fixed-body={bodyFixed}');
 ok(/\.sheet-body\.fixed \{ min-height: 0; overflow: hidden; display: flex; flex-direction: column; \}/.test(optionSheet), '§4.4 .sheet-body.fixed sets min-height: 0 + overflow: hidden + flex column (no height: 0 — it is a grid item, round 56 A fix)');
-ok(/\.player-option-sheet\.fixed-body \{ height: min\(70dvh, 560px\); max-height: min\(70dvh, 560px\); overflow: hidden; \}/.test(optionSheet), '§4.5 .player-option-sheet.fixed-body sets a definite height + max-height + overflow: hidden (round 56 A hard clip)');
+ok(/\.player-option-sheet\.fixed-body \{ height: min\(56dvh, 430px\); max-height: min\(56dvh, 430px\); overflow: hidden; \}/.test(optionSheet), '§4.5 .player-option-sheet.fixed-body sets a compact definite height + max-height + overflow: hidden (round 56)');
 
 // ============================================================
 console.log('§5 — Source sheet icon tile dropped (scoped to .source-sheet)');

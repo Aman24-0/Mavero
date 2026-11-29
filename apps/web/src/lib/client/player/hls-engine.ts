@@ -609,6 +609,23 @@ export const HLS_UNRECOVERABLE_MESSAGE = 'This stream could not be played. Try a
 export const HLS_UNSUPPORTED_MESSAGE = 'HLS playback is not supported in this browser. Try another source.';
 
 /**
+ * Round 56 — relaxed timeouts for slow, same-origin-proxied sources (VidFlix
+ * TV through /api/livetv/stream-proxy). The CDN edge is cold on the first hit
+ * and every fetch takes 2-5 s; hls.js's defaults (10 s manifest, 1 retry) are
+ * not enough. This config ONLY raises timeouts and retries — it never changes
+ * playback behaviour otherwise. Applied only when the media URL contains
+ * `/api/livetv/stream-proxy` so every other source is unaffected.
+ */
+const SLOW_PROXIED_CONFIG: Record<string, unknown> = {
+  manifestLoadingTimeOut: 20_000,
+  manifestLoadingMaxRetry: 4,
+  levelLoadingTimeOut: 20_000,
+  levelLoadingMaxRetry: 4,
+  fragLoadingTimeOut: 30_000,
+  fragLoadingMaxRetry: 5,
+};
+
+/**
  * One engine-agnostic internal quality level (Phase 6). `index` is the
  * hls.js level index (the selection key handed back to `setQualityLevel`);
  * `label` is pre-derived safe presentation text — the UI never derives
@@ -818,7 +835,15 @@ export class HlsPlaybackEngine {
     }
 
     // The Video.js-backed facade (or a test double of the same shape).
-    const instance = factory();
+    // Round 56 — for slow, same-origin-proxied sources (VidFlix TV through
+    // /api/livetv/stream-proxy), the CDN edge is cold on the first hit and
+    // every fetch takes 2-5 s; hls.js's default 10 s manifest timeout + 1
+    // retry is not enough. Pass a relaxed-timeout config ONLY for those URLs
+    // so every other source's behaviour stays unchanged.
+    const isSlowProxied = url.includes('/api/livetv/stream-proxy');
+    const instance = isSlowProxied
+      ? factory(SLOW_PROXIED_CONFIG)
+      : factory();
     this.instance = instance;
     instance.on(HLS_ENGINE_EVENTS.manifestLoading, () => {
       if (generation !== this.generation || this.destroyed) return;
@@ -941,6 +966,8 @@ export class HlsPlaybackEngine {
       }
     }
     console.error('[HLS] unrecoverable — surfacing fatal error to the player');
+    // Round 56 — URL-free diagnostic so the next report is conclusive.
+    console.warn('[player] hls fatal', { type: data.type, details: data.details, url: undefined });
     this.fail(callbacks, HLS_UNRECOVERABLE_MESSAGE);
   }
 

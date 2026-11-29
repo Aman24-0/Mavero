@@ -39,6 +39,9 @@
    *  list then scroll INDEPENDENTLY — switching groups never needs a scroll
    *  back to the top. */
   export let bodyFixed = false;
+  /** Round 56 — when true the eyebrow heading is hidden (the server sheet
+   *  carries its own SERVER/SOURCE column labels instead). */
+  export let hideEyebrow = false;
   /** The trigger chip the popover anchors to (round 50). */
   export let anchor: HTMLElement | null = null;
   /** True while the parent is running the 90ms exit animation (round 50) —
@@ -109,7 +112,7 @@
 <div class="option-sheet-overlay" role="presentation" onclick={onClose}></div>
 <div class="player-option-sheet" class:wide class:fixed-body={bodyFixed} class:closing use:popoverAnchor={{ anchor }} role="dialog" aria-label={title} tabindex="-1" onkeydown={handleKeydown}>
   <div class="sheet-head">
-    <span class="eyebrow">{title}</span>
+    {#if !hideEyebrow}<span class="eyebrow">{title}</span>{/if}
     <button bind:this={closeBtn} class="close-button" type="button" aria-label={`Close ${title || 'menu'}`} onclick={onClose}><X size={15} /></button>
   </div>
   <div class="sheet-body" class:fixed={bodyFixed}><slot /></div>
@@ -151,7 +154,7 @@
   /* Round 51 (approved-concept fix C2) — the server sheet's two-pane width:
      the 132px group rail + the row list need more room than the compact
      420px popover. */
-  .player-option-sheet.wide { width: min(560px, calc(100vw - 24px)); }
+  .player-option-sheet.wide { width: min(480px, calc(100vw - 24px)); }
   /* Round 55 (B) — a two-pane body needs a DEFINITE height: the rail and the
      list scroll independently, so the surface can no longer size to content.
      Without this the 1fr grid row collapses to 0 (its children have
@@ -159,7 +162,7 @@
      Round 56 (A) — the surface is a HARD CLIP: no child may ever paint
      outside the rounded panel (a two-pane body whose height chain leaked
      showed the rows on top of the video). */
-  .player-option-sheet.fixed-body { height: min(70dvh, 560px); max-height: min(70dvh, 560px); overflow: hidden; }
+  .player-option-sheet.fixed-body { height: min(56dvh, 430px); max-height: min(56dvh, 430px); overflow: hidden; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; }
   .sheet-head .eyebrow { color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.06); cursor: pointer; }
