@@ -111,7 +111,7 @@
      into the overlay. -->
 <div class="option-sheet-overlay" role="presentation" onclick={onClose}></div>
 <div class="player-option-sheet" class:wide class:fixed-body={bodyFixed} class:closing use:popoverAnchor={{ anchor }} role="dialog" aria-label={title} tabindex="-1" onkeydown={handleKeydown}>
-  <div class="sheet-head">
+  <div class="sheet-head" class:no-eyebrow={hideEyebrow}>
     {#if !hideEyebrow}<span class="eyebrow">{title}</span>{/if}
     <button bind:this={closeBtn} class="close-button" type="button" aria-label={`Close ${title || 'menu'}`} onclick={onClose}><X size={15} /></button>
   </div>
@@ -164,6 +164,9 @@
      showed the rows on top of the video). */
   .player-option-sheet.fixed-body { height: min(56dvh, 430px); max-height: min(56dvh, 430px); overflow: hidden; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; }
+  /* Round 56 — when the eyebrow is hidden (server sheet), the close button
+     must stay top-right (space-between would push it to the left). */
+  .sheet-head.no-eyebrow { justify-content: flex-end; }
   .sheet-head .eyebrow { color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.06); cursor: pointer; }
   .close-button:hover, .close-button:focus-visible { background: rgba(255, 255, 255, 0.12); color: #fff; }
