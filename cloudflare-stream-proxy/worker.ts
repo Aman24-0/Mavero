@@ -193,7 +193,7 @@ function base64UrlFromBytes(bytes: Uint8Array): string {
  * app mints in `lib/server/stream/token.ts`. The token is bound to the URL, so
  * it cannot be replayed against another manifest or segment.
  */
-async function verifyWorkerToken(mediaUrl: string, token: string | null, secret: string): Promise<boolean> {
+async function verifyWorkerToken(_mediaUrl: string, token: string | null, secret: string): Promise<boolean> {
         if (!token) return false;
         const [expRaw, sig] = token.split('.');
         const exp = Number.parseInt(expRaw ?? '', 10);
@@ -201,7 +201,10 @@ async function verifyWorkerToken(mediaUrl: string, token: string | null, secret:
         if (exp * 1000 < Date.now()) return false;
         try {
                 const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-                const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${exp}|${mediaUrl}`));
+                // Session token: the signature covers the expiry only, so the
+                // same token authorises the manifest AND every segment the
+                // rewriter routes back through the Worker.
+                const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${exp}`));
                 return base64UrlFromBytes(new Uint8Array(mac)) === sig;
         } catch {
                 return false;
@@ -289,9 +292,12 @@ function jsonError(status: number, code: string, message: string): Response {
         });
 }
 
-function rewriteManifest(body: string, baseUrl: string, workerOrigin: string, referer: string | null): string {
+function rewriteManifest(body: string, baseUrl: string, workerOrigin: string, referer: string | null, token: string | null = null): string {
         const base = new URL(baseUrl);
-        const suffix = referer ? `&r=${encodeURIComponent(referer)}` : '';
+        // Phase 1 (security) — every rewritten child URL carries the SAME session
+        // token, otherwise the Worker's own token gate would 401 every segment.
+        const tokenSuffix = token ? `&t=${encodeURIComponent(token)}` : '';
+        const suffix = (referer ? `&r=${encodeURIComponent(referer)}` : '') + tokenSuffix;
         const proxify = (absUrl: string): string => `${workerOrigin}/?u=${encodeURIComponent(absUrl)}${suffix}`;
         const out: string[] = [];
         for (const rawLine of body.split('\n')) {
@@ -657,7 +663,7 @@ export default {
                                 return new Response(null, { status: upstream.status, headers: corsHeaders() });
                         }
                         const text = await upstream.text();
-                        return new Response(rewriteManifest(text, target.toString(), url.origin, referer), {
+                        return new Response(rewriteManifest(text, target.toString(), url.origin, referer, url.searchParams.get('t')), {
                                 status: 200,
                                 headers: { 'content-type': 'application/vnd.apple.mpegurl', ...corsHeaders() }
                         });

@@ -3,9 +3,12 @@
  *
  * SERVER-ONLY. Two independent artefacts live here:
  *
- *  1. `mintWorkerToken(url)` — the short-lived HMAC token the Cloudflare Worker
- *     requires (`&t=<exp>.<sig>`). The signature covers `${exp}|${mediaUrl}`, so
- *     a token cannot be replayed against a different URL.
+ *  1. `mintWorkerToken(url)` — the short-lived HMAC **session** token the
+ *     Cloudflare Worker requires (`&t=<exp>.<sig>`). The signature covers the
+ *     expiry only: the Worker must also accept the same token on every SEGMENT
+ *     it rewrites back through itself (a per-URL token could never work for the
+ *     manifest's children), so the token authorises the session, not one URL.
+ *     The Worker's host allowlist still bounds what the token can reach.
  *
  *  2. `maskMediaUrl(url)` — the opaque, stateless server row id the client
  *     receives instead of the real CDN URL (`/api/playback/stream/<id>`). The id
@@ -64,7 +67,7 @@ function safeEqual(a: string, b: string): boolean {
 export function mintWorkerToken(mediaUrl: string, ttlSeconds = TOKEN_TTL_SECONDS): string | null {
   if (!streamTokensEnabled()) return null;
   const exp = Math.floor(Date.now() / 1000) + Math.max(60, ttlSeconds);
-  const sig = b64url(hmac(`${exp}|${mediaUrl}`));
+  const sig = b64url(hmac(`${exp}`));
   return `${exp}.${sig}`;
 }
 
@@ -76,7 +79,7 @@ export function verifyWorkerToken(mediaUrl: string, token: string | null): boole
   const exp = Number.parseInt(expRaw ?? '', 10);
   if (!Number.isFinite(exp) || !sig) return false;
   if (exp * 1000 < Date.now()) return false;
-  return safeEqual(sig, b64url(hmac(`${exp}|${mediaUrl}`)));
+  return safeEqual(sig, b64url(hmac(`${exp}`)));
 }
 
 /* ------------------------------------------------------------------ */
