@@ -191,7 +191,9 @@ function rawRegionCode(source: string, startMarker: string, endMarker: string): 
   // 2.1 Explicit viewport contract with a compatible fallback.
   ok(/\.player-shell \{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/.test(shell), '2.1a the shell height carries an explicit 100vh fallback before 100dvh');
   ok(/\.player-shell \{[^}]*min-height:\s*100vh;[^}]*min-height:\s*100svh;/.test(shell), '2.1b the min-height chain mirrors the fallback (vh → svh)');
-  ok(/\.player-shell\.landscape-mode \{ height:\s*100vh;\s*height:\s*100dvh;\s*\}/.test(shell), '2.1c landscape-mode keeps the same fallback chain');
+  // round 60 — landscape also lowers the toast lift; the vh→dvh fallback chain is
+  // what this check pins, so the extra custom property is allowed here.
+  ok(/\.player-shell\.landscape-mode \{ height:\s*100vh;\s*height:\s*100dvh;[^}]*\}/.test(shell), '2.1c landscape-mode keeps the same fallback chain');
 
   // 2.2 Definite grid sizing for the viewport (no order-dependent collapse).
   ok(/\.stage-wrap :global\(\.viewport\) \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);\s*grid-template-rows:\s*minmax\(0, 1fr\);/.test(shell), '2.2a the viewport grid tracks are definite (minmax(0,1fr) both axes)');
