@@ -34,3 +34,8 @@ compatibility_date = "2026-01-01"
 #
 # [vars]
 # ALLOWED_ORIGINS = "https://www.maveroweb.space,https://maveroweb.space"
+
+# 2026-11-30 — the account workers.dev subdomain was renamed (the old one exposed
+# the owner's handle). The Worker is now served from:
+#     https://mavero-stream-proxy.maverowebstream.workers.dev
+# Netlify's PUBLIC_STREAM_PROXY_URL carries the same value.
