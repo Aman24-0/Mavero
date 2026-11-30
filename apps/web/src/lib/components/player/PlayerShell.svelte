@@ -3458,7 +3458,7 @@
      fallback for browsers without dynamic viewport units), then 100dvh
      (tracks mobile browser UI); min-height mirrors the same chain. The
      scroll lock itself is the html[data-player-open] convention (app.css). */
-  .player-shell { --player-bg: var(--base); --pl-s1: rgba(255, 255, 255, 0.055); --pl-s2: rgba(255, 255, 255, 0.10); --pl-line: rgba(255, 255, 255, 0.12); --pl-ink-2: rgba(255, 255, 255, 0.72); --pl-ink-3: rgba(255, 255, 255, 0.58); --pl-r1: 12px; --pl-r2: 16px; --pl-ease: cubic-bezier(0.2, 0.8, 0.2, 1); --pl-chrome-top: max(16px, env(safe-area-inset-top)); --pl-chip-size: 40px; position: relative; width: 100%; height: 100vh; height: 100dvh; min-height: 100vh; min-height: 100svh; min-height: 100dvh; overflow: hidden; color: var(--ink); background: var(--player-bg); }
+  .player-shell { --pl-toast-lift: 104px; --player-bg: var(--base); --pl-s1: rgba(255, 255, 255, 0.055); --pl-s2: rgba(255, 255, 255, 0.10); --pl-line: rgba(255, 255, 255, 0.12); --pl-ink-2: rgba(255, 255, 255, 0.72); --pl-ink-3: rgba(255, 255, 255, 0.58); --pl-r1: 12px; --pl-r2: 16px; --pl-ease: cubic-bezier(0.2, 0.8, 0.2, 1); --pl-chrome-top: max(16px, env(safe-area-inset-top)); --pl-chip-size: 40px; position: relative; width: 100%; height: 100vh; height: 100dvh; min-height: 100vh; min-height: 100svh; min-height: 100dvh; overflow: hidden; color: var(--ink); background: var(--player-bg); }
   /* Round 58 (J2) — the player SURFACE owns the pointer: no native context
      menu (the root's contextmenu handler preventDefaults it) and no iOS
      long-press callout / text selection on the video surface. Scoped to the
@@ -3476,7 +3476,9 @@
      for BOTH rows at once (was: the back chip sat at 6px/40px while the
      utility chips stayed at 16px/40px — the back chip floated ~10px HIGH).
      No per-control magic numbers anywhere else. */
-  .player-shell.landscape-mode { height: 100vh; height: 100dvh; }
+  .player-shell.landscape-mode { height: 100vh; height: 100dvh; --pl-toast-lift: 84px; }
+  /* portrait phones with a compact control row */
+  @media (max-width: 640px) { .player-shell { --pl-toast-lift: 96px; } }
   /* Round 51 (Phase 4 — preferences): the --pl-* tokens live here, so the
      user-preference media queries override them at the ROOT and every
      descendant (chips, buttons, timeline, paused cards) follows — no
@@ -3657,12 +3659,15 @@
      (~600ms after the gesture ends) via the .fading opacity transition.
      aria-hidden (the polite announcement lives in the sr-only live region
      below). */
-  .gesture-indicator { position: absolute; z-index: 8; top: calc(var(--pl-chrome-top, max(16px, env(safe-area-inset-top))) + var(--pl-chip-size, 40px) + 12px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 40px; max-width: 260px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); pointer-events: none; transition: opacity 180ms var(--pl-ease, var(--ease-out)); }
+  /* round 60 — the transient pills sit ABOVE the bottom control bar, never over
+     the title/metadata block (the reported portrait overlap). --pl-toast-lift is
+     the control-bar clearance: bottom-zone padding + one control row. */
+  .gesture-indicator { position: absolute; z-index: 8; top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pl-toast-lift, 104px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 40px; max-width: 260px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); pointer-events: none; transition: opacity 180ms var(--pl-ease, var(--ease-out)); }
   .gesture-indicator.fading { opacity: 0; }
   /* Round 58 (J1) — the server-fallback notice: the SAME top-center pill
      language (below the top control row, glass surface, pointer-transparent),
      a quiet single line that lingers ~3.6s and fades out over ~400ms. */
-  .server-fallback-notice { position: absolute; z-index: 8; top: calc(var(--pl-chrome-top, max(16px, env(safe-area-inset-top))) + var(--pl-chip-size, 40px) + 12px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; min-height: 34px; max-width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: 4px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); font-size: .72rem; font-weight: 600; line-height: 1.3; text-align: center; pointer-events: none; transition: opacity 400ms var(--pl-ease, var(--ease-out)); }
+  .server-fallback-notice { position: absolute; z-index: 8; top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pl-toast-lift, 104px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; min-height: 34px; max-width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: 4px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); font-size: .72rem; font-weight: 600; line-height: 1.3; text-align: center; pointer-events: none; transition: opacity 400ms var(--pl-ease, var(--ease-out)); }
   .server-fallback-notice.fading { opacity: 0; }
   /* Player V2 corrections: double-tap seek feedback — a transient direction
      pill on the tapped half of the video surface (left = rewind, right =

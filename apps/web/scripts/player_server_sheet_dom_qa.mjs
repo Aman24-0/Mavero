@@ -60,9 +60,13 @@ try {
   // (auto height, body scroll) and the two panes carry a 380 px cap (260 px on
   // short viewports). Assertions therefore check a MINIMUM body height, the
   // pane cap, and real overflow — never an exact body height.
-  for (const { width, height, minimumBody, minimumSheet, cap } of [
-    { width: 390, height: 844, minimumBody: 350, minimumSheet: 380, cap: 380 },
-    { width: 390, height: 430, minimumBody: 200, minimumSheet: 240, cap: 260 },
+  // round 60 — the two-pane sheet is bounded by the VIEWPORT (max-height
+  // min(70vh,560) / min(78vh,300)) and the panes are bounded by the BODY (flex),
+  // not by a px cap. Assertions: the sheet fits the viewport, the list is the
+  // pane's height and actually overflows (scrolls), the rail stays independent.
+  for (const { width, height, minimumBody, minimumSheet } of [
+    { width: 390, height: 844, minimumBody: 350, minimumSheet: 380 },
+    { width: 390, height: 430, minimumBody: 200, minimumSheet: 240 },
   ]) {
     console.log(`\n§ Server sheet layout (${width}×${height})`);
     const page = await browser.newPage({ viewport: { width, height } });
@@ -103,7 +107,8 @@ try {
     // cap + the overflow checks below.
     check(`${width}×${height}: body tracks the pane (within 20px)`, Math.abs(metrics.bodyHeight - metrics.paneHeight) <= 20, `pane=${metrics.paneHeight}px body=${metrics.bodyHeight}px`);
     check(`${width}×${height}: list client height matches the pane`, Math.abs(metrics.listClientHeight - metrics.paneHeight) <= 2, `list=${metrics.listClientHeight}px pane=${metrics.paneHeight}px`);
-    check(`${width}×${height}: list is capped at ${cap}px`, Math.abs(metrics.listClientHeight - cap) <= 2, `list=${metrics.listClientHeight}px cap=${cap}px`);
+    check(`${width}×${height}: list fills the pane`, Math.abs(metrics.listClientHeight - metrics.paneHeight) <= 2, `list=${metrics.listClientHeight}px pane=${metrics.paneHeight}px`);
+    check(`${width}×${height}: sheet fits the viewport`, metrics.sheetHeight <= height - 8, `sheet=${metrics.sheetHeight}px viewport=${height}px`);
     const expectedRail = width <= 640 ? 96 : 120;
     check(`${width}×${height}: rail width ${expectedRail}px`, Math.abs(metrics.railWidth - expectedRail) <= 1, `rail=${metrics.railWidth}px`);
     check(`${width}×${height}: server list width > 150px`, metrics.listWidth > 150, `list=${metrics.listWidth}px`);

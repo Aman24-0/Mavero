@@ -707,6 +707,15 @@
 
   async function setupProgressContext() {
     if (!browser || !playbackKey || playbackKey === writerKey) return;
+    // BUG (#6) — the previous episode's writer used to stay ALIVE while this
+    // async setup awaited the sync gate (up to 1.5s) and the resume read. The
+    // player is already on the new episode, so every progress/ended event in
+    // that window was written to the OLD episode's record: finishing E12 left
+    // the row pointing at E11 and Continue-watching never advanced. Dispose it
+    // first, so nothing can reach the previous record.
+    writer?.dispose();
+    writer = undefined;
+    progressReady = false;
     // TV PLAY CRASH FIX (widget build only): the writer-key effect fires at
     // component init, BEFORE the TV bootstrap has fetched `item` — the
     // writer creation path calls buildSnapshot() which dereferences
@@ -1224,7 +1233,9 @@
      progress record (Phase 9 contract — resume correctness), and resolution
      starts the moment the selected source is known. The obsolete red
      full-screen loading screen and its duplicate transitions are removed. -->
+{#key playbackKey}
 <PlayerShell source={resolvedSource} content={playerContent} initialProgress={resumeTime} sourceOptions={sourceOptions} {episodes} currentEpisode={currentEpisode ? { season: currentEpisode.season, episode: currentEpisode.number, title: currentEpisode.title } : null} resolving={resolutionState === 'resolving'} calibrationMode={calibrationMode} resolutionError={resolutionErrorForwarded} resolutionKind={resolutionState === 'unsupported' ? 'unsupported' : resolutionState === 'unavailable' ? 'unavailable' : resolutionState === 'title-unavailable' ? 'title-unavailable' : 'provider-error'} resolutionSourceName={resolutionSourceName} resolutionMessage={resolutionState === 'resolving' ? resolutionMessage : ''} onProgress={handlePlayerProgress} onSourceChange={handleSourceChange} onRetry={() => handleSourceChange(selectedSourceId)} onEpisodeChange={handleEpisodeChange} onClose={closePlayer} onDetails={openDetails} onIframeReady={(iframe) => manager.setIframe(iframe)} {embedPlaybackEvent} seasons={sheetSeasonOptions} {seasonView} onSeasonSelect={handleSeasonSelect} onSeasonRetry={handleSeasonRetry} />
+{/key}
 {:else if tvWatchState === 'loading'}
   <!-- TV standby (widget build only): the TV API payload is in flight. -->
   <div class="tv-watch-standby" role="status">Loading title…</div>
