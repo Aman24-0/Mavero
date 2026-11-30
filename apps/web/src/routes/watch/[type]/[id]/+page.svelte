@@ -707,15 +707,7 @@
 
   async function setupProgressContext() {
     if (!browser || !playbackKey || playbackKey === writerKey) return;
-    // BUG (#6) — the previous episode's writer used to stay ALIVE while this
-    // async setup awaited the sync gate (up to 1.5s) and the resume read. The
-    // player is already on the new episode, so every progress/ended event in
-    // that window was written to the OLD episode's record: finishing E12 left
-    // the row pointing at E11 and Continue-watching never advanced. Dispose it
-    // first, so nothing can reach the previous record.
-    writer?.dispose();
-    writer = undefined;
-    progressReady = false;
+
     // TV PLAY CRASH FIX (widget build only): the writer-key effect fires at
     // component init, BEFORE the TV bootstrap has fetched `item` — the
     // writer creation path calls buildSnapshot() which dereferences
@@ -805,6 +797,9 @@
     // flushes preserve the existing position-freshness timestamp instead
     // of stamping now (which would make a stale-position record look
     // fresher than a real-position record from another device).
+    // The previous episode's writer is dead from here on (its events are already
+    // gated out above); dispose it so its flush timer cannot write stale state.
+    writer?.dispose();
     writer = createProgressWriter({ ...playbackContext, selectedSourceId: selectedSourceId || undefined, sourceRuntimes, snapshot, initialCurrentTime: resume.record?.currentTime ?? 0, initialDuration: resume.record?.duration ?? 0, initialPositionUpdatedAt: currentPositionUpdatedAt });
     progressReady = true;
   }
@@ -934,6 +929,13 @@
   }
 
   function handlePlayerProgress(event: PlayerProgressEvent) {
+    // BUG (#6) — a new episode's events arrive while setupProgressContext() is
+    // still awaiting the sync gate / resume read, i.e. while `writer` is STILL
+    // the previous episode's writer. Writing them landed the new episode's
+    // progress (and its 'ended' completion) on the OLD record: finishing E12
+    // left the row at E11 and Continue-watching never advanced. Drop events that
+    // belong to a playback session whose writer is not ready yet.
+    if (writerKey !== playbackKey) return;
     duration = event.duration || duration;
     // Embed progress-position fix (VidRift integration): for EMBED sources
     // the shell's currentTime is only ever its initialProgress — the
