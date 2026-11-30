@@ -69,10 +69,6 @@ interface ServerEntry {
 /** Base64url-encode a UTF-8 string (for the ?e= Worker param).
  *  Matches the Worker's decodeBase64Url: base64 → replace + with -,
  *  / with _, strip = padding. Uses Node.js Buffer (server-side only). */
-function encodeBase64Url(input: string): string {
-  return Buffer.from(input, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 /** Wrap a CDN URL through the Worker proxy using the opaque ?e= param. */
 function proxyUrl(rawUrl: string, workerProxyUrl: string | undefined): string {
   if (!workerProxyUrl) return rawUrl; // dev fallback — no proxy

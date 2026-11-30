@@ -94,10 +94,6 @@ interface VidStartPayload {
  *  Matches the Worker's decodeBase64Url: base64 → replace + with -,
  *  / with _, strip = padding. Uses Node.js Buffer (server-side only).
  *  Local helper — kept local on purpose. */
-function encodeBase64Url(input: string): string {
-  return Buffer.from(input, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 /** Wrap a CDN URL through the Worker proxy using the opaque ?e= param.
  *  Local helper — kept local on purpose. */
 function proxyUrl(rawUrl: string, workerProxyUrl: string): string {
