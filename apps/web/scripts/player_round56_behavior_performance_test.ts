@@ -140,8 +140,10 @@ console.log('\n§2 — H2: header title offset + width cap (PC collision dead)')
 // ===========================================================================
 console.log('\n§3 — H3: all five DirectStream resolves run concurrently');
 {
-  ok(/const \[vidsrcOut, rivOut, vidOut, flxOut(?:, vmvOut)?(?:, mnxOut)?\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the adapter groups; round 50 adds VidMovies as the fifth member, round 51 adds VidFlix as the sixth)');
-  const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vidOut, flxOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
+  // Round 60 — VidBox was removed, so the merge destructures five members:
+  // vidsrc + Vidstream + VidVelvet + VidMovies + VidFlix.
+  ok(/const \[vidsrcOut, rivOut, vidOut, vmvOut, mnxOut\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the four adapter groups after VidBox removal)');
+  const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
   ok(/vidsrcEnabled\s*\?\s*scrapeVidsrc\(\s*tmdbId,/.test(settleBlock), '3b. the Vidsrc scrape runs INSIDE the same allSettled (no serial await before it)');
   ok(/vidstreamEnabled \? rivestreamAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidvelvetEnabled \? vidvelvetAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled, each still gated by its own toggle');
   ok(!/result = await scrapeVidsrc\(/.test(vidsrcScrape), '3d. the old serial `await scrapeVidsrc(...)` (before the adapters) is GONE');
