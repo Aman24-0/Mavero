@@ -94,7 +94,10 @@ try {
     console.log('  DOM metrics:', JSON.stringify(metrics));
     check(`${width}×${height}: sheet height > ${minimumSheet}px`, metrics.sheetHeight > minimumSheet, `sheet=${metrics.sheetHeight}px`);
     check(`${width}×${height}: body height > ${minimumBody}px`, metrics.bodyHeight > minimumBody, `CSS=${metrics.bodyCssHeight} rect=${metrics.bodyHeight}px`);
-    check(`${width}×${height}: server-pane within 2px of body height`, Math.abs(metrics.paneHeight - metrics.bodyHeight) <= 2, `pane=${metrics.paneHeight}px body=${metrics.bodyHeight}px`);
+    // Content-driven sheet: the BODY wraps the pane plus its own bottom padding
+    // (14px), so pane ≈ body is wrong by design. What must hold is that the pane
+    // fills the list's client box and the body is at least as tall as the pane.
+    check(`${width}×${height}: body wraps the pane (+ padding)`, metrics.bodyHeight >= metrics.paneHeight - 1 && metrics.bodyHeight <= metrics.paneHeight + 20, `pane=${metrics.paneHeight}px body=${metrics.bodyHeight}px`);
     check(`${width}×${height}: list client height matches the pane`, Math.abs(metrics.listClientHeight - metrics.paneHeight) <= 2, `list=${metrics.listClientHeight}px pane=${metrics.paneHeight}px`);
     check(`${width}×${height}: list is capped at ${cap}px`, Math.abs(metrics.listClientHeight - cap) <= 2, `list=${metrics.listClientHeight}px cap=${cap}px`);
     const expectedRail = width <= 640 ? 96 : 120;
