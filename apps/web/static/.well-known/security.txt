@@ -1,0 +1,5 @@
+Contact: mailto:dahayataman@gmail.com
+Expires: 2027-11-30T00:00:00.000Z
+Preferred-Languages: en, hi
+Canonical: https://www.maveroweb.space/.well-known/security.txt
+Policy: https://www.maveroweb.space/.well-known/security.txt

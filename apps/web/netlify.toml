@@ -33,12 +33,10 @@
     #     component styles are inlined.
     #   * img-src 'self' data: https://image.tmdb.org — TMDB poster/backdrop
     #     images. `data:` for inline SVG placeholders.
-    #   * media-src 'self' https://zcdn.bluevelvet.space — direct HLS media
     #     elements (<video src>) for the Blue Velvet direct source (MAV-BV-
     #     PLAYBACK, 2026-10-12). Without an explicit media-src the directive
     #     falls back to default-src 'self', which REJECTS the provider's
     #     cross-origin media URLs before the browser ever attempts the load
-    #     (verified live: "Loading media from 'https://zcdn.bluevelvet.space/…'
     #     violates … default-src 'self'"). Native-HLS browsers (Safari/iOS,
     #     Android Chromium) load media elements WITHOUT CORS, so this single
     #     directive is what makes the source playable there once the resolver
@@ -48,10 +46,8 @@
     #   * connect-src 'self' — the SvelteKit app talks to itself + the
     #     Supabase URL (which is on the SAME origin when proxied, or
     #     configured via PUBLIC_SUPABASE_URL — see note below).
-    #     https://zcdn.bluevelvet.space is REQUIRED for the Blue Velvet direct
     #     HLS source on browsers WITHOUT native HLS (desktop Chrome/Firefox):
     #     hls.js loads manifests/segments via XHR/fetch, which is governed by
-    #     connect-src (verified live: "Connecting to 'https://zcdn.bluevelvet
     #     .space/…' violates … connect-src"). Media elements on native-HLS
     #     browsers are governed by media-src above, not connect-src.
     #   * frame-src * — provider embeds (vidsrc, vidlink, cineverse, etc.)
@@ -101,7 +97,6 @@
     # no credentials — adding them reveals nothing new.
     #
     # NOTE on Vixolity (2026-10-16): the third direct-HLS provider plays
-    # from the FIXED origin https://ha.vixolity.com and needs the same
     # two-directive treatment Blue Velvet already has (MAV-BV-PLAYBACK
     # precedent, verified live then):
     #   * media-src — the native-HLS media element load (<video src>) would
@@ -113,10 +108,8 @@
     # ZXCStream zxcstream.cc) need NO entry: frame-src * deliberately covers
     # admin-configured provider embeds (see the frame-src rationale above).
     #
-    # NOTE on VidMovies (2026-11 round 50): the ski245raja MP4 source plays
     # through the Cloudflare Worker proxy (PUBLIC_STREAM_PROXY_URL), so it
     # already matches `https://*.workers.dev` in media-src/connect-src. The
-    # video CDN `https://*.ski245raja.site` is added to media-src AND
     # connect-src as a fallback for the rare case where the Worker is NOT
     # configured and the in-app /api/livetv/stream-proxy fallback is used
     # (same-origin — covered by 'self'); the explicit entry covers any
@@ -139,7 +132,12 @@
     # The website id itself ships via PUBLIC_UMAMI_WEBSITE_ID — see
     # .env.example. Adding these origins reveals nothing new: both are
     # already public constants of the deployed analytics vendor.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; media-src 'self' https://stream.maveroweb.space https://*.workers.dev https://zcdn.bluevelvet.space https://ha.vixolity.com https://*.ski245raja.site https://*.rousav.tech https://*.vidbolt.xyz; font-src 'self'; connect-src 'self' https://stream.maveroweb.space https://*.workers.dev https://*.supabase.co https://image.tmdb.org https://zcdn.bluevelvet.space https://ha.vixolity.com https://sub.vdrk.site https://api.theintrodb.org https://gateway.umami.is https://*.ski245raja.site https://*.rousav.tech https://*.vidbolt.xyz; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    # 2026-11-30 — Phase 2 (domain masking) is LIVE: the player only ever
+    # receives /api/playback/stream/<opaque-id>, which redirects to the Worker
+    # (or the same-origin proxy). No upstream CDN host is named here any more —
+    # if STREAM_MASKING is ever turned off, re-add the media hosts or playback
+    # will be CSP-blocked.
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; media-src 'self' https://stream.maveroweb.space https://*.workers.dev; font-src 'self'; connect-src 'self' https://stream.maveroweb.space https://*.workers.dev https://*.supabase.co https://image.tmdb.org https://sub.vdrk.site https://api.theintrodb.org https://gateway.umami.is; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 
 [[headers]]
   for = "/sw.js"
