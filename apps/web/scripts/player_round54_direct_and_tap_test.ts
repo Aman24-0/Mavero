@@ -103,8 +103,8 @@ ok(optionSheet.includes('class:fixed-body={bodyFixed}'), '§4.3 the surface elem
 // height: the cap lives on the two panes (430px / 300px short viewport), which
 // is what keeps a long list scrollable and a short one compact.
 ok(/\.sheet-body\.fixed \{[\s\S]*?overflow: hidden;[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?\}/.test(optionSheet) && !/\.sheet-body\.fixed \{[\s\S]*?height: 430px/.test(optionSheet), '§4.4 .sheet-body.fixed is a clipping flex column with NO height of its own (round 59)');
-ok(/@media \(max-height: 560px\)[\s\S]*?\.player-option-sheet\.fixed-body \{ max-height: 300px; \}/.test(optionSheet), '§4.5 short viewports cap the surface at 300px (round 59)');
-ok(/\.player-option-sheet\.fixed-body \{ display: flex; flex-direction: column; height: auto; max-height: none; overflow: hidden; \}/.test(optionSheet), '§4.5 .player-option-sheet.fixed-body is display: flex (not grid) + height: auto + overflow: hidden (round 56)');
+ok(/@media \(max-height: 560px\)[\s\S]*?\.player-option-sheet\.fixed-body \{ max-height: 300px; \}/.test(optionSheet), '§4.6 short viewports cap the surface at 300px (round 59)');
+ok(/\.player-option-sheet\.fixed-body \{ display: flex; flex-direction: column; height: auto; max-height: 560px; overflow: hidden; \}/.test(optionSheet), '§4.5 .player-option-sheet.fixed-body is display: flex (not grid) + height: auto + a 560px surface cap (round 59)');
 
 // ============================================================
 console.log('§5 — Source sheet icon tile dropped (scoped to .source-sheet)');
