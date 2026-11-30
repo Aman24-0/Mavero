@@ -67,7 +67,10 @@ console.log('\n§1 — F1: gesture HUD below the top row; wheel + mouse click ge
 {
   // (a) HUD geometry + fade.
   const hudRule = shell.slice(shell.indexOf('.gesture-indicator {'), shell.indexOf('.gesture-indicator.fading'));
-  ok(/top: calc\(var\(--pl-chrome-top, max\(16px, env\(safe-area-inset-top\)\)\) \+ var\(--pl-chip-size, 40px\) \+ 12px\)/.test(hudRule), '1a. the HUD top edge = top-row bottom + 12px (shared --pl-chrome-top + --pl-chip-size tokens — it never touches a control row)');
+  // round 60 — the transient HUD moved ABOVE the bottom control bar (it used to
+  // sit under the top row and covered the portrait title/metadata). The contract
+  // is now: one shared lift token, never a control-row measurement.
+  ok(/bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ var\(--pl-toast-lift, 104px\)\)/.test(hudRule), '1a. the HUD sits above the bottom control bar via the shared --pl-toast-lift token');
   ok(/left: 50%; transform: translateX\(-50%\)/.test(hudRule), '1b. the HUD is horizontally CENTRED');
   ok(/height: 40px;/.test(hudRule) && /max-width: 260px;/.test(hudRule) && /border-radius: 12px;/.test(hudRule), '1c. the HUD is 40px tall, ≤260px wide, radius 12 (its own pill, glass surface)');
   ok(/class:fading=\{gestureIndicatorFading\} class="gesture-indicator" aria-hidden="true"/.test(shell), '1d. the HUD carries the fade class + stays aria-hidden');
