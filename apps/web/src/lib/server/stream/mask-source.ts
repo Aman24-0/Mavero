@@ -17,7 +17,7 @@ export function maskSourceUrls<T>(source: T): T {
   const out = { ...(source as AnyRecord) } as AnyRecord;
 
   // Embed sources are iframe URLs consumed by the browser, not media fetched by
-  // hls.js/shaka. Masking one would send the iframe to /api/playback/stream/<id>,
+  // the player engines. Masking one would send the iframe to /api/playback/stream/<id>,
   // which redirects to the Worker — the Worker then proxies an HTML page and the
   // embed dies. Embeds stay untouched.
   if (out.type === 'embed') return source;
