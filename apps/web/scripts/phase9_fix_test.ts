@@ -185,7 +185,9 @@ const shell = readFileSync(new URL('../src/lib/components/player/PlayerShell.sve
 // FAB control group (no separate overlay needed).
 // MAVP-4 supersession (documented, Issue 2): the landscape shell height gained the
 // explicit 100vh fallback line before 100dvh — the full-viewport contract is unchanged.
-assert.match(shell, /\.player-shell\.landscape-mode \{ height: 100vh; height: 100dvh; \}/, 'Test 15: landscape shell is full-viewport');
+// round 60 — the landscape shell also lowers the toast lift (the transient pills
+// sit above the shorter control row); the full-viewport contract is unchanged.
+assert.match(shell, /\.player-shell\.landscape-mode \{ height: 100vh; height: 100dvh; --pl-toast-lift: 84px; \}/, 'Test 15: landscape shell is full-viewport');
 assert.match(shell, /class="control-fab-group"/, 'Test 15: unified FAB control group present');
 
 // Test 16 — UPDATED (player redesign): the landscape toggle is the DEDICATED
