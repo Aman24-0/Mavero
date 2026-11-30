@@ -120,6 +120,29 @@ export function verifyServerId(id: string): { url: string } | null {
  */
 export function maskMediaUrl(mediaUrl: string): string {
   if (!/^https?:\/\//i.test(mediaUrl)) return mediaUrl;
-  const id = signServerId(mediaUrl);
+  const id = signServerId(unwrapWorkerUrl(mediaUrl));
   return id ? `/api/playback/stream/${id}` : mediaUrl;
+}
+
+/**
+ * The adapters already hand back Worker-wrapped URLs (`<worker>/?u=<cdn>`).
+ * Masking THAT string would make the stream route wrap it a second time, and the
+ * Worker would then receive its own host in `?u=` — which its allowlist rejects
+ * (URL_NOT_ALLOWED). So the id always carries the INNER upstream URL; the route
+ * rebuilds the Worker URL (with a fresh token) on the way out.
+ */
+export function unwrapWorkerUrl(mediaUrl: string): string {
+  try {
+    const parsed = new URL(mediaUrl);
+    const inner = parsed.searchParams.get('u');
+    if (inner) return inner;
+    const encoded = parsed.searchParams.get('e');
+    if (encoded) {
+      const decoded = Buffer.from(encoded, 'base64url').toString('utf8');
+      if (/^https?:\/\//i.test(decoded)) return decoded;
+    }
+    return mediaUrl;
+  } catch {
+    return mediaUrl;
+  }
 }

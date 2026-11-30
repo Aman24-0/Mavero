@@ -484,6 +484,11 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                 if (target.protocol !== 'https:' || target.username || target.password) {
                         return jsonError(403, 'URL_NOT_ALLOWED', 'Only https media URLs are allowed.');
                 }
+                // Loop guard: a request that points the Worker at itself (double
+                // wrapping) must fail loudly instead of recursing.
+                if (target.hostname === url.hostname) {
+                        return jsonError(400, 'SELF_PROXY_LOOP', 'The proxy target points back at the proxy.');
+                }
                 if (!isAllowedHost(target.hostname)) {
                         return jsonError(403, 'URL_NOT_ALLOWED', 'This media host is not allowed.');
                 }

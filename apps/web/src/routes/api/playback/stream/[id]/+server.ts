@@ -18,7 +18,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env as publicEnv } from '$env/dynamic/public';
-import { mintWorkerToken, verifyServerId } from '$lib/server/stream/token';
+import { mintWorkerToken, unwrapWorkerUrl, verifyServerId } from '$lib/server/stream/token';
 import { isInAppProxyOnlyUrl, livetvStreamProxyUrl } from '$lib/shared/livetv-proxy';
 
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -33,7 +33,9 @@ export const GET: RequestHandler = async ({ params }) => {
     });
   }
 
-  const mediaUrl = verified.url;
+  // Defensive: an older id may still carry a Worker-wrapped URL — always use the
+  // inner upstream URL so the Worker never receives its own host.
+  const mediaUrl = unwrapWorkerUrl(verified.url);
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
 
   // vidbolt-style CDNs: same-origin proxy only (the Worker's egress is 403'd).
