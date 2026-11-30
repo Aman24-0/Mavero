@@ -403,6 +403,21 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
 
 export default {
         async fetch(request: Request, env: WorkerEnv = {}): Promise<Response> {
+                // Never let an exception escape: Cloudflare would replace it with an
+                // opaque "Error 1101: Worker threw exception" page that hides the
+                // real cause from the app logs. Every failure becomes a JSON body
+                // the resolver can print.
+                try {
+                        return await handleRequest(request, env);
+                } catch (error) {
+                        const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+                        console.error('[stream-proxy] unhandled', detail);
+                        return jsonError(502, 'WORKER_EXCEPTION', `The stream proxy failed: ${detail}`);
+                }
+        }
+};
+
+async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Response> {
                 // ---- Phase 1 (security) hardening --------------------------------
                 // (a) CORS: reflect the caller origin when ALLOWED_ORIGINS is set.
                 const allowedOrigins = (env.ALLOWED_ORIGINS ?? '').split(',').map((v) => v.trim()).filter(Boolean);
@@ -670,11 +685,10 @@ export default {
                         });
                 }
 
-                const out = new Headers(CORS_HEADERS);
+                const out = new Headers(corsHeaders());
                 for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
                         const value = upstream.headers.get(name);
                         if (value) out.set(name, value);
                 }
                 return new Response(upstream.body, { status: upstream.status, headers: out });
         }
-};
