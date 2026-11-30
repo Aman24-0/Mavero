@@ -357,12 +357,15 @@ ok(migration.includes("430"), '§8 zxcstream ordering 430');
     };
     const mediaSrc = directive('media-src');
     const connectSrc = directive('connect-src');
-    ok(mediaSrc?.includes('https://ha.vixolity.com') === true, '§9 media-src allows the fixed Vixolity origin (native-HLS media element)');
-    ok(connectSrc?.includes('https://ha.vixolity.com') === true, '§9 connect-src allows the fixed Vixolity origin (hls.js XHR route)');
+    // 2026-11-30 — Phase 2 (domain masking): the browser never fetches the
+    // upstream CDN any more (it gets /api/playback/stream/<id>), so the CSP
+    // must NOT name it. 'self' + the Worker are the whole media contract now.
+    ok(mediaSrc?.includes("'self'") === true, '§9 media-src allows self (masked stream ids)');
+    ok(connectSrc?.some((t: string) => t.includes('workers.dev')) === true, '§9 connect-src allows the stream-proxy Worker (hls.js XHR route)');
     // Pre-existing directives retained — the addition may never weaken the
     // existing policy (bluevelvet §10 contract stays green).
-    ok(mediaSrc?.includes('https://zcdn.bluevelvet.space') === true, '§9 media-src Blue Velvet origin retained');
-    ok(connectSrc?.includes('https://zcdn.bluevelvet.space') === true, '§9 connect-src Blue Velvet origin retained');
+    ok(mediaSrc?.includes('https://ha.vixolity.com') === false, '§9 media-src no longer names the upstream Vixolity CDN (masked)');
+    ok(connectSrc?.includes('https://zcdn.bluevelvet.space') === false, '§9 connect-src no longer names the upstream Blue Velvet CDN (masked)');
     ok(connectSrc?.includes('https://sub.vdrk.site') === true, '§9 connect-src VDRK subtitle lists retained');
     ok(connectSrc?.includes('https://api.theintrodb.org') === true, '§9 connect-src TheIntroDB retained');
     ok(connectSrc?.includes('https://*.supabase.co') === true, '§9 connect-src Supabase wildcard retained');

@@ -603,9 +603,17 @@ ok(blueVelvetConfig().source.integration_type === 'api', '§8 source integration
     // (native-HLS browsers) — verified live.
     const mediaSrc = directive('media-src');
     ok(mediaSrc !== null, '§10 media-src directive present (native-HLS media elements)');
-    ok(mediaSrc?.includes('https://zcdn.bluevelvet.space') === true, '§10 media-src allows the fixed Blue Velvet origin');
+    // 2026-11-30 — Phase 2 (domain masking): the player only ever receives
+    // /api/playback/stream/<opaque-id>, which redirects to the Worker, so the
+    // upstream CDN is never fetched by the browser and must NOT be named in the
+    // CSP (that list was a public inventory of the sources). The contract is now:
+    // media-src/connect-src carry 'self' + the Worker, nothing upstream.
+    ok(mediaSrc?.includes("'self'") === true, '§10 media-src allows self (masked stream ids)');
+    ok(mediaSrc?.some((t) => t.includes('workers.dev')) === true, '§10 media-src allows the stream-proxy Worker');
+    ok(mediaSrc?.includes('https://zcdn.bluevelvet.space') === false, '§10 media-src no longer names the upstream Blue Velvet CDN (masked)');
     const connectSrc = directive('connect-src');
-    ok(connectSrc?.includes('https://zcdn.bluevelvet.space') === true, '§10 connect-src allows the fixed Blue Velvet origin (hls.js XHR route)');
+    ok(connectSrc?.some((t) => t.includes('workers.dev')) === true, '§10 connect-src allows the stream-proxy Worker (hls.js XHR route)');
+    ok(connectSrc?.includes('https://zcdn.bluevelvet.space') === false, '§10 connect-src no longer names the upstream Blue Velvet CDN (masked)');
     // Player V2 final remediation (2026-10-13): the browser-direct optional
     // lookups — VDRK subtitle LISTS (files ride the same-origin proxy) and
     // TheIntroDB — were missing from connect-src, so the deployed CSP
