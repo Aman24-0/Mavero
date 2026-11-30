@@ -17,6 +17,8 @@
 
 import type { ProviderAdapter, AdapterResult, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
+import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url';
+
 
 export const RIVESTREAM_ADAPTER_ID = 'rivestream';
 
@@ -74,9 +76,8 @@ function encodeBase64Url(input: string): string {
 /** Wrap a CDN URL through the Worker proxy using the opaque ?e= param. */
 function proxyUrl(rawUrl: string, workerProxyUrl: string | undefined): string {
   if (!workerProxyUrl) return rawUrl; // dev fallback — no proxy
-  const encoded = encodeBase64Url(rawUrl);
-  const base = workerProxyUrl.endsWith('/') ? workerProxyUrl.slice(0, -1) : workerProxyUrl;
-  return `${base}/?e=${encoded}`;
+  // Phase 1 (security) — token-aware (server-to-server fetch has no Origin).
+  return buildWorkerUrl(rawUrl, { opaque: true });
 }
 
 /** Parse the language from a quality string like "720p | Hindi" → "Hindi". */
@@ -144,8 +145,7 @@ export const rivestreamAdapter: ProviderAdapter = {
         // Route through the Worker proxy so the API call is not blocked
         // by Netlify's egress (same class of failure as vidsrc). The
         // Worker proxies the request and returns the JSON response.
-        const encoded = encodeBase64Url(apiUrl.toString());
-        const fetchUrl = `${workerProxyUrl}/?e=${encoded}`;
+        const fetchUrl = buildWorkerUrl(apiUrl.toString(), { opaque: true });
         const response = await fetch(fetchUrl, {
           signal: controller.signal,
           headers: { accept: 'application/json' },

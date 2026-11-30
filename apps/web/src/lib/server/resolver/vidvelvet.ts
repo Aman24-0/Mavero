@@ -48,6 +48,8 @@
 
 import type { ProviderAdapter, AdapterResult, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
+import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url';
+
 
 export const VIDVELVET_ADAPTER_ID = 'vidvelvet';
 
@@ -99,8 +101,9 @@ function encodeBase64Url(input: string): string {
 /** Wrap a CDN URL through the Worker proxy using the opaque ?e= param.
  *  Local helper — kept local on purpose. */
 function proxyUrl(rawUrl: string, workerProxyUrl: string): string {
-  const encoded = encodeBase64Url(rawUrl);
-  return `${workerProxyUrl}/?e=${encoded}`;
+  // Phase 1 (security) — token-aware. A resolver fetch is server-to-server (no
+  // Origin/Referer), so the Worker's session token is the only credential.
+  return workerProxyUrl ? buildWorkerUrl(rawUrl, { opaque: true }) : rawUrl;
 }
 
 /** Normalise an API-provided URL: trim, and unescape &amp; → & (same
@@ -192,8 +195,7 @@ export const vidvelvetAdapter: ProviderAdapter = {
         // How this attempt ended — decides retry vs give up.
         let outcome: 'ok' | 'retry' | 'fatal' = 'ok';
         try {
-          const encoded = encodeBase64Url(apiUrl.toString());
-          const fetchUrl = `${workerProxyUrl}/?e=${encoded}`;
+          const fetchUrl = buildWorkerUrl(apiUrl.toString(), { opaque: true });
           const response = await fetch(fetchUrl, {
             signal: controller.signal,
             headers: { accept: 'application/json' },

@@ -63,6 +63,7 @@
  */
 
 import { env as publicEnv } from '$env/dynamic/public';
+import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url';
 
 /** The scraper's config — sourced from `app_config` (admin-editable). */
 export type ScraperConfig = {
@@ -253,7 +254,9 @@ async function fetchJson(url: string, referer: string, label: string): Promise<s
 
         // --- Worker proxy path (preferred — Cloudflare edge IPs bypass IP blocks) ---
         if (workerBase) {
-                const workerUrl = `${workerBase}/?u=${encodeURIComponent(url)}&r=${encodeURIComponent(referer)}`;
+                // Phase 1 (security) — token-aware; the Worker derives the CDN-facing
+                // Referer/Origin itself, so no client-supplied `&r=` is sent.
+                const workerUrl = buildWorkerUrl(url);
                 console.log(`[vidsrc-scraper] ${label}: fetching via Worker proxy`);
                 let response: Response;
                 try {

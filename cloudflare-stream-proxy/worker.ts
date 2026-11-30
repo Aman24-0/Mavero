@@ -413,10 +413,27 @@ export default {
                         requestCorsOrigin = '*';
                 }
 
-                // (b) Origin enforcement: a browser request from a foreign origin
-                //     (or a server-side call that cannot prove itself with a valid
-                //     token) is refused before any upstream fetch.
-                if (allowedOrigins.length > 0 && request.method !== 'OPTIONS') {
+                // (b) HMAC token — the PRIMARY credential. Armed only when the
+                //     secret is configured (rollout stays dark otherwise).
+                const tokenSecret = (env.STREAM_TOKEN_SECRET ?? '').trim();
+                const tokenArmed = tokenSecret.length >= 16;
+                let tokenOk = true;
+                if (tokenArmed && request.method !== 'OPTIONS') {
+                        const params = new URL(request.url).searchParams;
+                        const mediaUrl = params.get('u') ?? decodeBase64Url(params.get('e') ?? '');
+                        tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
+                        if (!tokenOk) {
+                                return jsonError(401, 'TOKEN_REQUIRED', 'A valid stream token is required.');
+                        }
+                }
+
+                // (c) Origin enforcement — only when the token gate is NOT armed.
+                //     With the token armed, the token IS the credential: resolver
+                //     fetches are server-to-server (no Origin/Referer) and media
+                //     elements may omit Origin, so an origin check here would
+                //     reject legitimate playback. ALLOWED_ORIGINS still controls
+                //     which origins may READ the response via CORS (step a).
+                if (!tokenArmed && allowedOrigins.length > 0 && request.method !== 'OPTIONS') {
                         const refererOrigin = (() => {
                                 try { return new URL(request.headers.get('referer') ?? '').origin; } catch { return ''; }
                         })();
@@ -425,22 +442,6 @@ export default {
                         }
                 }
 
-                // (c) HMAC token: armed only when the secret is configured, so the
-                //     rollout is dark until `wrangler secret put STREAM_TOKEN_SECRET`.
-                const tokenSecret = (env.STREAM_TOKEN_SECRET ?? '').trim();
-                if (tokenSecret.length >= 16 && request.method !== 'OPTIONS') {
-                        const mediaUrl = new URL(request.url).searchParams.get('u')
-                                ?? decodeBase64Url(new URL(request.url).searchParams.get('e') ?? '');
-                        const token = new URL(request.url).searchParams.get('t');
-                        if (!mediaUrl || !(await verifyWorkerToken(mediaUrl, token, tokenSecret))) {
-                                return jsonError(401, 'TOKEN_REQUIRED', 'A valid stream token is required.');
-                        }
-                }
-
-                // 2026-10 round 6 — CORS preflight: return 200 OK with permissive
-                // headers so the browser's CORS check passes before the actual
-                // GET/HEAD request. The previous 204 was sometimes rejected by
-                // strict CDN CORS policies that expect 200.
                 if (request.method === 'OPTIONS') {
                         return new Response(null, { status: 200, headers: corsHeaders() });
                 }

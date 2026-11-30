@@ -45,6 +45,8 @@ import { ResolverError } from './errors';
 import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
+import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url';
+
 import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import { getVidMoviesConfig } from '$lib/server/app-config';
 import {
@@ -92,7 +94,8 @@ function requirePositiveInt(raw: number | undefined): number {
 function buildPlaybackUrl(rawMp4Url: string, referer: string): string {
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
   if (workerBase) {
-    return `${workerBase}/?u=${encodeURIComponent(rawMp4Url)}&r=${encodeURIComponent(referer)}`;
+    // Phase 1 (security) — token-aware; no client-supplied `&r=`.
+    return buildWorkerUrl(rawMp4Url);
   }
   return rawMp4Url;
 }
