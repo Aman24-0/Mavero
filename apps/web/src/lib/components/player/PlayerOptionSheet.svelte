@@ -162,9 +162,6 @@
      overflow: hidden + min-height: 0. Switch to display: flex (removes the
      grid row from the equation entirely) and put the ONE explicit height on
      the body instead of the surface. The surface just clips. */
-  /* round 60 — the two-pane sheet: a flex column capped by the VIEWPORT (vh, not
-     dvh: the dynamic unit collapses inside a fullscreen webview), so the body
-     always gets a bounded height and its panes can shrink into it. */
   .player-option-sheet.fixed-body { display: flex; flex-direction: column; height: auto; max-height: min(70vh, 560px); overflow: hidden; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; }
   /* Round 56 — when the eyebrow is hidden (server sheet), the close button
@@ -195,10 +192,6 @@
   .sheet-body.fixed {
     box-sizing: border-box;
     padding: 0;
-    /* The ONE rule that makes the panes scroll: the body is the flex child that
-       absorbs the sheet's cap (flex: 1 1 auto + min-height: 0). No px height, so
-       a short list keeps the sheet compact and a long one shrinks this box. */
-    flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
     display: flex;
