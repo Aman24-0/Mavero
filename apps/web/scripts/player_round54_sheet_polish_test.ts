@@ -95,8 +95,11 @@ console.log('\n§2 — G2: server sheet glass treatment (two-pane layout unchang
   // (it no longer shares a scrollport with the list).
   // Round 56 — the height chain uses flex: 1 1 0 (no height: 100%) so the
   // panes size to the flex container, not to their content.
-  ok(/\.server-pane \{ display: flex; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; \}/.test(controls) && /\.server-rail-wrap \{ flex: 0 0 132px; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; \}/.test(controls), '2c. the two-pane uses flex: 1 1 auto (pane grows to fill the body\'s explicit height — round 56)');
-  ok(/class="server-rail" role="tablist" aria-label="Server groups"/.test(controls) && /server-rail-wrap/.test(controls) && /\.server-list \{ flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; \}/.test(controls), '2d. the rail tablist + the list pane are untouched (the list scrolls on its own, flex: 1 1 auto for width)');
+  // Round 59 — the sheet is content-driven (it mirrors the compact Quality
+  // sheet), so the pane is a plain flex ROW and the two panes carry the only
+  // cap. The old 'flex: 1 1 auto + body height' contract is gone on purpose.
+  ok(/\.server-pane \{ display: flex; align-items: flex-start; gap: 8px; \}/.test(controls) && /\.server-rail-wrap \{ flex: 0 0 120px; max-height: 380px; overflow-y: auto; overflow-x: hidden;/.test(controls), '2c. the two-pane is a plain flex row; the rail is a capped scroller (round 59)');
+  ok(/class="server-rail" role="tablist" aria-label="Server groups"/.test(controls) && /server-rail-wrap/.test(controls) && /\.server-list \{ flex: 1 1 auto; min-width: 0; max-height: 380px; overflow-y: auto; overflow-x: hidden;/.test(controls), '2d. the rail tablist stays + the list pane scrolls on its own (capped at 380px, round 59)');
   // The rail items adopt the G1 chip language.
   ok(/\.rail-item \{ position: relative; display: block; min-height: 36px; padding: 8px 10px 8px 14px; border: 0; border-radius: 12px; color: rgba\(255, 255, 255, 0\.72\);/.test(controls), '2e. the rail items: 36px tall, radius 12, 72% white — the G1 chip language');
   ok(/font-size: 13px;\s*font-weight: 600;/.test(controls.slice(controls.indexOf('.rail-item {'), controls.indexOf('.rail-item.active::before'))), '2f. the rail label is 13px/600');
