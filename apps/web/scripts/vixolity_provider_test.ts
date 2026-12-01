@@ -361,7 +361,7 @@ ok(migration.includes("430"), '§8 zxcstream ordering 430');
     // upstream CDN any more (it gets /api/playback/stream/<id>), so the CSP
     // must NOT name it. 'self' + the Worker are the whole media contract now.
     ok(mediaSrc?.includes("'self'") === true, '§9 media-src allows self (masked stream ids)');
-    ok(connectSrc?.some((t: string) => t.includes('workers.dev')) === true, '§9 connect-src allows the stream-proxy Worker (hls.js XHR route)');
+    ok(connectSrc?.some((t: string) => t.includes('stream.maveroweb.space')) === true, '§9 connect-src allows the Worker on its own domain (hls.js XHR route)');
     // Pre-existing directives retained — the addition may never weaken the
     // existing policy (bluevelvet §10 contract stays green).
     ok(mediaSrc?.includes('https://ha.vixolity.com') === false, '§9 media-src no longer names the upstream Vixolity CDN (masked)');

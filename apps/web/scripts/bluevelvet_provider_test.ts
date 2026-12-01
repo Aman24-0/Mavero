@@ -609,10 +609,10 @@ ok(blueVelvetConfig().source.integration_type === 'api', '§8 source integration
     // CSP (that list was a public inventory of the sources). The contract is now:
     // media-src/connect-src carry 'self' + the Worker, nothing upstream.
     ok(mediaSrc?.includes("'self'") === true, '§10 media-src allows self (masked stream ids)');
-    ok(mediaSrc?.some((t) => t.includes('workers.dev')) === true, '§10 media-src allows the stream-proxy Worker');
+    ok(mediaSrc?.some((t) => t.includes('stream.maveroweb.space')) === true, '§10 media-src allows the Worker on its own domain (workers.dev is disabled)');
     ok(mediaSrc?.includes('https://zcdn.bluevelvet.space') === false, '§10 media-src no longer names the upstream Blue Velvet CDN (masked)');
     const connectSrc = directive('connect-src');
-    ok(connectSrc?.some((t) => t.includes('workers.dev')) === true, '§10 connect-src allows the stream-proxy Worker (hls.js XHR route)');
+    ok(connectSrc?.some((t) => t.includes('stream.maveroweb.space')) === true, '§10 connect-src allows the Worker on its own domain (hls.js XHR route)');
     ok(connectSrc?.includes('https://zcdn.bluevelvet.space') === false, '§10 connect-src no longer names the upstream Blue Velvet CDN (masked)');
     // Player V2 final remediation (2026-10-13): the browser-direct optional
     // lookups — VDRK subtitle LISTS (files ride the same-origin proxy) and
