@@ -61,7 +61,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       // Guests get a stable, non-PII label: the same rate-limit identity the rest
       // of the backend uses (ip:<x-forwarded-for>), so repeat reports from one
       // visitor group together without naming anybody.
-      const who = user ? `${user.displayName || user.email || user.id}` : `guest (${clientIdentity(request.headers, null)})`;
+      const who = user ? `${user.email || user.id}` : `guest (${clientIdentity(request.headers, null)})`;
       const detail = [
         `source: \`${sourceLabel}\``,
         `title: ${typeLabel} · ${titleLabel}${epLabel}`,

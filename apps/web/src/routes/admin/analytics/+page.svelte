@@ -17,7 +17,7 @@
 <svelte:head><title>Analytics · Mavero Admin</title></svelte:head>
 
 <div class="sheet-wrap">
-  <section class="sheet" role="dialog" aria-label="Analytics">
+  <section class="sheet" aria-label="Analytics">
     <header class="sheet-head">
       <h2>Analytics</h2>
       <p>Choose a provider</p>
