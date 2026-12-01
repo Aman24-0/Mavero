@@ -283,7 +283,7 @@ ok('9a. Overview page uses AdminPage framework + route-aware active state');
 // Jobs. Phase 6 (Umami Cloud migration): the item now carries the
 // EXTERNAL Umami Cloud dashboard URL (new tab, noopener).
 // ============================================================
-assert.match(adminAppShell, /\{ id: 'analytics', label: 'Analytics', href: 'https:\/\/cloud\.umami\.is\/analytics\/us\/websites\/[0-9a-f-]+', icon: BarChart3, external: true \}/, 'mobile bottom nav has Analytics (external Umami Cloud link)');
+assert.match(adminAppShell, /id: 'analytics', label: 'Analytics', href: '\/admin\/analytics'/, 'mobile bottom nav has Analytics (in-app hub)');
 ok('10a. Mobile bottom nav: Home, Media, Upload, Analytics (Umami, external), More');
 
 // ============================================================
