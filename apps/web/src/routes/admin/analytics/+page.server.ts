@@ -16,6 +16,7 @@
 
 import { requireAdmin } from '$lib/server/streaming/admin-auth';
 import { env as publicEnv } from '$env/dynamic/public';
+import { env as privateEnv } from '$env/dynamic/private';
 import type { PageServerLoad } from './$types';
 
 /** Umami Cloud website dashboard (the pre-existing baseline). */
@@ -26,7 +27,8 @@ export const load: PageServerLoad = async ({ locals }) => {
   await requireAdmin(locals, { redirectTo: '/admin' });
 
   const posthogHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '');
-  const posthogProject = (publicEnv.PUBLIC_POSTHOG_PROJECT_ID ?? publicEnv.POSTHOG_PROJECT_ID ?? '').trim();
+  // The project id is a private env var (it is only used server-side).
+  const posthogProject = (privateEnv.POSTHOG_PROJECT_ID ?? '').trim();
   const clarityId = (publicEnv.PUBLIC_CLARITY_ID ?? '').trim();
 
   return {
