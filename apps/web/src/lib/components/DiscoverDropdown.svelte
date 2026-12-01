@@ -162,7 +162,7 @@
           onmouseenter={() => (activeIndex = index)}
         >
           {#if option.logoUrl}
-            <span class="dd-option-logo"><img src={option.logoUrl} alt="" loading="lazy" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} /></span>
+            <span class="dd-option-logo"><img src={option.logoUrl} alt="" loading="lazy" width="20" height="20" onerror={(e) => { (e.currentTarget as HTMLImageElement).hidden = true; }} /></span>
           {/if}
           <span class="dd-option-label">{option.label}</span>
           {#if option.value === value}<Check size={12} class="dd-check" />{/if}

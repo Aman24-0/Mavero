@@ -751,7 +751,7 @@
             <div class="grid-card" data-status={row.maveroStatus}>
               <div class="grid-poster">
                 {#if posterUrl(row.posterPath)}
-                  <img src={posterUrl(row.posterPath)} alt={row.title} loading="lazy" />
+                  <img src={posterUrl(row.posterPath)} alt={row.title} loading="lazy" width="48" height="72" />
                 {:else}
                   <div class="grid-poster-fallback">{#if row.contentType === 'anime'}<Sparkles size={24} />{:else}<Tv size={24} />{/if}</div>
                 {/if}
@@ -776,7 +776,7 @@
             <div class="grid-card" data-status={row.maveroStatus}>
               <div class="grid-poster">
                 {#if posterUrl(row.posterPath)}
-                  <img src={posterUrl(row.posterPath)} alt={row.title} loading="lazy" />
+                  <img src={posterUrl(row.posterPath)} alt={row.title} loading="lazy" width="48" height="72" />
                 {:else}
                   <div class="grid-poster-fallback">{#if row.contentType === 'movie'}<Film size={24} />{:else if row.contentType === 'anime'}<Sparkles size={24} />{:else}<Tv size={24} />{/if}</div>
                 {/if}
@@ -807,7 +807,7 @@
             <div class="media-row media-row-parent" data-status={row.maveroStatus}>
               <div class="media-poster">
                 {#if posterUrl(row.posterPath)}
-                  <img src={posterUrl(row.posterPath)} alt="" loading="lazy" />
+                  <img src={posterUrl(row.posterPath)} alt="" loading="lazy" width="48" height="72" />
                 {:else}
                   {#if row.contentType === 'anime'}<Sparkles size={18} />{:else}<Tv size={18} />{/if}
                 {/if}
@@ -830,7 +830,7 @@
             <div class="media-row" data-status={row.maveroStatus}>
               <div class="media-poster">
                 {#if posterUrl(row.posterPath)}
-                  <img src={posterUrl(row.posterPath)} alt="" loading="lazy" />
+                  <img src={posterUrl(row.posterPath)} alt="" loading="lazy" width="48" height="72" />
                 {:else}
                   {#if row.contentType === 'movie'}<Film size={18} />{:else if row.contentType === 'anime'}<Sparkles size={18} />{:else}<Tv size={18} />{/if}
                 {/if}

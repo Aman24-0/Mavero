@@ -587,7 +587,7 @@
                 <a class="release-card" href={href} {...href === null ? { 'aria-disabled': 'true' } : {}}>
                   <div class="card-poster">
                     {#if item.poster}
-                      <img src={item.poster} alt={item.title} loading="lazy" decoding="async" />
+                      <img src={item.poster} alt={item.title} loading="lazy" decoding="async" width="100" height="150" />
                     {:else}
                       <div class="poster-fallback"><Film size={20} /></div>
                     {/if}
@@ -597,7 +597,7 @@
                     {#if item.providers?.length}
                       <div class="providers-row" aria-label="Streaming providers">
                         {#each item.providers.slice(0, 3) as provider}
-                          <img src={provider.logo} alt={provider.name} class="provider-logo" loading="lazy" title={provider.name} />
+                          <img src={provider.logo} alt={provider.name} class="provider-logo" loading="lazy" title={provider.name} width="22" height="22" />
                         {/each}
                         {#if item.providers.length > 3}
                           <span class="provider-more">+{item.providers.length - 3}</span>

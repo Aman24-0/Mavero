@@ -21,7 +21,7 @@
   <div class="footer-attribution">
     <a class="tmdb-credit" href="https://www.themoviedb.org/about/logos-attribution?language=en-US" target="_blank" rel="noreferrer">
       <span>Data from</span>
-      <img class="tmdb-logo" src="https://upload.wikimedia.org/wikipedia/commons/8/89/Tmdb.new.logo.svg" alt="The Movie Database (TMDB)" loading="lazy" />
+      <img class="tmdb-logo" src="https://upload.wikimedia.org/wikipedia/commons/8/89/Tmdb.new.logo.svg" alt="The Movie Database (TMDB)" loading="lazy" width="60" height="26" />
     </a>
     {#if telegramUrl || discordUrl}
       <div class="footer-social">

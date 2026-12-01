@@ -44,7 +44,7 @@
   onpointerup={(event) => event.stopPropagation()}
 >
   {#if upNext.still}
-    <div class="upnext-still"><img src={upNext.still} alt="" loading="lazy" /></div>
+    <div class="upnext-still"><img src={upNext.still} alt="" loading="lazy" width="160" height="90" /></div>
   {/if}
   <span class="upnext-label">UP NEXT</span>
   {#if upNext.title}<div class="upnext-title">{upNext.title}</div>{/if}

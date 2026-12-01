@@ -392,7 +392,7 @@
       <a class="sidebar-user" href="/account" aria-label={`Account: ${accountDisplayName}`} title={accountDisplayName}>
         <span class="user-avatar">
           {#if user?.avatarUrl}
-            <img class="user-avatar-img" src={user.avatarUrl} alt="" loading="lazy" />
+            <img class="user-avatar-img" src={user.avatarUrl} alt="" loading="lazy" width="32" height="32" />
           {:else}
             {accountInitials}
           {/if}

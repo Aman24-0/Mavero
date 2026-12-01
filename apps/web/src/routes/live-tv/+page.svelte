@@ -1314,7 +1314,7 @@
                 title={channel.name}
               >
                 {#if channel.logo && !recentLogoFailed.has(channel.id)}
-                  <img src={channel.logo} alt="" loading="lazy" onerror={() => recentLogoFailed.add(channel.id)} />
+                  <img src={channel.logo} alt="" loading="lazy" width="32" height="32" onerror={() => recentLogoFailed.add(channel.id)} />
                 {:else}
                   <span class="recent-logo-fallback" aria-hidden="true">{channelInitials(channel.name)}</span>
                 {/if}

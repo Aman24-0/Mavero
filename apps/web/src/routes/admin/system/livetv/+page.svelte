@@ -881,7 +881,7 @@
                   <li class="channel-row">
                     <span class="channel-logo" aria-hidden="true">
                       {#if channel.logo_url}
-                        <img src={channel.logo_url} alt="" loading="lazy" />
+                        <img src={channel.logo_url} alt="" loading="lazy" width="32" height="32" />
                       {:else}
                         <span class="channel-initials">{channel.name.slice(0, 2).toUpperCase()}</span>
                       {/if}
