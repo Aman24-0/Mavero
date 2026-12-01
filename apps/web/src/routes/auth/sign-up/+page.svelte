@@ -8,6 +8,15 @@
   let { form }: { form?: AuthForm } = $props();
 
   let showPassword = $state(false);
+  // Inline password guidance: the form is `novalidate` so the OS bubble never
+  // appears; the reason is stated in the app's own type instead.
+  let passwordValue = $state('');
+  let passwordTouched = $state(false);
+  const passwordError = $derived.by(() => {
+    if (passwordValue.length === 0) return '';
+    const result = validatePasswordPolicy(passwordValue);
+    return result.ok ? '' : result.reason;
+  });
   let resendOpen = $state(false);
   let resendEmail = $state('');
 
@@ -55,7 +64,7 @@
   {/if}
 
   {#if !form?.success}
-    <form method="POST" action="?/signUp" class="auth-form" onsubmit={handleSignUpSubmit}>
+    <form method="POST" action="?/signUp" class="auth-form" onsubmit={handleSignUpSubmit} novalidate>
       <input type="hidden" name="next" value="/settings" />
 
       <label class="field">
@@ -76,15 +85,19 @@
 
       <label class="field">
         <span class="field-label">Password</span>
-        <div class="input-wrap">
+        <div class="input-wrap" class:invalid={passwordTouched && passwordError !== ''}>
           <LockKeyhole size={16} class="input-icon" />
           <input
             name="password"
             type={showPassword ? 'text' : 'password'}
-            placeholder="At least 6 characters"
+            placeholder="12+ characters, with a number and a symbol"
             autocomplete="new-password"
             minlength="12"
             required
+            bind:value={passwordValue}
+            oninput={() => (passwordTouched = true)}
+            aria-describedby="password-hint"
+            aria-invalid={passwordTouched && passwordError !== ''}
           />
           <button
             type="button"
@@ -96,6 +109,15 @@
             {#if showPassword}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
           </button>
         </div>
+        <!-- App-styled guidance instead of the browser's native bubble: the
+             policy is stated up front and the reason appears inline. -->
+        <p id="password-hint" class="field-hint" class:field-hint-error={passwordTouched && passwordError !== ''}>
+          {#if passwordTouched && passwordError}
+            {passwordError}
+          {:else}
+            At least 12 characters, including a number and a symbol.
+          {/if}
+        </p>
       </label>
 
       <button class="primary-cta" type="submit">
@@ -173,6 +195,12 @@
   .resend-form { margin-top: 4px; }
 
   .field { display: grid; gap: 7px; }
+  /* round 62 — password guidance in the app's own type, and a quiet invalid
+     state instead of the browser's orange bubble. */
+  .field-hint { margin: 6px 2px 0; color: #7a7a7a; font-size: .58rem; line-height: 1.45; font-weight: 600; }
+  .field-hint-error { color: #ff8a8a; }
+  .input-wrap.invalid { border-color: rgba(255, 138, 138, .55); box-shadow: 0 0 0 1px rgba(255, 138, 138, .18) inset; }
+
   .field-label {
     color: #969696;
     font-size: .58rem; font-weight: 700;
