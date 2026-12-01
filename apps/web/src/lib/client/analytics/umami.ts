@@ -43,6 +43,8 @@
 // marker until the next successful submit overwrites it (same-tab
 // sessionStorage, so it cannot leak across tabs or devices).
 
+import { phTrack } from './posthog';
+
 const PENDING_AUTH_EVENT_KEY = 'mavero:umami-pending-auth-event';
 
 export type PendingUmamiAuthEvent = 'login' | 'signup_completed';
@@ -112,4 +114,9 @@ export function umamiTrack(eventName: string, data?: Record<string, unknown>): v
   // `location` object (SSR stubs, test harnesses, odd embedded browsers).
   if (typeof window !== 'undefined' && window.location?.pathname.indexOf('/admin') === 0) return;
   umamiClient()?.track(eventName, data);
+  // 2026-12-01 — PostHog runs in PARALLEL with Umami (the admin still opens the
+  // Umami dashboard as the historical baseline). Forwarding here means every
+  // existing event reaches PostHog without touching the ~30 call sites; the
+  // forward is a no-op when PUBLIC_POSTHOG_KEY is unset.
+  phTrack(eventName, data);
 }

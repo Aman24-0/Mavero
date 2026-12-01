@@ -17,6 +17,7 @@
   import { isLibraryAwareRoute } from '$lib/shared/route-policy';
   import { recordInAppNavigation } from '$lib/shared/navigation';
   import { umamiTrack, consumePendingUmamiAuthEvent } from '$lib/client/analytics/umami';
+  import { initPostHog, phIdentify, phPageview, phReset } from '$lib/client/analytics/posthog';
 
   let { children: pageChildren, data }: { children: Snippet; data: LayoutData } = $props();
   const title = 'Mavero — Movies, TV shows & anime';
@@ -50,7 +51,14 @@
     // logged-in users from guests. The payload is the SAME minimal,
     // token-free identity the layout already projects (id + email +
     // display name — never tokens, never user_metadata).
+    // 2026-12-01 — PostHog: one $pageview per SPA navigation (no SDK, no
+    // autocapture — explicit events only, so the free tier lasts).
+    void initPostHog();
+    phPageview(page.url.pathname, page.url.search, document.title);
     if (data.isAuthenticated && data.user) {
+      // 2026-12-01 — PostHog identity (parallel to Umami). The distinct id is
+      // the Supabase user id; the email stays OUT of PostHog entirely.
+      phIdentify(data.user.id, { name: data.user.displayName ?? undefined });
       const umami = (window as unknown as { umami?: { identify: (profile: Record<string, unknown>) => void } }).umami;
       if (umami) {
         umami.identify({
@@ -64,7 +72,12 @@
     // DELETED together with /api/events — Umami Cloud (script in app.html)
     // owns all client tracking now. The pending-auth-marker effect below
     // is the only analytics wiring left in this layout.
-    if (!data.user) return;
+    if (!data.user) {
+      // Signed out (or guest) — clear the PostHog identity so the next session
+      // starts anonymous. Umami keeps its own cookie behaviour.
+      phReset();
+      return;
+    }
     if (!isLibraryAwareRoute(page.url.pathname)) return;
     void syncAuthenticatedState();
     const retry = () => {

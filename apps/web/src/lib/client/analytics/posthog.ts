@@ -1,0 +1,165 @@
+/**
+ * PostHog client (2026-12-01) — product analytics transport.
+ *
+ * WHY NO `posthog-js`: adding the SDK means a new dependency + lockfile churn for
+ * a handful of events. PostHog's documented HTTP ingestion endpoint does the same
+ * job in ~60 lines, keeps the bundle untouched, and gives exact control over the
+ * event budget (~1M events/month on the free tier).
+ *
+ * Contract:
+ *   * DARK BY DEFAULT — no `PUBLIC_POSTHOG_KEY` → every call is a no-op.
+ *   * NEVER THROWS — analytics can never affect playback, auth or navigation.
+ *   * IDENTITY — a persisted anonymous id (localStorage) until sign-in, then the
+ *     Supabase user id. The email is never sent.
+ *   * ADMIN EXCLUDED — /admin/* is not product traffic.
+ *   * `keepalive` — events survive an in-flight navigation (the player uses SPA
+ *     links everywhere).
+ */
+
+import { env as publicEnv } from '$env/dynamic/public';
+
+type Props = Record<string, unknown>;
+
+const ANON_KEY = 'mavero:ph-anon-id';
+/** PostHog batches nothing for us: we send small JSON bodies one at a time. */
+const SEND_TIMEOUT_MS = 4_000;
+
+function apiKey(): string {
+  return (publicEnv.PUBLIC_POSTHOG_KEY ?? '').trim();
+}
+
+function host(): string {
+  return (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').trim().replace(/\/+$/, '');
+}
+
+/** True when PostHog is configured for this deployment. */
+export function posthogConfigured(): boolean {
+  return apiKey().length > 0;
+}
+
+function suppressed(): boolean {
+  if (typeof window === 'undefined') return true;
+  return window.location?.pathname.indexOf('/admin') === 0;
+}
+
+function uuid(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch {
+    /* fall through */
+  }
+  return `anon-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Stable anonymous id for this browser (never an email, never a user id). */
+function anonId(): string {
+  try {
+    const existing = window.localStorage.getItem(ANON_KEY);
+    if (existing) return existing;
+    const created = uuid();
+    window.localStorage.setItem(ANON_KEY, created);
+    return created;
+  } catch {
+    return uuid();
+  }
+}
+
+/** The identity used for `distinct_id` — the signed-in user once known. */
+let identifiedId: string | null = null;
+
+/** True once `phIdentify()` has run in this page lifetime. */
+export function posthogIdentified(): boolean {
+  return identifiedId !== null;
+}
+
+/**
+ * Sends one event. Fire-and-forget: a failed send is swallowed, because losing
+ * an analytics event must never be visible to a user.
+ */
+function send(event: string, properties: Props, distinctId?: string): void {
+  if (!posthogConfigured() || suppressed()) return;
+  const distinct_id = distinctId ?? identifiedId ?? anonId();
+  const body = JSON.stringify({
+    api_key: apiKey(),
+    event,
+    properties: {
+      distinct_id,
+      // `$lib` marks the source so PostHog can separate our events from SDK ones.
+      $lib: 'mavero-web',
+      ...properties,
+    },
+    timestamp: new Date().toISOString(),
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    void fetch(`${host()}/i/v0/e/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+      keepalive: true,
+      signal: controller.signal,
+    })
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+  } catch {
+    clearTimeout(timer);
+  }
+}
+
+/** Kept for API compatibility with the SDK-shaped call sites. */
+export async function initPostHog(): Promise<void> {
+  // Nothing to boot: the transport is stateless. The call stays so the layout
+  // reads naturally and a future SDK swap needs no call-site change.
+}
+
+/** Capture one event. Never throws. */
+export function phTrack(event: string, props?: Props): void {
+  try {
+    send(event, props ?? {});
+  } catch {
+    /* noop */
+  }
+}
+
+/** Capture a pageview (SPA navigation aware — the layout calls this). */
+export function phPageview(pathname: string, search: string, title?: string): void {
+  try {
+    const url = `${window.location.origin}${pathname}${search}`;
+    send('$pageview', {
+      $current_url: url,
+      $pathname: pathname,
+      ...(title ? { $title: title } : {}),
+    });
+  } catch {
+    /* noop */
+  }
+}
+
+/** Identify the signed-in user. `id` is the Supabase user id; no email. */
+export function phIdentify(id: string, props?: Props): void {
+  if (!posthogConfigured() || suppressed() || !id) return;
+  identifiedId = id;
+  try {
+    send('$identify', { $set: { ...(props ?? {}) }, $anon_distinct_id: anonId() }, id);
+  } catch {
+    /* noop */
+  }
+}
+
+/** Clear the identity on sign-out (next session starts anonymous). */
+export function phReset(): void {
+  identifiedId = null;
+}
+
+/** Super properties (sent with every event from now on). */
+let superProps: Props = {};
+export function phRegister(props: Props): void {
+  superProps = { ...superProps, ...props };
+  try {
+    send('$set', { $set: superProps });
+  } catch {
+    /* noop */
+  }
+}
