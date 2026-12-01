@@ -211,6 +211,34 @@ async function verifyWorkerToken(_mediaUrl: string, token: string | null, secret
         }
 }
 
+/**
+ * Phase 1 (security) — best-effort BURST guard. A Durable Object / KV counter
+ * would be authoritative, but this Worker is deployed from the API without
+ * bindings, so the guard is per-isolate: it stops a naive flood from one client
+ * (a scraper loop, a leaked token) without ever touching normal playback (a
+ * 2-hour movie makes a few hundred segment requests, far under the budget).
+ */
+const RATE_WINDOW_MS = 10_000;
+const RATE_MAX_REQUESTS = 900;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function rateLimited(request: Request): boolean {
+        const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+        const now = Date.now();
+        const bucket = rateBuckets.get(ip);
+        if (!bucket || bucket.resetAt <= now) {
+                rateBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+                if (rateBuckets.size > 5_000) {
+                        for (const [key, value] of rateBuckets) {
+                                if (value.resetAt <= now) rateBuckets.delete(key);
+                        }
+                }
+                return false;
+        }
+        bucket.count += 1;
+        return bucket.count > RATE_MAX_REQUESTS;
+}
+
 const MAX_URL_LENGTH = 2048;
 
 function isAllowedHost(hostname: string): boolean {
@@ -426,6 +454,14 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                         requestCorsOrigin = allowedOrigins.includes(callerOrigin) ? callerOrigin : '';
                 } else {
                         requestCorsOrigin = '*';
+                }
+
+                // (b0) Best-effort burst guard (per isolate).
+                if (request.method !== 'OPTIONS' && rateLimited(request)) {
+                        return new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED', message: 'Too many requests.' } }), {
+                                status: 429,
+                                headers: { 'content-type': 'application/json', 'retry-after': '10', ...corsHeaders() }
+                        });
                 }
 
                 // (b) HMAC token — the PRIMARY credential. Armed only when the
