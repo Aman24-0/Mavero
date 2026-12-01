@@ -16,7 +16,7 @@
   import { canonicalHref } from '$lib/shared/seo';
   import { isLibraryAwareRoute } from '$lib/shared/route-policy';
   import { recordInAppNavigation } from '$lib/shared/navigation';
-  import { umamiTrack, consumePendingUmamiAuthEvent } from '$lib/client/analytics/umami';
+  import { track, consumePendingAuthEvent } from '$lib/client/analytics/track';
   import { initPostHog, phIdentify, phPageview, phReset } from '$lib/client/analytics/posthog';
 
   let { children: pageChildren, data }: { children: Snippet; data: LayoutData } = $props();
@@ -44,10 +44,8 @@
   // Guests remain local-only — the `data.user` guard below already
   // short-circuits for unauthenticated users.
   onMount(() => {
-    // Umami Cloud — Phase 2 (User Identification). The tracker script is
     // loaded in app.html (deferred, so it may not be present yet — every
     // access is guarded and the call is a no-op until it arrives).
-    // Authenticated sessions identify themselves so Umami can distinguish
     // logged-in users from guests. The payload is the SAME minimal,
     // token-free identity the layout already projects (id + email +
     // display name — never tokens, never user_metadata).
@@ -56,25 +54,11 @@
     void initPostHog();
     phPageview(page.url.pathname, page.url.search, document.title);
     if (data.isAuthenticated && data.user) {
-      // 2026-12-01 — PostHog identity (parallel to Umami). The distinct id is
-      // the Supabase user id; the email stays OUT of PostHog entirely.
+      // The distinct id is the Supabase user id; the email stays OUT of PostHog.
       phIdentify(data.user.id, { name: data.user.displayName ?? undefined });
-      const umami = (window as unknown as { umami?: { identify: (profile: Record<string, unknown>) => void } }).umami;
-      if (umami) {
-        umami.identify({
-          userId: data.user.id,
-          email: data.user.email ?? undefined,
-          name: data.user.displayName ?? undefined
-        });
-      }
     }
-    // Phase 6 (Umami Cloud migration): the old client dispatcher was
-    // DELETED together with /api/events — Umami Cloud (script in app.html)
-    // owns all client tracking now. The pending-auth-marker effect below
-    // is the only analytics wiring left in this layout.
     if (!data.user) {
       // Signed out (or guest) — clear the PostHog identity so the next session
-      // starts anonymous. Umami keeps its own cookie behaviour.
       phReset();
       return;
     }
@@ -136,7 +120,6 @@
     syncDevtoolProtection(IS_WGT_BUILD || data.devtoolExempt === true);
   });
 
-  // Phase 4 (Umami Cloud migration) — client-side auth success events.
   // The old server-authoritative `login` / `signup_completed` emissions
   // (sign-in action, sign-up action auto-session, /auth/callback) were
   // removed. The auth forms are plain POST forms, so the client never
@@ -144,7 +127,7 @@
   // a PENDING auth event in sessionStorage on submit (it survives the
   // password redirect AND the Google OAuth roundtrip), and THIS effect
   // consumes it the moment the layout data reports an authenticated
-  // session — umamiTrack('login' | 'signup_completed').
+  // session — track('login' | 'signup_completed').
   //
   //   * Consume-on-read → the event fires exactly once per auth flow.
   //   * No marker → no event: an already-authenticated user refreshing
@@ -154,8 +137,8 @@
   //     every path that can produce a fresh session is covered.
   $effect(() => {
     if (data.isAuthenticated !== true) return;
-    const pending = consumePendingUmamiAuthEvent();
-    if (pending) umamiTrack(pending);
+    const pending = consumePendingAuthEvent();
+    if (pending) track(pending);
   });
 
   // Root layout snapshot — captures the scroll position whenever the

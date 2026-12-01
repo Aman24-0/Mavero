@@ -34,8 +34,7 @@ declare global {
       // the full request trace. NEVER used as an auth/authorization
       // boundary — only as a diagnostic correlation label.
       requestId: string;
-      // Phase 6 (Umami Cloud migration): the server-resolved anonymous_id
-      // was REMOVED together with the custom analytics pipeline. Umami
+      // was REMOVED together with the custom analytics pipeline. PostHog
       // Cloud manages its own visitor identity.
     }
 
@@ -59,9 +58,8 @@ declare global {
       // (requireAdmin()/RLS remain the sole security boundaries), and
       // no other profile data is exposed alongside it.
       devtoolExempt: boolean;
-      // Phase 6 (Umami Cloud migration): the analytics projections
       // (anonymousId / analyticsEnabled) were REMOVED together with the
-      // custom analytics pipeline. Umami Cloud owns tracking now.
+      // custom analytics pipeline. The client track() module owns tracking now.
     }
 
   }

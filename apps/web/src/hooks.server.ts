@@ -190,10 +190,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.session = auth.session;
   event.locals.user = auth.user;
 
-  // Phase 6 (Umami Cloud migration): the Phase 1 anonymous_id cookie
+  // Analytics: the Phase 1 anonymous_id cookie
   // issuance was REMOVED together with the rest of the custom analytics
   // pipeline (/api/events ingest + dispatcher + server analytics
-  // services). Umami Cloud identifies visitors by its own first-party
+  // services). PostHog identifies visitors with our own first-party id.
   // cookie/visitor id — the app no longer projects an anonymous_id.
 
   // Phase 3 — application-level session revocation enforcement.

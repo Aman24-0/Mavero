@@ -58,9 +58,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies }) => {
   });
   const deviceType: ClientDeviceType = deviceMetadata.deviceType;
 
-  // Phase 6 (Umami Cloud migration): the anonymous_id + analyticsEnabled
   // projections were REMOVED together with the custom analytics pipeline
-  // (dispatcher + /api/events ingest). Umami Cloud manages its own
   // visitor identity — the layout no longer projects analytics fields.
 
   const user = locals.user;

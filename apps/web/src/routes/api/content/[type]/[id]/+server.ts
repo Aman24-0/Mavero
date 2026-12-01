@@ -33,9 +33,8 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
       }
     }
 
-    // Phase 4 (Umami Cloud migration): the server-authoritative
     // `detail_open` event was removed. The event now fires CLIENT-SIDE —
-    // the shared DetailPage component emits umamiTrack('detail_open',
+    // the shared DetailPage component emits track('detail_open',
     // { content_id, content_type }) when a detail page mounts — so a
     // plain detail navigation no longer depends on this API route (the
     // pages resolve their data through the server load function).

@@ -43,10 +43,9 @@ export const actions: Actions = {
       });
     }
 
-    // Phase 6 (Umami Cloud migration): the server-authoritative
     // `signup_started` event was removed together with the custom
     // analytics pipeline. The event now fires CLIENT-SIDE — the sign-up
-    // page emits umamiTrack('signup_started') from the form submit
+    // page emits track('signup_started') from the form submit
     // handler (the same handler that marks the pending
     // signup_completed event consumed by the root layout).
 
@@ -58,7 +57,6 @@ export const actions: Actions = {
 
     if (error) return fail(400, { message: friendlyAuthMessage(error.message, 'sign-up'), displayName, email });
 
-    // Phase 4 (Umami Cloud migration): the server-authoritative
     // `signup_completed` emission for the auto-session path was REMOVED.
     // The event now fires CLIENT-SIDE — the sign-up page marks a pending
     // auth event on submit (the same marker covers the Google flow and

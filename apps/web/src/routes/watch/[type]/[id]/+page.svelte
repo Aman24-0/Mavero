@@ -36,7 +36,7 @@
   // specials are already excluded by extractSeasonsData upstream).
   import { getEligibleSeasons } from '$lib/shared/episode-eligibility';
   import { isSourceBadge, parseSourceBadges } from '$lib/shared/source-presentation';
-  import { umamiTrack } from '$lib/client/analytics/umami';
+  import { track } from '$lib/client/analytics/track';
   import { markPlayerMilestone } from '$lib/client/player/player-timing';
   // Production-hardening round — instant embed-iframe teardown registry
   // (populated by PlayerViewport; see the beforeNavigate hook below and
@@ -442,8 +442,6 @@
     }
     // Phase 1 Analytics Foundation — client-side playback events. These
     // fire for BOTH guests and authenticated users (no `page.data.user`
-    // gate) so guest watch activity is captured. Phase 3 (Umami Cloud
-    // migration): events now flow through umamiTrack → the Umami Cloud
     // script — it silently no-ops until the script has loaded (and if it
     // is blocked), so it can never throw or block playback. Event names
     // and payloads are UNCHANGED from the Phase 1 taxonomy.
@@ -451,7 +449,7 @@
       const currentTime = 'currentTime' in event ? event.currentTime : 0;
       if (currentTime > 0 && !analyticsStartedEmitted) {
         analyticsStartedEmitted = true;
-        umamiTrack('watch_start', {
+        track('watch_start', {
           content_id: item.id,
           content_type: contentType,
           provider_id: resolvedSource?.providerId,
@@ -464,7 +462,7 @@
       const currentTime = 'currentTime' in event ? event.currentTime : 0;
       if (currentTime - lastAnalyticsProgressAt >= 60) {
         lastAnalyticsProgressAt = currentTime;
-        umamiTrack('watch_progress', {
+        track('watch_progress', {
           content_id: item.id,
           content_type: contentType,
           provider_id: resolvedSource?.providerId,
@@ -475,7 +473,7 @@
     }
     if (event.type === 'ended') {
       const currentTime = manager.getState().currentTime;
-      umamiTrack('watch_complete', {
+      track('watch_complete', {
         content_id: item.id,
         content_type: contentType,
         provider_id: resolvedSource?.providerId,
@@ -573,14 +571,13 @@
     selectedSourceId = defaultValid ? defaultSourceId! : (savedValid ? savedSourceId! : (sourceOptions[0]?.id ?? ''));
     // Phase 1 Analytics Foundation — provider_selected event for the
     // initial source. Emitted once per playbackKey change (the reactive
-    // block only fires when selectedSourceId is empty). umamiTrack
-    // no-ops until the Umami script is present. reason is 'initial' (not a
+    // block only fires when selectedSourceId is empty). track
     // switch) — later phases may distinguish 'saved' vs 'default' vs
     // 'fallback' if the dashboard needs it. provider_id is looked up
     // from the streaming config (PlayerSourceOption does not carry it).
     if (selectedSourceId) {
       const sourceConfig = (data.streamingConfig?.sources ?? []).find((s) => s.id === selectedSourceId);
-      umamiTrack('provider_selected', {
+      track('provider_selected', {
         content_id: item.id,
         content_type: contentType,
         provider_id: sourceConfig?.provider_id,
@@ -1009,15 +1006,14 @@
     // This was causing a double-flush race.
     // Phase 1 Analytics Foundation — provider_switched event. Emitted
     // BEFORE the chain so we capture the user's intent even if the
-    // switch is later aborted by a newer switch. umamiTrack no-ops
-    // until the Umami script is present. from_source/to_source are
+    // switch is later aborted by a newer switch. track no-ops
     // recorded in metadata for the provider analytics page (Phase 5). provider_id
     // is looked up from the streaming config (PlayerSourceOption does
     // not carry it).
     if (sourceId && sourceId !== selectedSourceId) {
       const fromSourceConfig = (data.streamingConfig?.sources ?? []).find((s) => s.id === selectedSourceId);
       const toSourceConfig = (data.streamingConfig?.sources ?? []).find((s) => s.id === sourceId);
-      umamiTrack('provider_switched', {
+      track('provider_switched', {
         content_id: item.id,
         content_type: contentType,
         provider_id: toSourceConfig?.provider_id,

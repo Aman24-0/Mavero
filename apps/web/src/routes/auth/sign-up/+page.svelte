@@ -2,7 +2,7 @@
   import { ArrowRight, Mail, LockKeyhole, UserRound, Eye, EyeOff, ShieldCheck, AlertCircle, CheckCircle2 } from 'lucide-svelte';
   import AuthShell from '$components/AuthShell.svelte';
   import GoogleOAuthButton from '$components/auth/GoogleOAuthButton.svelte';
-  import { markPendingUmamiAuthEvent, umamiTrack } from '$lib/client/analytics/umami';
+  import { markPendingAuthEvent, track } from '$lib/client/analytics/track';
   import { validatePasswordPolicy } from '$lib/shared/password-policy';
 
   type AuthForm = { message?: string; success?: boolean; displayName?: string; email?: string };
@@ -21,7 +21,6 @@
   let resendOpen = $state(false);
   let resendEmail = $state('');
 
-  // Phase 4/6 (Umami Cloud migration) — client-side `signup_completed`
   // event. The old server-authoritative emission was removed from the
   // signUp action (auto-session path) and from /auth/callback (Google
   // + email-confirmation paths); the event now fires from the root
@@ -38,8 +37,8 @@
   // at the moment of the password form submit (the Google button has its
   // own form and never fired signup_started).
   function handleSignUpSubmit() {
-    umamiTrack('signup_started', { method: 'password' });
-    markPendingUmamiAuthEvent('signup_completed');
+    track('signup_started', { method: 'password' });
+    markPendingAuthEvent('signup_completed');
   }
 </script>
 
@@ -133,7 +132,7 @@
          authorization screen. Supabase Auth creates a new user when no
          matching Google identity exists, or signs in an existing one when
          it does — no duplicate account is created. -->
-    <GoogleOAuthButton action="?/google" next="/settings" label="Continue with Google" onMarkPendingAuth={() => markPendingUmamiAuthEvent('signup_completed')} />
+    <GoogleOAuthButton action="?/google" next="/settings" label="Continue with Google" onMarkPendingAuth={() => markPendingAuthEvent('signup_completed')} />
 
     {#if !resendOpen}
       <button type="button" class="inline-link" onclick={() => (resendOpen = true)}>

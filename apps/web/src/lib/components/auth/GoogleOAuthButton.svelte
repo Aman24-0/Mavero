@@ -27,7 +27,6 @@
   /** The visible button label. */
   export let label: string = 'Continue with Google';
   /**
-   * Optional submit hook (Phase 4 Umami migration): the sign-in /
    * sign-up pages mark a pending auth analytics event here, BEFORE the
    * browser navigates to Google — the marker then survives the whole
    * OAuth roundtrip in sessionStorage and the root layout consumes it.

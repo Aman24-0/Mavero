@@ -1,9 +1,6 @@
 // LT-5 — Live TV analytics adapter (page-owned, safe payloads ONLY).
 //
 // This module is the SINGLE place Live TV events enter Mavero's analytics
-// system. Phase 3/6 (Umami Cloud migration): events flow through
-// umamiTrack ($lib/client/analytics/umami.ts) → the Umami Cloud script
-// (window.umami.track, loaded in app.html). The old Phase 1 dispatcher
 // queue and /api/events ingest were deleted in the Phase 6 final
 // cleanup. The module still exists to make the payload contract
 // STRUCTURAL instead of conventional: every event is constructed here
@@ -26,11 +23,9 @@
 //     playback source arrays, query strings, user free-text.
 //
 // PRIVACY (LT-5 brief §9): no new identifiers, no cookies, no storage, no
-// fingerprinting, no session replay. Umami records page views + these
 // events under its own anonymous visitor model; Live TV adds nothing to it.
 //
-// RELIABILITY (LT-5 brief §9): umamiTrack() is a guarded fire-and-forget
-// call — it no-ops during SSR, until the Umami script has loaded, or if
+// RELIABILITY (LT-5 brief §9): track() is a guarded fire-and-forget
 // the script is blocked. It can never block or fail playback, channel
 // selection, resolution or guide loading. This module never throws.
 //
@@ -48,7 +43,7 @@
 // High-frequency telemetry (timeupdate, buffering ticks, seek positions) is
 // deliberately NOT part of this taxonomy.
 
-import { umamiTrack } from '$lib/client/analytics/umami';
+import { track } from '$lib/client/analytics/track';
 import type { LiveTvChannel } from './types';
 import { LiveTvError } from './errors';
 import { LiveTvPlaybackError } from './player-errors';
@@ -99,7 +94,7 @@ function metadata(meta: LiveTvEventMetadata): { metadata?: Record<string, unknow
 
 /** The /live-tv page was opened (page mount). */
 export function trackLiveTvOpen(): void {
-  umamiTrack('live_tv_open');
+  track('live_tv_open');
 }
 
 /**
@@ -112,7 +107,7 @@ export function trackLiveTvChannelAction(
   reason: LiveTvSelectReason
 ): void {
   const eventName = reason === 'switch' ? 'live_tv_channel_switch' : 'live_tv_channel_select';
-  umamiTrack(eventName, {
+  track(eventName, {
     content_id: channel.id,
     ...metadata({ reason, category: channel.category })
   });
@@ -120,12 +115,12 @@ export function trackLiveTvChannelAction(
 
 /** A playback session actually reached the playing state (first time per session). */
 export function trackLiveTvPlay(channelId: string): void {
-  umamiTrack('live_tv_play', { content_id: channelId });
+  track('live_tv_play', { content_id: channelId });
 }
 
 /** The user paused an active session (user action only, never a system pause). */
 export function trackLiveTvPause(channelId: string): void {
-  umamiTrack('live_tv_pause', { content_id: channelId });
+  track('live_tv_pause', { content_id: channelId });
 }
 
 /**
@@ -133,7 +128,7 @@ export function trackLiveTvPause(channelId: string): void {
  * only the fixed LT-2/LT-3 kinds (or 'unknown') are ever transmitted.
  */
 export function trackLiveTvError(channelId: string | null, err: unknown): void {
-  umamiTrack('live_tv_error', {
+  track('live_tv_error', {
     ...(channelId !== null ? { content_id: channelId } : {}),
     ...metadata({ error_kind: liveTvErrorKindForAnalytics(err) })
   });
@@ -141,7 +136,7 @@ export function trackLiveTvError(channelId: string | null, err: unknown): void {
 
 /** The user entered or exited fullscreen on the player surface. */
 export function trackLiveTvFullscreen(channelId: string | null, action: 'enter' | 'exit'): void {
-  umamiTrack('live_tv_fullscreen', {
+  track('live_tv_fullscreen', {
     ...(channelId !== null ? { content_id: channelId } : {}),
     ...metadata({ action })
   });
@@ -158,7 +153,7 @@ export function trackLiveTvFullscreen(channelId: string | null, action: 'enter' 
  * `trackLiveTvError`, never a raw Shaka payload, URL, token or key.
  */
 export function trackLiveTvFallbackEmbed(channelId: string, err: unknown): void {
-  umamiTrack('live_tv_fallback_embed', {
+  track('live_tv_fallback_embed', {
     content_id: channelId,
     ...metadata({ error_kind: liveTvErrorKindForAnalytics(err) })
   });

@@ -30,7 +30,7 @@ api-sources), not a consolidation — it cannot preserve behavior by constructio
 owner-approved design task. The boundary is also deliberately porous: admin2's own
 `AdminCloudStreamManager.svelte` imports v1 `AdminStatusBadge`.
 
-## Phase 6 retirement (2026-11 — Umami Cloud migration)
+## Analytics (2026-12 — PostHog)
 
 The custom admin analytics dashboard was ABANDONED (Umami Cloud requires a Pro plan for API
 access, so the app links directly to the Umami Cloud dashboard instead). Deleted together with

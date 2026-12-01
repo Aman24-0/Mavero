@@ -94,7 +94,7 @@ console.log('\n§2 — Desktop sidebar unchanged (every route still reachable)')
     // /admin/analytics route exists anymore.
     // 2026-12-01 — Analytics is an in-app hub (Umami / PostHog / Clarity cards).
     ok(navSrc.includes("'/admin/analytics'"), '2i. Analytics in navGroups → in-app analytics hub');
-    ok(!navSrc.includes('cloud.umami.is/analytics/us/websites/'), '2i2. the Umami URL lives in the hub page, not the shell');
+    ok(!navSrc.toLowerCase().includes('umami'), '2i2. Umami is fully removed from the admin shell');
     ok(navSrc.includes("'/admin'"), '2j. Overview (/admin) in navGroups');
   }
 }

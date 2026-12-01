@@ -50,7 +50,6 @@ import type { RequestHandler } from './$types';
 //     safeRedirectPath before being encoded, and the fallback is
 //     /settings (the canonical account route).
 //   * No tokens, codes, identity payloads, or provider secrets are
-//     logged. (Since the Phase 4 Umami migration this route emits no
 //     analytics at all — auth events fire on the client.)
 //   * A failed Google flow cannot leave an unintended authenticated
 //     session: on conflict / verification failure we sign the user out
@@ -168,13 +167,12 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   }
 
   // ── sign-in / sign-up success ──────────────────────────────────────
-  // Phase 4 (Umami Cloud migration): the server-authoritative `login` /
   // `signup_completed` emissions were REMOVED from this callback. Auth
   // success events now fire CLIENT-SIDE: the sign-in / sign-up pages
   // mark a pending auth event when the visitor submits the form
   // (password or Google), and the root layout's $effect consumes that
   // marker as soon as the post-auth redirect lands with an
-  // authenticated session — umamiTrack('login' | 'signup_completed').
+  // authenticated session — track('login' | 'signup_completed').
   // The marker survives the OAuth roundtrip (sessionStorage), so the
   // Google flows are covered by the same client mechanism.
 

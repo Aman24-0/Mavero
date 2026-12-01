@@ -6,12 +6,12 @@
    * lists the three providers with a one-line subheading each. Tapping a row
    * opens that provider's dashboard in a new tab.
    */
-  import { BarChart3, Activity, MousePointerClick, ArrowUpRight } from 'lucide-svelte';
+  import { Activity, MousePointerClick, ArrowUpRight } from 'lucide-svelte';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
 
-  const ICONS = { umami: BarChart3, posthog: Activity, clarity: MousePointerClick } as const;
+  const ICONS = { posthog: Activity, clarity: MousePointerClick } as const;
 </script>
 
 <svelte:head><title>Analytics · Mavero Admin</title></svelte:head>
@@ -25,7 +25,7 @@
 
     <ul class="sheet-list">
       {#each data.tools as tool (tool.id)}
-        {@const Icon = ICONS[tool.id as keyof typeof ICONS] ?? BarChart3}
+        {@const Icon = ICONS[tool.id as keyof typeof ICONS] ?? Activity}
         <li>
           {#if tool.configured}
             <a class="row" href={tool.href} target="_blank" rel="noopener noreferrer">

@@ -45,9 +45,8 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
   try {
     const result = await search(query, type, page, filters, canAccessAdult);
 
-    // Phase 4 (Umami Cloud migration): the server-authoritative `search`
     // event was removed. The event now fires CLIENT-SIDE — the search page
-    // emits umamiTrack('search', { query }) right before the request — so
+    // emits track('search', { query }) right before the request — so
     // the analytics pipeline no longer touches this endpoint (one fewer
     // Supabase admin dependency on the hot search path).
 

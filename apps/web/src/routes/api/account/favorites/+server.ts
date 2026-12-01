@@ -26,10 +26,9 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
   const favoriteResult = await locals.supabase.from('favorites').delete().eq('user_id', user.id).eq('favorite_key', key);
   if (favoriteResult.error) return json({ message: 'Cloud library removal failed.' }, { status: 503 });
 
-  // Phase 6 (Umami Cloud migration): the server-authoritative
   // `favorite_removed` event was removed. The event now fires CLIENT-SIDE
   // — deleteCloudFavorite() in $lib/client/progress/cloud.ts emits
-  // umamiTrack('favorite_removed', { content_id, content_type }) — so
+  // track('favorite_removed', { content_id, content_type }) — so
   // this endpoint no longer initializes a Supabase admin client just for
   // analytics.
 

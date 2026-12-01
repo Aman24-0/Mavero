@@ -30,6 +30,7 @@ import { readFileSync } from 'node:fs';
 // Phase 6 (Umami Cloud migration): the old dispatcher was deleted — the
 // adapter emits through window.umami.track (stubbed below).
 import { isAnalyticsEventName, ANALYTICS_EVENT_NAMES, MEANINGFUL_ACTIVITY_EVENTS } from '$lib/shared/analytics-taxonomy';
+import { __setAnalyticsSink } from '$lib/client/analytics/track';
 import {
   trackLiveTvOpen,
   trackLiveTvChannelAction,
@@ -68,17 +69,16 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
 {
   type Recorded = { name: string; props: Record<string, unknown> };
   const recorded: Recorded[] = [];
+  // PostHog is the only transport now; assert through the analytics sink.
+  __setAnalyticsSink((name, props) => recorded.push({ name, props: props ?? {} } as Recorded));
   // Phase 3 (Umami Cloud migration) — the adapter now emits through the
   // Umami transport (window.umami.track) instead of the dispatcher. The
   // stub installs the same shape the real Umami Cloud script exposes.
   const globalScope = globalThis as unknown as { window?: unknown };
   const originalWindow = globalScope.window;
   globalScope.window = {
-    umami: {
-      track: (name: string, props?: Record<string, unknown>) => {
-        recorded.push({ name, props: props ?? {} });
-      }
-    }
+    // PostHog is the only transport now — assert through the analytics sink.
+    umami: { track: () => {} },
   };
   try {
     const channel: LiveTvChannel = {

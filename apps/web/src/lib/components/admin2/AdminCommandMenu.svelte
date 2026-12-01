@@ -44,7 +44,6 @@
       icon: typeof Search;
       phase?: string;
       placeholder?: boolean;
-      /** Phase 6 (Umami migration): external destinations open in a new tab. */
       external?: boolean;
     }>;
   };
@@ -157,7 +156,6 @@
     const item = filtered[index];
     if (!item) return;
     close();
-    // Phase 6 (Umami migration): external destinations (the Umami Cloud
     // dashboard) open in a NEW TAB with noopener — the same contract the
     // sidebar / bottom-nav anchors use. Internal routes keep client-side
     // goto navigation.

@@ -75,7 +75,6 @@
     /** Marks placeholder destinations not yet implemented. */
     placeholder?: boolean;
     /**
-     * Phase 6 (Umami Cloud migration): external destinations open in a
      * NEW TAB (target="_blank" rel="noopener noreferrer") and never
      * participate in internal active-state detection.
      */
@@ -157,7 +156,6 @@
         {
           id: 'analytics',
           label: 'Analytics',
-          // 2026-12-01 — Analytics is an in-app HUB now: Umami (baseline),
           // PostHog (product analytics) and Clarity (recordings/heatmaps).
           href: '/admin/analytics',
           icon: BarChart3,
@@ -190,7 +188,6 @@
     const phProject = (publicEnv.PUBLIC_POSTHOG_PROJECT_ID ?? '').trim();
     const clarityId = (publicEnv.PUBLIC_CLARITY_ID ?? '').trim();
     return [
-      { id: 'umami', name: 'Umami', sub: 'Traffic + visitors (historical baseline)', href: 'https://cloud.umami.is/analytics/us/websites/3183b974-d71f-4c82-a3fb-8fde8cfdba49' },
       { id: 'posthog', name: 'PostHog', sub: 'Events, top titles, sources, failures', href: phProject ? `${phHost}/project/${phProject}` : phHost },
       { id: 'clarity', name: 'Clarity', sub: 'Session recordings + heatmaps', href: clarityId ? `https://clarity.microsoft.com/projects/view/${clarityId}/dashboard` : 'https://clarity.microsoft.com/' },
     ];
@@ -216,7 +213,6 @@
   //
   //   - Exact match for /admin (overview)
   //   - Equal OR child-of-prefix for everything else
-  //   - External items (e.g. the Umami Cloud dashboard) never activate
   //
   // Survives: direct nav, refresh, nested routes, query params,
   // dynamic route segments.

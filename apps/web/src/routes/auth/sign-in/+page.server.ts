@@ -24,7 +24,6 @@ export const actions: Actions = {
     const { error } = await locals.supabase.auth.signInWithPassword({ email, password });
     if (error) return fail(400, { message: friendlyAuthMessage(error.message), email });
 
-    // Phase 4 (Umami Cloud migration): the server-authoritative `login`
     // event was removed. The event now fires CLIENT-SIDE — the sign-in
     // page marks a pending auth event on submit and the root layout's
     // $effect consumes it once the redirect lands authenticated — so the

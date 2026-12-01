@@ -401,7 +401,7 @@ console.log('\n§15 — Google-specific analytics does not contain sensitive val
 
   // Phase 4 (Umami Cloud migration): the callback no longer emits ANY
   // server-side analytics — the auth events fire client-side through
-  // umamiTrack — so there is no server analytics surface left to carry
+  // track — so there is no server analytics surface left to carry
   // tokens, identity payloads, or provider-specific user data.
   ok(!callbackServer.includes('recordServerEvent'), '15a. the callback emits no server-side analytics at all (Phase 4: auth events are client-fired via Umami)');
   ok(/metadata:\s*\{\s*method:\s*['"]google['"]\s*\}/.test(signInServer) || !/metadata.*google/.test(signInServer), '15b. sign-in does NOT emit a Google-specific event with sensitive metadata (auth events are client-fired via Umami)');

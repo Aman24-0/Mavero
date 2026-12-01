@@ -47,9 +47,8 @@ function safeLog(message: string, detail: { name?: string; code?: string | numbe
 }
 
 export const POST: RequestHandler = async ({ locals }) => {
-  // Phase 4 (Umami Cloud migration): the server-authoritative `logout`
   // event was removed. The event now fires CLIENT-SIDE — the settings
-  // page emits umamiTrack('logout') from the sign-out confirmation
+  // page emits track('logout') from the sign-out confirmation
   // handler BEFORE the POST — so this endpoint no longer builds an
   // admin client just for analytics.
 
