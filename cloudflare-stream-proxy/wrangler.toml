@@ -43,3 +43,8 @@ compatibility_date = "2026-01-01"
 # 2026-11-30 — kept in sync with the dashboard (Worker → Settings → Variables).
 [vars]
 ALLOWED_ORIGINS = "https://www.maveroweb.space,https://maveroweb.space"
+
+# 2026-12-02 — ANALYTICS PROXY
+# The Worker also serves `/ingest/*`, forwarding to https://eu.i.posthog.com so the
+# app's PostHog events come from our own domain (ad-blocker proof). The app sets
+# PUBLIC_POSTHOG_PROXY_URL = https://stream.maveroweb.space/ingest

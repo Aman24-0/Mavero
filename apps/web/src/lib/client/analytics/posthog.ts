@@ -28,7 +28,16 @@ function apiKey(): string {
   return (publicEnv.PUBLIC_POSTHOG_KEY ?? '').trim();
 }
 
+/**
+ * Ingest base URL.
+ *
+ * `PUBLIC_POSTHOG_PROXY_URL` (e.g. https://stream.maveroweb.space/ingest) wins:
+ * it routes events through OUR Cloudflare Worker, so ad-blockers that block
+ * *.posthog.com cannot drop them. Falls back to the direct ingest host.
+ */
 function host(): string {
+  const proxy = (publicEnv.PUBLIC_POSTHOG_PROXY_URL ?? '').trim().replace(/\/+$/, '');
+  if (proxy) return proxy;
   return (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').trim().replace(/\/+$/, '');
 }
 
