@@ -83,7 +83,7 @@
             type={showPassword ? 'text' : 'password'}
             placeholder="At least 6 characters"
             autocomplete="new-password"
-            minlength="6"
+            minlength="12"
             required
           />
           <button

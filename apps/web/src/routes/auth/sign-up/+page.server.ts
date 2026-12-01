@@ -1,6 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { friendlyAuthMessage, safeRedirectPath } from '$lib/server/supabase/server';
-import { isValidEmail, MIN_PASSWORD_LENGTH } from '$lib/shared/auth';
+import { isValidEmail } from '$lib/shared/auth';
+import { validatePasswordPolicy } from '$lib/shared/password-policy';
+import { checkPwnedPassword } from '$lib/server/auth/hibp';
 import { env as publicEnv } from '$env/dynamic/public';
 import { buildUnauthenticatedOAuthState, buildOAuthRedirectUrl, GOOGLE_PROVIDER, OAuthConfigError } from '$lib/server/oauth';
 import type { Actions } from './$types';
@@ -22,8 +24,23 @@ export const actions: Actions = {
     const password = String(formData.get('password') ?? '');
     const next = safeRedirectPath(String(formData.get('next') ?? url.searchParams.get('next') ?? '/settings'));
 
-    if (!displayName || !isValidEmail(email) || password.length < MIN_PASSWORD_LENGTH) {
-      return fail(400, { message: `Enter your name, a valid email, and a password with at least ${MIN_PASSWORD_LENGTH} characters.`, displayName, email });
+    if (!displayName || !isValidEmail(email)) {
+      return fail(400, { message: 'Enter your name and a valid email.', displayName, email });
+    }
+    // Free-plan replacement for Supabase's leaked-password protection (Pro only):
+    // structural policy first (cheap, local), then the HIBP k-anonymity lookup
+    // (only a 5-char SHA-1 prefix leaves the server; fail-open if it is down).
+    const policy = validatePasswordPolicy(password);
+    if (!policy.ok) {
+      return fail(400, { message: policy.reason, displayName, email });
+    }
+    const pwned = await checkPwnedPassword(password);
+    if (pwned.pwned) {
+      return fail(400, {
+        message: 'That password has appeared in a data breach. Please choose a different one.',
+        displayName,
+        email,
+      });
     }
 
     // Phase 6 (Umami Cloud migration): the server-authoritative
