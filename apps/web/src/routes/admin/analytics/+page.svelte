@@ -63,7 +63,8 @@
 
   .an-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: rgba(34, 211, 238, .12); color: #22d3ee; }
   .an-name { display: flex; align-items: center; gap: 6px; font-size: 1rem; font-weight: 750; }
-  .an-arrow { opacity: .6; }
+  /* The arrow is a child COMPONENT, so the class is not scoped to this file. */
+  :global(.an-arrow) { opacity: .6; }
   .an-blurb { color: #9a9a9a; font-size: .7rem; line-height: 1.5; }
   .an-cta { margin-top: 4px; color: #22d3ee; font-size: .66rem; font-weight: 750; letter-spacing: .3px; }
   .an-card-off .an-cta { color: #8b8b8b; }
