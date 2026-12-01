@@ -18,7 +18,7 @@
  */
 
 import { env } from '$env/dynamic/private';
-import { redisConfigured, setJson } from './redis';
+import { redisConfigured, setJson } from '$lib/server/redis';
 
 const TELEGRAM_TIMEOUT_MS = 4_000;
 const DEFAULT_DEDUPE_MS = 5 * 60 * 1000;
@@ -70,10 +70,8 @@ export async function sendAlert(
     for (const [k, at] of lastSentAt) if (now - at > dedupeMs) lastSentAt.delete(k);
   }
   if (redisConfigured()) {
-    const redisKey = `mavero:alert:${key}`;
-    // SET NX-style: only the first writer inside the window may send.
-    const seen = await setJson(redisKey, now, Math.ceil(dedupeMs / 1000));
-    void seen; // setJson is best-effort; the local map already gated this instance
+    // Best-effort cross-instance marker; the local map already gated this one.
+    await setJson(`mavero:alert:${key}`, now, Math.ceil(dedupeMs / 1000));
   }
 
   // --- flood guard --------------------------------------------------------
@@ -109,7 +107,7 @@ export async function sendAlert(
 }
 
 /**
- * Measures a slow/​failed unit of work and alerts when it crosses the threshold.
+ * Measures a slow unit of work and alerts when it crosses the threshold.
  * Used by the resolve route (the "player stuck" smell is a >9s invocation).
  */
 export function alertSlowRequest(route: string, durationMs: number, thresholdMs = 9_000): void {
