@@ -108,9 +108,11 @@ ok('1e. nav group SYSTEM has 4 items pointing to /admin/system/* (Phase G consol
 // 2026-12-01 — Analytics is an in-app HUB now (Umami / PostHog / Clarity cards);
 // the Umami URL moved into /admin/analytics/+page.server.ts.
 assert.match(adminAppShell, /id: 'analytics',\s*label: 'Analytics',[\s\S]*?href: '\/admin\/analytics'/, 'nav: People → Analytics (in-app hub)');
-assert.match(adminAppShell, /external: true/, 'nav: Analytics is marked external (new tab + noopener)');
-assert.doesNotMatch(adminAppShell, /'\/admin\/analytics'/, 'nav: no internal /admin/analytics link remains');
-ok('1f. nav group PEOPLE links Analytics to the Umami Cloud dashboard (external, new tab)');
+// 2026-12-01 — the hub is INTERNAL now; its three cards open the dashboards in a
+// new tab (target=_blank + rel=noopener inside /admin/analytics).
+assert.doesNotMatch(adminAppShell, /external: true/, 'nav: Analytics is no longer an external link');
+assert.match(adminAppShell, /'\/admin\/analytics'/, 'nav: Analytics points at the in-app hub');
+ok('1f. nav group PEOPLE links Analytics to the in-app analytics hub');
 
 // ============================================================
 // 2. Configure dropdown — RETIRED in Phase G, fully removed in Phase 2
