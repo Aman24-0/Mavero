@@ -179,6 +179,10 @@ export type WorkerEnv = {
         STREAM_TOKEN_SECRET?: string;
         /** Comma-separated origins allowed to call the proxy (e.g. the app). */
         ALLOWED_ORIGINS?: string;
+        /** Telegram bot token (secret) — worker-side operator alerts. */
+        TELEGRAM_BOT_TOKEN?: string;
+        /** Telegram chat id the alerts are posted to. */
+        TELEGRAM_CHAT_ID?: string;
 };
 
 function base64UrlFromBytes(bytes: Uint8Array): string {
@@ -212,6 +216,37 @@ async function verifyWorkerToken(_mediaUrl: string, token: string | null, secret
 }
 
 /**
+ * Worker-side operator alerts (Phase 1, F-12). The app already alerts on its own
+ * routes; these cover what only the EDGE can see: 5xx from upstream, a 429
+ * storm (someone abusing the proxy) and a spike of TOKEN_REQUIRED (someone
+ * guessing tokens). Env-gated, deduped, flood-capped, never blocks a response.
+ */
+const alertState = new Map<string, number>();
+let alertsThisMinute = 0;
+let alertsMinuteStart = 0;
+
+function sendTelegram(env: WorkerEnv, key: string, title: string, detail: string, dedupeMs = 5 * 60 * 1000): void {
+        const token = (env.TELEGRAM_BOT_TOKEN ?? '').trim();
+        const chat = (env.TELEGRAM_CHAT_ID ?? '').trim();
+        if (!token || !chat) return;
+        const now = Date.now();
+        const last = alertState.get(key);
+        if (last !== undefined && now - last < dedupeMs) return;
+        alertState.set(key, now);
+        if (alertState.size > 200) {
+                for (const [k, at] of alertState) if (now - at > dedupeMs) alertState.delete(k);
+        }
+        if (now - alertsMinuteStart > 60_000) { alertsMinuteStart = now; alertsThisMinute = 0; }
+        if (alertsThisMinute >= 15) return;
+        alertsThisMinute += 1;
+        void fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ chat_id: chat, text: `🟠 *${title}*\n${detail}`, parse_mode: 'Markdown', disable_web_page_preview: true })
+        }).catch(() => { /* alerting must never surface */ });
+}
+
+/**
  * Phase 1 (security) — best-effort BURST guard. A Durable Object / KV counter
  * would be authoritative, but this Worker is deployed from the API without
  * bindings, so the guard is per-isolate: it stops a naive flood from one client
@@ -221,6 +256,9 @@ async function verifyWorkerToken(_mediaUrl: string, token: string | null, secret
 const RATE_WINDOW_MS = 10_000;
 const RATE_MAX_REQUESTS = 900;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+let limitedCount = 0;
+let tokenFailureCount = 0;
+let upstream5xx = 0;
 
 function rateLimited(request: Request): boolean {
         const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
@@ -458,6 +496,10 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
 
                 // (b0) Best-effort burst guard (per isolate).
                 if (request.method !== 'OPTIONS' && rateLimited(request)) {
+                        limitedCount += 1;
+                        if (limitedCount === 100) {
+                                sendTelegram(env, 'rate-limit', 'Proxy rate limit hit', '100 requests were throttled in one window — possible abuse or a runaway client.', 15 * 60 * 1000);
+                        }
                         return new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED', message: 'Too many requests.' } }), {
                                 status: 429,
                                 headers: { 'content-type': 'application/json', 'retry-after': '10', ...corsHeaders() }
@@ -474,6 +516,10 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                         const mediaUrl = params.get('u') ?? decodeBase64Url(params.get('e') ?? '');
                         tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
                         if (!tokenOk) {
+                                tokenFailureCount += 1;
+                                if (tokenFailureCount === 50) {
+                                        sendTelegram(env, 'token-fail', 'Stream token failures', '50 requests without a valid token in one window — someone may be probing the proxy.', 15 * 60 * 1000);
+                                }
                                 return jsonError(401, 'TOKEN_REQUIRED', 'A valid stream token is required.');
                         }
                 }
