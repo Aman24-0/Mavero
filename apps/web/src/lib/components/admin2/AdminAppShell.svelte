@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { env as publicEnv } from '$env/dynamic/public';
   /**
    * Admin 2.0 — AdminAppShell (Phase B)
    *
@@ -178,11 +179,27 @@
   // (API & Sources, Feature Control, Live TV, Downloads, Integrations)
   // — without it, Feature Control was unreachable on mobile. The "More"
   // item is special-cased below (no href — it toggles the drawer).
+  // Analytics providers for the popup menu. Public env only — the project id is
+  // private, so the PostHog entry falls back to the host root when it is absent.
+  const analyticsProviders = $derived.by(() => {
+    const phHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '');
+    const phProject = (publicEnv.PUBLIC_POSTHOG_PROJECT_ID ?? '').trim();
+    const clarityId = (publicEnv.PUBLIC_CLARITY_ID ?? '').trim();
+    return [
+      { id: 'umami', name: 'Umami', sub: 'Traffic + visitors (historical baseline)', href: 'https://cloud.umami.is/analytics/us/websites/3183b974-d71f-4c82-a3fb-8fde8cfdba49' },
+      { id: 'posthog', name: 'PostHog', sub: 'Events, top titles, sources, failures', href: phProject ? `${phHost}/project/${phProject}` : phHost },
+      { id: 'clarity', name: 'Clarity', sub: 'Session recordings + heatmaps', href: clarityId ? `https://clarity.microsoft.com/projects/view/${clarityId}/dashboard` : 'https://clarity.microsoft.com/' },
+    ];
+  });
+  let analyticsMenuOpen = $state(false);
+
   const mobileNav: NavItem[] = [
     { id: 'overview', label: 'Home', href: '/admin', icon: LayoutGrid },
     { id: 'media-library', label: 'Media', href: '/admin/media/library', icon: Library, matchPrefix: '/admin/media/library' },
     { id: 'missing-media', label: 'Missing', href: '/admin/media/missing', icon: AlertCircle },
-    { id: 'analytics', label: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
+    // 2026-12-01 — Analytics opens a small CONTEXT MENU (three providers),
+    // never a page: href is unused for this item (special-cased below).
+    { id: 'analytics', label: 'Analytics', href: '#analytics', icon: BarChart3 },
     { id: 'more', label: 'More', href: '#more', icon: Menu },
   ];
 
@@ -422,6 +439,20 @@
       {/each}
     </nav>
 
+  <!-- Analytics context menu (2026-12-01): a small popup anchored above the nav,
+       NOT a page. Each row opens that provider's dashboard in a new tab. -->
+  {#if analyticsMenuOpen}
+    <div class="a2-an-menu-backdrop" role="presentation" onclick={() => (analyticsMenuOpen = false)}></div>
+    <div class="a2-an-menu" role="menu" aria-label="Analytics providers">
+      {#each analyticsProviders as provider (provider.id)}
+        <a class="a2-an-item" role="menuitem" href={provider.href} target="_blank" rel="noopener noreferrer" onclick={() => (analyticsMenuOpen = false)}>
+          <span class="a2-an-name">{provider.name}</span>
+          <span class="a2-an-sub">{provider.sub}</span>
+        </a>
+      {/each}
+    </div>
+  {/if}
+
     <div class="a2-sidebar-foot">
       <div class="a2-sidebar-divider"></div>
       <div class="a2-status">
@@ -548,6 +579,19 @@
           aria-label="Open settings"
           bind:this={moreTrigger}
           onclick={openMore}
+        >
+          <span class="a2-bottom-icon"><Icon size={20} /></span>
+          <span class="a2-bottom-label">{item.label}</span>
+        </button>
+      {:else if item.id === 'analytics'}
+        <button
+          type="button"
+          class="a2-bottom-item"
+          class:active={analyticsMenuOpen}
+          aria-expanded={analyticsMenuOpen}
+          aria-haspopup="menu"
+          aria-label="Open analytics providers"
+          onclick={() => (analyticsMenuOpen = !analyticsMenuOpen)}
         >
           <span class="a2-bottom-icon"><Icon size={20} /></span>
           <span class="a2-bottom-label">{item.label}</span>
@@ -958,6 +1002,19 @@
   /* ============================================================
      MOBILE BOTTOM NAVIGATION
      ============================================================ */
+  /* 2026-12-01 — Analytics context menu: a compact popup above the bottom nav. */
+  .a2-an-menu-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .45); }
+  .a2-an-menu {
+    position: fixed; z-index: 61; right: 10px; bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    width: min(300px, calc(100vw - 20px)); padding: 6px; display: grid; gap: 2px;
+    border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px;
+    background: rgba(18, 18, 20, .97); box-shadow: 0 18px 48px rgba(0, 0, 0, .6);
+  }
+  .a2-an-item { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; color: inherit; text-decoration: none; }
+  .a2-an-item:hover { background: rgba(255, 255, 255, .06); }
+  .a2-an-name { font-size: .78rem; font-weight: 700; }
+  .a2-an-sub { color: #8b8b8b; font-size: .62rem; line-height: 1.35; }
+
   .a2-bottom-nav {
     display: none;
     position: fixed;

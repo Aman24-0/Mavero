@@ -101,15 +101,19 @@
       (function () {
         try {
           if (window.location.pathname.indexOf('/admin') === 0) return;
+          // 2026-12-01 — admin pages are EXCLUDED from every analytics tool.
+          var isAdminSurface = location.pathname.indexOf('/admin') === 0;
+          if (!isAdminSurface) {
           var umamiScript = document.createElement('script');
           umamiScript.defer = true;
           umamiScript.src = 'https://cloud.umami.is/script.js';
           umamiScript.setAttribute('data-website-id', '%sveltekit.env.PUBLIC_UMAMI_WEBSITE_ID%');
           document.head.appendChild(umamiScript);
+          }
           // 2026-12-01 — Microsoft Clarity (recordings + heatmaps). Privacy
           // first: every input is masked, and it only loads when the id exists.
           var clarityId = '%sveltekit.env.PUBLIC_CLARITY_ID%';
-          if (clarityId && clarityId.indexOf('sveltekit') === -1) {
+          if (!isAdminSurface && clarityId && clarityId.indexOf('sveltekit') === -1) {
             (function (c, l, a, r, i, t, y) {
               c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
               t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i;
