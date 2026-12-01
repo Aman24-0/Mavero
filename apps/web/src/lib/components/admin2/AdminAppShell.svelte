@@ -439,19 +439,7 @@
       {/each}
     </nav>
 
-  <!-- Analytics context menu (2026-12-01): a small popup anchored above the nav,
-       NOT a page. Each row opens that provider's dashboard in a new tab. -->
-  {#if analyticsMenuOpen}
-    <div class="a2-an-menu-backdrop" role="presentation" onclick={() => (analyticsMenuOpen = false)}></div>
-    <div class="a2-an-menu" role="menu" aria-label="Analytics providers">
-      {#each analyticsProviders as provider (provider.id)}
-        <a class="a2-an-item" role="menuitem" href={provider.href} target="_blank" rel="noopener noreferrer" onclick={() => (analyticsMenuOpen = false)}>
-          <span class="a2-an-name">{provider.name}</span>
-          <span class="a2-an-sub">{provider.sub}</span>
-        </a>
-      {/each}
-    </div>
-  {/if}
+
 
     <div class="a2-sidebar-foot">
       <div class="a2-sidebar-divider"></div>
@@ -611,6 +599,20 @@
       {/if}
     {/each}
   </nav>
+
+  <!-- Analytics context menu (2026-12-01): a small popup anchored above the nav,
+       NOT a page. Each row opens that provider's dashboard in a new tab. -->
+  {#if analyticsMenuOpen}
+    <div class="a2-an-menu-backdrop" role="presentation" onclick={() => (analyticsMenuOpen = false)}></div>
+    <div class="a2-an-menu" role="menu" aria-label="Analytics providers">
+      {#each analyticsProviders as provider (provider.id)}
+        <a class="a2-an-item" role="menuitem" href={provider.href} target="_blank" rel="noopener noreferrer" onclick={() => (analyticsMenuOpen = false)}>
+          <span class="a2-an-name">{provider.name}</span>
+          <span class="a2-an-sub">{provider.sub}</span>
+        </a>
+      {/each}
+    </div>
+  {/if}
 
   <!-- ============================================================
        COMMAND PALETTE (⌘K)
