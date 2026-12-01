@@ -6,6 +6,7 @@ import { resolveSource } from '$lib/server/resolver/service';
 import { maskSourceUrls } from '$lib/server/stream/mask-source';
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimitShared, clientIdentity } from '$lib/server/http/rate-limit';
 import { alertFailure, alertSlowRequest } from '$lib/server/alerts/telegram';
+import { maybeAlertFailureRate, recordResolveOutcome } from '$lib/server/alerts/metrics';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
 import { env } from '$env/dynamic/private';
@@ -41,11 +42,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // Phase 1 alerting: the >9s invocation is the "player stuck / signal
     // dropped" smell, so it reports itself instead of waiting for a screenshot.
     alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
+    void recordResolveOutcome('ok');
     return json({ ok: true, source: maskSourceUrls(source) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
     const resolverError = asResolverError(error);
     if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, resolverError.message);
+    void recordResolveOutcome('fail').then(() => maybeAlertFailureRate());
     if (resolverError.code === 'INTERNAL_RESOLUTION_ERROR') console.error('[Playback] Resolution failed', { code: resolverError.code });
 
     // Phase 9: also record demand when resolution fails entirely (both
