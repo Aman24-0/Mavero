@@ -96,7 +96,9 @@ ok(/import \{ isLibraryAwareRoute \} from '\$lib\/shared\/route-policy'/.test(la
 // ============================================================
 // 4. The initial mount sync is gated by isLibraryAwareRoute.
 // ============================================================
-ok(/if \(!data\.user\) return;/.test(layout), '4a. guests (no data.user) still short-circuit (preserved)');
+// 2026-12-01 — the guest branch now also clears the PostHog identity, then
+// returns. The short-circuit contract (no sync work for guests) is unchanged.
+ok(/if \(!data\.user\) \{[\s\S]*?return;/.test(layout), '4a. guests (no data.user) still short-circuit (preserved)');
 ok(/if \(!isLibraryAwareRoute\(page\.url\.pathname\)\) return;/.test(layout), '4b. initial sync gated by isLibraryAwareRoute(currentPath)');
 
 // ============================================================
