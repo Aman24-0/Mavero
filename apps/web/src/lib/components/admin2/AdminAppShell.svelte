@@ -156,12 +156,10 @@
         {
           id: 'analytics',
           label: 'Analytics',
-          // Phase 6 (Umami Cloud migration): the custom analytics
-          // dashboard was REMOVED — Analytics now links straight to the
-          // Umami Cloud dashboard (external, new tab).
-          href: 'https://cloud.umami.is/analytics/us/websites/3183b974-d71f-4c82-a3fb-8fde8cfdba49',
+          // 2026-12-01 — Analytics is an in-app HUB now: Umami (baseline),
+          // PostHog (product analytics) and Clarity (recordings/heatmaps).
+          href: '/admin/analytics',
           icon: BarChart3,
-          external: true,
         },
       ]
     },
@@ -184,7 +182,7 @@
     { id: 'overview', label: 'Home', href: '/admin', icon: LayoutGrid },
     { id: 'media-library', label: 'Media', href: '/admin/media/library', icon: Library, matchPrefix: '/admin/media/library' },
     { id: 'missing-media', label: 'Missing', href: '/admin/media/missing', icon: AlertCircle },
-    { id: 'analytics', label: 'Analytics', href: 'https://cloud.umami.is/analytics/us/websites/3183b974-d71f-4c82-a3fb-8fde8cfdba49', icon: BarChart3, external: true },
+    { id: 'analytics', label: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
     { id: 'more', label: 'More', href: '#more', icon: Menu },
   ];
 
