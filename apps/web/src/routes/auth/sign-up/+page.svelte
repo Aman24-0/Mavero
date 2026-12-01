@@ -3,6 +3,7 @@
   import AuthShell from '$components/AuthShell.svelte';
   import GoogleOAuthButton from '$components/auth/GoogleOAuthButton.svelte';
   import { markPendingUmamiAuthEvent, umamiTrack } from '$lib/client/analytics/umami';
+  import { validatePasswordPolicy } from '$lib/shared/password-policy';
 
   type AuthForm = { message?: string; success?: boolean; displayName?: string; email?: string };
   let { form }: { form?: AuthForm } = $props();
