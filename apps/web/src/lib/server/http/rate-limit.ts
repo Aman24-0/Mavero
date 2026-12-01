@@ -33,6 +33,8 @@
  * envelope (code RATE_LIMITED). No internal state is exposed.
  */
 
+import { incrWithTtl, redisConfigured } from '$lib/server/redis';
+
 export type RateLimitRule = {
   /** Maximum requests allowed per window. */
   limit: number;
@@ -240,6 +242,33 @@ export function checkRateLimit(bucket: RateLimitBucketName, identity: string, no
  * x-forwarded-for). Falls back to 'unknown' when neither is available —
  * such callers share one conservative bucket instead of bypassing the limit.
  */
+/**
+ * SHARED (cross-instance) variant of `checkRateLimit` — Phase 1 hardening,
+ * finding F-06. When Upstash Redis is configured the counter lives there, so the
+ * limit holds across every Netlify instance; otherwise it degrades to the exact
+ * in-process behaviour above (never fails closed on a Redis hiccup).
+ *
+ * Async on purpose: only the expensive routes (resolve / stream-proxy) await it.
+ */
+export async function checkRateLimitShared(
+  bucket: RateLimitBucketName,
+  identity: string,
+  now = Date.now()
+): Promise<RateLimitVerdict> {
+  if (!redisConfigured()) return checkRateLimit(bucket, identity, now);
+  const rule = RATE_LIMIT_RULES[bucket];
+  const windowSeconds = Math.max(1, Math.ceil(rule.windowMs / 1000));
+  const key = `mavero:rl:${bucket}:${identity}`;
+  const count = await incrWithTtl(key, windowSeconds);
+  if (count === null) return checkRateLimit(bucket, identity, now); // Redis down → local gate
+  const remaining = Math.max(0, rule.limit - count);
+  return {
+    allowed: count <= rule.limit,
+    retryAfterSeconds: count > rule.limit ? windowSeconds : 0,
+    remaining,
+  };
+}
+
 export function clientIdentity(headers: Headers, userId?: string | null): string {
   if (userId) return `u:${userId}`;
   const forwarded = headers.get('x-forwarded-for');

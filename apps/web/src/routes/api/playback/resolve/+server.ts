@@ -4,7 +4,8 @@ import { readJsonBody } from '$lib/server/http/body';
 import { asResolverError } from '$lib/server/resolver/errors';
 import { resolveSource } from '$lib/server/resolver/service';
 import { maskSourceUrls } from '$lib/server/stream/mask-source';
-import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimit, clientIdentity } from '$lib/server/http/rate-limit';
+import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimitShared, clientIdentity } from '$lib/server/http/rate-limit';
+import { alertFailure, alertSlowRequest } from '$lib/server/alerts/telegram';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
 import { env } from '$env/dynamic/private';
@@ -17,7 +18,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   if (!parsed.ok) return json({ ok: false, error: { code: parsed.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_REQUEST', message: parsed.status === 413 ? parsed.message : 'The playback request is invalid.' } }, { status: parsed.status });
   const body = parsed.value;
 
-  const verdict = checkRateLimit('resolve', clientIdentity(request.headers, locals.user?.id));
+  const startedAt = Date.now();
+  const verdict = await checkRateLimitShared('resolve', clientIdentity(request.headers, locals.user?.id));
   if (!verdict.allowed) {
     return json({ ok: false, error: { code: RATE_LIMITED_ERROR_CODE, message: RATE_LIMITED_MESSAGE } }, { status: 429, headers: { 'cache-control': 'no-store', 'retry-after': String(verdict.retryAfterSeconds) } });
   }
@@ -36,9 +38,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
     // Phase 2 (security) — the client only ever receives opaque stream ids,
     // never an upstream CDN host. No-op unless STREAM_MASKING is armed.
+    // Phase 1 alerting: the >9s invocation is the "player stuck / signal
+    // dropped" smell, so it reports itself instead of waiting for a screenshot.
+    alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
     return json({ ok: true, source: maskSourceUrls(source) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
+    alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
     const resolverError = asResolverError(error);
+    if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, resolverError.message);
     if (resolverError.code === 'INTERNAL_RESOLUTION_ERROR') console.error('[Playback] Resolution failed', { code: resolverError.code });
 
     // Phase 9: also record demand when resolution fails entirely (both

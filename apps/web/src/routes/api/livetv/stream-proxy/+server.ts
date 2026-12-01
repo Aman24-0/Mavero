@@ -41,7 +41,7 @@
 
 import type { RequestHandler } from './$types';
 import {
-        checkRateLimit,
+        checkRateLimitShared,
         clientIdentity,
         RATE_LIMITED_ERROR_CODE,
         RATE_LIMITED_MESSAGE
@@ -137,7 +137,7 @@ async function safeHop(raw: string): Promise<URL | null> {
 }
 
 export const GET: RequestHandler = async ({ request, url, locals }) => {
-        const verdict = checkRateLimit('livetvStreamProxy', clientIdentity(request.headers, locals.user?.id));
+        const verdict = await checkRateLimitShared('livetvStreamProxy', clientIdentity(request.headers, locals.user?.id));
         if (!verdict.allowed) {
                 return new Response(
                         JSON.stringify({ ok: false, error: { code: RATE_LIMITED_ERROR_CODE, message: RATE_LIMITED_MESSAGE } }),
