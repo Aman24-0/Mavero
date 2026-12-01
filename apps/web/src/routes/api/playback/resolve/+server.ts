@@ -7,6 +7,7 @@ import { maskSourceUrls } from '$lib/server/stream/mask-source';
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimitShared, clientIdentity } from '$lib/server/http/rate-limit';
 import { alertFailure, alertSlowRequest } from '$lib/server/alerts/telegram';
 import { maybeAlertFailureRate, recordResolveOutcome } from '$lib/server/alerts/metrics';
+import { captureResolveFailure } from '$lib/server/analytics/posthog-server';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
 import { env } from '$env/dynamic/private';
@@ -49,6 +50,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const resolverError = asResolverError(error);
     if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, resolverError.message);
     void recordResolveOutcome('fail').then(() => maybeAlertFailureRate());
+    // Server-side analytics: an ad-blocker or a closed tab cannot lose this.
+    captureResolveFailure({
+      code: resolverError.code,
+      status: resolverError.status,
+      mediaType: typeof (body as { mediaType?: unknown })?.mediaType === 'string' ? String((body as { mediaType?: unknown }).mediaType) : undefined,
+      tmdbId: typeof (body as { tmdbId?: unknown })?.tmdbId === 'string' ? String((body as { tmdbId?: unknown }).tmdbId) : undefined,
+      durationMs: Date.now() - startedAt,
+      userId: locals.user?.id ?? null,
+    });
     if (resolverError.code === 'INTERNAL_RESOLUTION_ERROR') console.error('[Playback] Resolution failed', { code: resolverError.code });
 
     // Phase 9: also record demand when resolution fails entirely (both

@@ -36,6 +36,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import { maybeSendDailyDigest } from '$lib/server/alerts/metrics';
+import { buildDailyDigest } from '$lib/server/analytics/posthog-query';
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimit, clientIdentity } from '$lib/server/http/rate-limit';
 import { executeLivetvSchedulerTick, isLivetvSchedulerConfigured, verifyLivetvSchedulerSecret } from '$lib/server/livetv/scheduler';
 
@@ -47,9 +48,13 @@ const UNAUTHORIZED = { ok: false, error: { code: 'SCHEDULER_UNAUTHORIZED', messa
 export const POST: RequestHandler = async ({ request, locals }) => {
   // Phase 1 (F-12) — ONE Telegram digest per day. The Redis NX key makes this a
   // no-op on every other hourly tick, and a no-op entirely without Redis.
-  void maybeSendDailyDigest(
-    `Mavero daily digest\n• time: ${new Date().toISOString()}\n• hourly scheduler tick is healthy.`,
-  );
+  // PostHog digest when configured; the plain healthy-tick note otherwise.
+  void (async () => {
+    const digest = await buildDailyDigest().catch(() => null);
+    await maybeSendDailyDigest(
+      digest ?? `Mavero daily digest\n• time: ${new Date().toISOString()}\n• hourly scheduler tick is healthy.`,
+    );
+  })();
         // 3+4. Rate limit first (cheap), then configuration, then auth — all
         // BEFORE any database or upstream work.
         const verdict = checkRateLimit('livetvSchedulerTick', clientIdentity(request.headers, locals.user?.id));
