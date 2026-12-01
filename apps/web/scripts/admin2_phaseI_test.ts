@@ -322,7 +322,8 @@ ok('24a. All major components respect prefers-reduced-motion');
 assert.match(adminAppShell, /mobileNav[\s\S]*?Home.*\/admin'/, 'mobile nav has Home');
 assert.match(adminAppShell, /\{ id: 'media-library', label: 'Media', href: '\/admin\/media\/library'/, 'mobile nav has Media (Media Library)');
 assert.match(adminAppShell, /mobileNav[\s\S]*?Missing.*\/admin\/media\/missing'/, 'mobile nav has Missing (Missing Media — the Hosting slot replacement)');
-assert.match(adminAppShell, /mobileNav[\s\S]*?Analytics.*cloud\.umami\.is\/analytics\/us\/websites\//, 'mobile nav has Analytics (external Umami Cloud link, Phase 6)');
+// 2026-12-01 — Analytics is an in-app hub now (Umami / PostHog / Clarity cards).
+assert.match(adminAppShell, /mobileNav[\s\S]*?Analytics.*\/admin\/analytics/, 'mobile nav has Analytics (in-app hub)');
 // 2026-10 admin restructure round 3: the More item is RESTORED in the
 // mobile nav. It toggles the More sheet (a left-anchored drawer that
 // surfaces the Settings group on mobile). Without it, Feature Control
