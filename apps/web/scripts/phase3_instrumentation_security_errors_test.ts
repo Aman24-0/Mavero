@@ -71,7 +71,9 @@ ok(/base-uri 'self'/.test(netlify), 'I-1j. CSP base-uri self (no base injection)
 ok(/form-action 'self'/.test(netlify), 'I-1k. CSP form-action self (no external form submission)');
 
 // Existing security headers preserved.
-ok(/Strict-Transport-Security/.test(netlify), 'I-2a. HSTS preserved');
+// 2026-12-01 — Cloudflare terminates TLS for the zone, so the app header is a
+// 6-month fallback with NO includeSubDomains/preload (safe to walk back).
+ok(/Strict-Transport-Security = "max-age=15552000"/.test(netlify), 'I-2a. HSTS is 6 months without includeSubDomains/preload');
 ok(/X-Content-Type-Options = "nosniff"/.test(netlify), 'I-2b. X-Content-Type-Options preserved');
 ok(/Referrer-Policy = "strict-origin-when-cross-origin"/.test(netlify), 'I-2c. Referrer-Policy preserved');
 ok(/Permissions-Policy = "camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\)"/.test(netlify), 'I-2d. Permissions-Policy preserved');

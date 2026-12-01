@@ -12,7 +12,12 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
+    # 2026-12-01 — HSTS relaxed to 6 months, WITHOUT includeSubDomains/preload:
+    # Cloudflare now terminates TLS for the zone (Always Use HTTPS + Full strict)
+    # and sends its own policy, so this header is the app-level fallback only.
+    # Re-adding subdomains/preload is a one-line change once every subdomain has
+    # been HTTPS-only for a few months.
+    Strict-Transport-Security = "max-age=15552000"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
