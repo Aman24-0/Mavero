@@ -109,7 +109,7 @@
     # admin-configured provider embeds (see the frame-src rationale above).
     #
     # through the Cloudflare Worker proxy (PUBLIC_STREAM_PROXY_URL), so it
-    # already matches `https://*.workers.dev` in media-src/connect-src. The
+    # is our own Worker domain now (workers.dev is disabled). The
     # connect-src as a fallback for the rare case where the Worker is NOT
     # configured and the in-app /api/livetv/stream-proxy fallback is used
     # (same-origin — covered by 'self'); the explicit entry covers any
@@ -137,7 +137,7 @@
     # (or the same-origin proxy). No upstream CDN host is named here any more —
     # if STREAM_MASKING is ever turned off, re-add the media hosts or playback
     # will be CSP-blocked.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; media-src 'self' https://stream.maveroweb.space https://*.workers.dev; font-src 'self'; connect-src 'self' https://stream.maveroweb.space https://*.workers.dev https://*.supabase.co https://image.tmdb.org https://sub.vdrk.site https://api.theintrodb.org https://gateway.umami.is; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; media-src 'self' https://stream.maveroweb.space; font-src 'self'; connect-src 'self' https://stream.maveroweb.space https://*.supabase.co https://image.tmdb.org https://sub.vdrk.site https://api.theintrodb.org https://gateway.umami.is; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report"
 
 [[headers]]
   for = "/sw.js"
