@@ -104,7 +104,9 @@ const read = (relative: string) => readFileSync(path.join(REPO_ROOT, relative), 
 // ============================================================
 
 const endpoints: Array<[string, RegExp, RegExp]> = [
-  ['src/routes/api/playback/resolve/+server.ts', /checkRateLimit\('resolve'/, /status: 429/],
+  // Phase 1 hardening (F-06) — the two upstream-cost routes moved to the SHARED
+  // limiter (Redis when configured, in-process fallback otherwise).
+  ['src/routes/api/playback/resolve/+server.ts', /checkRateLimitShared\('resolve'/, /status: 429/],
   ['src/routes/api/downloader/mavero/+server.ts', /checkRateLimit\('downloaderMavero'/, /status: 429/],
   ['src/routes/api/downloader/mavero/addon/+server.ts', /checkRateLimit\('downloaderAddon'/, /status: 429/],
   ['src/routes/api/downloader/mavero/tabs/+server.ts', /checkRateLimit\('downloaderTabs'/, /status: 429/],
