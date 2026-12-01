@@ -36,7 +36,8 @@ function apiKey(): string {
  * *.posthog.com cannot drop them. Falls back to the direct ingest host.
  */
 function host(): string {
-  const proxy = (publicEnv.PUBLIC_POSTHOG_PROXY_URL ?? '').trim().replace(/\/+$/, '');
+  // Our own Worker is the DEFAULT (no env needed): ad-blockers cannot block it.
+  const proxy = (publicEnv.PUBLIC_POSTHOG_PROXY_URL ?? 'https://ingest.maveroweb.space').trim().replace(/\/+$/, '');
   if (proxy) return proxy;
   return (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').trim().replace(/\/+$/, '');
 }
