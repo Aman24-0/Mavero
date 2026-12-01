@@ -24,8 +24,21 @@ import { ResolverError } from './errors';
  * tsx (service.ts itself is env-wired).
  */
 
-/** Default overall budget for one public resolve request (ms). */
-export const RESOLVER_OVERALL_DEADLINE_MS = 20_000;
+/**
+ * Default overall budget for one public resolve request (ms).
+ *
+ * 2026-12-01 — LOWERED from 20s to 7s. Netlify kills a synchronous function at
+ * ~10s; with a 20s resolver budget a slow set of adapters ran 11.8s and the
+ * platform killed the function mid-flight, so the page died with "The signal
+ * dropped" and the player spinner hung (the #3 report — caught live by the
+ * slow-request Telegram alert: 11864 ms and 9968 ms).
+ *
+ * 7s leaves ~3s for cold start + serialization, and expiry produces the TYPED
+ * RESOLUTION_TIMEOUT, so the player shows "this source is taking too long, try
+ * another" instead of a dead page. Partial merges are already tolerated: a
+ * group that has not settled by the deadline is simply absent.
+ */
+export const RESOLVER_OVERALL_DEADLINE_MS = 7_000;
 
 export type ResolutionDeadline = {
   /** True once the deadline has fired. */

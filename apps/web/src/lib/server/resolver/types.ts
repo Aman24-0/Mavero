@@ -233,7 +233,7 @@ export type ResolverDependencies = {
   skipHealthMutation?: boolean;
   /**
    * Phase 1 (audit PRV-09): overall resolver deadline in ms. When omitted,
-   * the resolver uses `RESOLVER_OVERALL_DEADLINE_MS` (20s). The deadline is
+   * the resolver uses `RESOLVER_OVERALL_DEADLINE_MS` (7s, under the Netlify function limit). The deadline is
    * typed (`RESOLUTION_TIMEOUT`, 504) and complements — never replaces —
    * the existing per-operation timeouts. Injectable for tests.
    */

@@ -331,7 +331,10 @@ function directResult(sourceId: string) {
 // The default deadline constant is a small, sane budget.
 {
   assert.equal(typeof RESOLVER_OVERALL_DEADLINE_MS, 'number');
-  assert.ok(RESOLVER_OVERALL_DEADLINE_MS >= 10_000 && RESOLVER_OVERALL_DEADLINE_MS <= 30_000, 'the overall deadline is a bounded production budget');
+  // 2026-12-01 — the budget must sit UNDER the serverless function limit (~10s on
+  // Netlify); the old 20s budget let a resolve run 11.8s and the platform killed
+  // it mid-flight ("The signal dropped").
+  assert.ok(RESOLVER_OVERALL_DEADLINE_MS >= 5_000 && RESOLVER_OVERALL_DEADLINE_MS <= 9_000, 'the overall deadline is bounded under the function limit');
   ok(true, `P0-7f. default overall deadline is ${RESOLVER_OVERALL_DEADLINE_MS}ms (complements per-operation timeouts)`);
 }
 
