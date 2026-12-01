@@ -706,7 +706,7 @@
               <button type="button" class="result-row" onclick={() => selectTmdb(result)}>
                 <div class="result-poster">
                   {#if posterUrl(result.poster)}
-                    <img src={posterUrl(result.poster)} alt={result.title} loading="lazy" />
+                    <img src={posterUrl(result.poster)} alt={result.title} loading="lazy" width="48" height="72" />
                   {:else}
                     {#if result.type === 'movie'}<Film size={14} />{:else if result.type === 'anime'}<Sparkles size={14} />{:else}<Tv size={14} />{/if}
                   {/if}
@@ -728,7 +728,7 @@
             <div class="selected-identity">
               <div class="result-poster">
                 {#if posterUrl(selectedTmdb.poster)}
-                  <img src={posterUrl(selectedTmdb.poster)} alt={selectedTmdb.title} loading="lazy" />
+                  <img src={posterUrl(selectedTmdb.poster)} alt={selectedTmdb.title} loading="lazy" width="48" height="72" />
                 {:else}
                   <ImageIcon size={14} />
                 {/if}
