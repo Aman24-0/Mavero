@@ -135,7 +135,8 @@ console.log('\n§5 — No route is unreachable on mobile');
   ok(mobileNavRoutes.includes('/admin/media/library'), '5b. bottom-nav includes Media Library');
   ok(!mobileNavRoutes.includes('/admin/hosting'), '5c. Hosting REMOVED from bottom-nav (replaced with Missing Media)');
   ok(mobileNavRoutes.includes('/admin/media/missing'), '5c2. Missing Media ADDED to bottom-nav (replaces Hosting)');
-  ok(navSrc.includes("item.id === 'analytics'") && navSrc.includes('#analytics'), '5d. bottom-nav Analytics opens the provider context menu');
+  // 2026-12-01 — Analytics is a context menu (button + #analytics href).
+  ok(shell.includes("item.id === 'analytics'") && shell.includes('#analytics'), '5d. bottom-nav Analytics opens the provider context menu');
 
   // Overview cards for the remaining routes.
   ok(!overview.includes('href="/admin/media/missing"'), '5e. Missing Media quick-action card REMOVED from Overview (Phase 7 fix)');
