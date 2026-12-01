@@ -48,7 +48,29 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   } catch (error) {
     alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
     const resolverError = asResolverError(error);
-    if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, resolverError.message);
+    // 2026-12-01 — the alert now says WHO hit it and on WHICH source, because a
+    // bare 'Request failed' is impossible to act on (the operator cannot tell a
+    // real outage from one slow source for one guest).
+    {
+      const b = body as { sourceId?: unknown; mediaType?: unknown; tmdbId?: unknown; season?: unknown; episode?: unknown };
+      const sourceLabel = typeof b?.sourceId === 'string' ? b.sourceId : 'default';
+      const typeLabel = typeof b?.mediaType === 'string' ? b.mediaType : 'unknown';
+      const titleLabel = typeof b?.tmdbId === 'string' ? `tmdb ${b.tmdbId}` : 'tmdb ?';
+      const epLabel = typeof b?.season === 'number' && typeof b?.episode === 'number' ? ` S${b.season}E${b.episode}` : '';
+      const user = locals.user;
+      // Guests get a stable, non-PII label: the same rate-limit identity the rest
+      // of the backend uses (ip:<x-forwarded-for>), so repeat reports from one
+      // visitor group together without naming anybody.
+      const who = user ? `${user.displayName || user.email || user.id}` : `guest (${clientIdentity(request.headers, null)})`;
+      const detail = [
+        `source: \`${sourceLabel}\``,
+        `title: ${typeLabel} · ${titleLabel}${epLabel}`,
+        `user: ${who}`,
+        `took: ${Date.now() - startedAt} ms`,
+        resolverError.message,
+      ].join('\n');
+      if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, detail);
+    }
     void recordResolveOutcome('fail').then(() => maybeAlertFailureRate());
     // Server-side analytics: an ad-blocker or a closed tab cannot lose this.
     captureResolveFailure({

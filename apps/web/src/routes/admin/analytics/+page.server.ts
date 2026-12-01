@@ -28,7 +28,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   const posthogHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '');
   // The project id is a private env var (it is only used server-side).
-  const posthogProject = (privateEnv.POSTHOG_PROJECT_ID ?? '').trim();
+  // Accept either name: the private var is the documented one, the PUBLIC_
+  // variant is what an operator sometimes creates by mistake.
+  const posthogProject = (privateEnv.POSTHOG_PROJECT_ID ?? publicEnv.PUBLIC_POSTHOG_PROJECT_ID ?? '').trim();
   const clarityId = (publicEnv.PUBLIC_CLARITY_ID ?? '').trim();
 
   return {

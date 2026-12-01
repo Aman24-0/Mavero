@@ -1,8 +1,10 @@
 <script lang="ts">
   /**
-   * Admin — Analytics hub. Three destination cards (Umami / PostHog / Clarity),
-   * each opening its own dashboard in a new tab. Matches the admin2 surface:
-   * dark glass cards, one clear action per card.
+   * Admin — Analytics picker (compact sheet, 2026-12-01).
+   *
+   * Deliberately NOT a full page: the Analytics tab opens a small sheet that
+   * lists the three providers with a one-line subheading each. Tapping a row
+   * opens that provider's dashboard in a new tab.
    */
   import { BarChart3, Activity, MousePointerClick, ArrowUpRight } from 'lucide-svelte';
   import type { PageData } from './$types';
@@ -14,58 +16,66 @@
 
 <svelte:head><title>Analytics · Mavero Admin</title></svelte:head>
 
-<section class="an-page">
-  <header class="an-head">
-    <p class="an-eyebrow">Mavero / Control</p>
-    <h1>Analytics</h1>
-    <p class="an-sub">Three tools, three questions. Pick the one that answers yours.</p>
-  </header>
+<div class="sheet-wrap">
+  <section class="sheet" role="dialog" aria-label="Analytics">
+    <header class="sheet-head">
+      <h2>Analytics</h2>
+      <p>Choose a provider</p>
+    </header>
 
-  <div class="an-grid">
-    {#each data.tools as tool (tool.id)}
-      {@const Icon = ICONS[tool.id as keyof typeof ICONS] ?? BarChart3}
-      {#if tool.configured}
-        <a class="an-card" href={tool.href} target="_blank" rel="noopener noreferrer">
-          <span class="an-icon"><Icon size={20} /></span>
-          <span class="an-name">{tool.name}<ArrowUpRight size={14} class="an-arrow" /></span>
-          <span class="an-blurb">{tool.blurb}</span>
-          <span class="an-cta">Open dashboard</span>
-        </a>
-      {:else}
-        <div class="an-card an-card-off" aria-disabled="true">
-          <span class="an-icon"><Icon size={20} /></span>
-          <span class="an-name">{tool.name}</span>
-          <span class="an-blurb">{tool.blurb}</span>
-          <span class="an-cta">Not configured — add the env var</span>
-        </div>
-      {/if}
-    {/each}
-  </div>
-</section>
+    <ul class="sheet-list">
+      {#each data.tools as tool (tool.id)}
+        {@const Icon = ICONS[tool.id as keyof typeof ICONS] ?? BarChart3}
+        <li>
+          {#if tool.configured}
+            <a class="row" href={tool.href} target="_blank" rel="noopener noreferrer">
+              <span class="row-icon"><Icon size={16} /></span>
+              <span class="row-copy">
+                <span class="row-name">{tool.name}</span>
+                <span class="row-sub">{tool.blurb}</span>
+              </span>
+              <ArrowUpRight size={15} class="row-arrow" />
+            </a>
+          {:else}
+            <div class="row row-off" aria-disabled="true">
+              <span class="row-icon"><Icon size={16} /></span>
+              <span class="row-copy">
+                <span class="row-name">{tool.name}</span>
+                <span class="row-sub">Not configured — add the env var</span>
+              </span>
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+</div>
 
 <style>
-  .an-page { display: grid; gap: 22px; padding: 4px 0 32px; }
-  .an-head { display: grid; gap: 6px; }
-  .an-eyebrow { margin: 0; color: #22d3ee; font-size: .58rem; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; }
-  .an-head h1 { margin: 0; font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; }
-  .an-sub { margin: 0; color: #8b8b8b; font-size: .72rem; }
-
-  .an-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-
-  .an-card {
-    display: grid; gap: 8px; padding: 18px; border: 1px solid rgba(255, 255, 255, .1);
-    border-radius: 16px; background: rgba(20, 20, 22, .72); color: inherit; text-decoration: none;
-    transition: border-color 160ms ease, transform 160ms ease, background 160ms ease;
+  .sheet-wrap { display: flex; justify-content: center; padding: 18px 0 40px; }
+  .sheet {
+    width: 100%; max-width: 460px; overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, .12); border-radius: 16px;
+    background: rgba(18, 18, 20, .92);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .5);
   }
-  .an-card:hover { border-color: rgba(34, 211, 238, .45); background: rgba(24, 24, 27, .9); transform: translateY(-1px); }
-  .an-card-off { opacity: .55; cursor: default; }
-  .an-card-off:hover { border-color: rgba(255, 255, 255, .1); background: rgba(20, 20, 22, .72); transform: none; }
+  .sheet-head { padding: 14px 16px 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+  .sheet-head h2 { margin: 0; font-size: .95rem; font-weight: 750; }
+  .sheet-head p { margin: 2px 0 0; color: #8b8b8b; font-size: .64rem; }
 
-  .an-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: rgba(34, 211, 238, .12); color: #22d3ee; }
-  .an-name { display: flex; align-items: center; gap: 6px; font-size: 1rem; font-weight: 750; }
-  /* The arrow is a child COMPONENT, so the class is not scoped to this file. */
-  :global(.an-arrow) { opacity: .6; }
-  .an-blurb { color: #9a9a9a; font-size: .7rem; line-height: 1.5; }
-  .an-cta { margin-top: 4px; color: #22d3ee; font-size: .66rem; font-weight: 750; letter-spacing: .3px; }
-  .an-card-off .an-cta { color: #8b8b8b; }
+  .sheet-list { display: grid; gap: 2px; margin: 0; padding: 6px; list-style: none; }
+
+  .row {
+    display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 11px;
+    color: inherit; text-decoration: none; transition: background 140ms ease;
+  }
+  .row:hover { background: rgba(255, 255, 255, .05); }
+  .row-off { opacity: .5; }
+  .row-off:hover { background: transparent; }
+
+  .row-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px; background: rgba(34, 211, 238, .12); color: #22d3ee; }
+  .row-copy { display: grid; gap: 2px; min-width: 0; }
+  .row-name { font-size: .8rem; font-weight: 700; }
+  .row-sub { color: #8b8b8b; font-size: .62rem; line-height: 1.4; }
+  :global(.row-arrow) { margin-left: auto; opacity: .55; flex: 0 0 auto; }
 </style>
