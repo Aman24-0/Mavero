@@ -26,7 +26,8 @@ const UMAMI_DASHBOARD =
 export const load: PageServerLoad = async ({ locals }) => {
   await requireAdmin(locals, { redirectTo: '/admin' });
 
-  const posthogHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '');
+  // Ingest host → app host: the dashboard is on eu.posthog.com, not eu.i.posthog.com.
+  const posthogHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '').replace('://i.', '://').replace('://eu.i.', '://eu.');
   // The project id is a private env var (it is only used server-side).
   // Accept either name: the private var is the documented one, the PUBLIC_
   // variant is what an operator sometimes creates by mistake.

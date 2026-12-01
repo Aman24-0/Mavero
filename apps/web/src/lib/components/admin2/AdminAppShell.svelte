@@ -182,7 +182,11 @@
   // Analytics providers for the popup menu. Public env only — the project id is
   // private, so the PostHog entry falls back to the host root when it is absent.
   const analyticsProviders = $derived.by(() => {
-    const phHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '');
+    // PUBLIC_POSTHOG_HOST is the INGEST host (eu.i.posthog.com). The dashboard
+    // lives on the app host (eu.posthog.com) — strip the `i.` label, otherwise
+    // the link 404s.
+    const ingestHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '');
+    const phHost = ingestHost.replace('://i.', '://').replace('://eu.i.', '://eu.');
     const phProject = (publicEnv.PUBLIC_POSTHOG_PROJECT_ID ?? '').trim();
     const clarityId = (publicEnv.PUBLIC_CLARITY_ID ?? '').trim();
     return [
