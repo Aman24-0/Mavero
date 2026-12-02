@@ -27,7 +27,7 @@ import { ResolverError } from './errors';
 /**
  * Default overall budget for one public resolve request (ms).
  *
- * 2026-12-01 — LOWERED from 20s to 7s. Netlify kills a synchronous function at
+ * 2026-12-01 — LOWERED from 20s to 8s. Netlify kills a synchronous function at
  * ~10s; with a 20s resolver budget a slow set of adapters ran 11.8s and the
  * platform killed the function mid-flight, so the page died with "The signal
  * dropped" and the player spinner hung (the #3 report — caught live by the
@@ -38,7 +38,7 @@ import { ResolverError } from './errors';
  * another" instead of a dead page. Partial merges are already tolerated: a
  * group that has not settled by the deadline is simply absent.
  */
-export const RESOLVER_OVERALL_DEADLINE_MS = 7_000;
+export const RESOLVER_OVERALL_DEADLINE_MS = 8_000;
 
 export type ResolutionDeadline = {
   /** True once the deadline has fired. */

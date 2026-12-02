@@ -330,14 +330,35 @@ export class PlaybackManager {
         // Player startup instrumentation: resolver dispatch + response.
         // Milestone names only — never request bodies or URLs.
         markPlayerMilestone('mavero:resolver-request');
-        const response = await this.fetcher('/api/playback/resolve', {
+        // 2026-12-02 — COLD-START RETRY. The first resolve on a cold serverless
+        // instance pays the boot cost on top of the resolver work, so it timed
+        // out (observed 6.6-7.7s) while an immediate retry succeeded in under a
+        // second because the function was warm. One silent retry turns that
+        // "source isn't available" dead-end into a normal first play.
+        let response = await this.fetcher('/api/playback/resolve', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
           signal: controller.signal,
         });
+        let payload = (await response.json()) as { ok?: boolean; source?: unknown; error?: { code?: string; message?: string } };
+        if (!response.ok || !payload.ok || !payload.source) {
+          const firstCode = payload.error?.code ?? '';
+          const retryable = firstCode === 'RESOLUTION_TIMEOUT' || firstCode === 'UPSTREAM_TIMEOUT' || firstCode === '';
+          if (retryable && this.active && sessionId === this.sessionId) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            if (!this.active || sessionId !== this.sessionId) return;
+            markPlayerMilestone('mavero:resolver-retry');
+            response = await this.fetcher('/api/playback/resolve', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+              signal: controller.signal,
+            });
+            payload = (await response.json()) as { ok?: boolean; source?: unknown; error?: { code?: string; message?: string } };
+          }
+        }
         markPlayerMilestone('mavero:resolver-response');
-        const payload = (await response.json()) as { ok?: boolean; source?: unknown; error?: { code?: string; message?: string } };
         if (!this.active || sessionId !== this.sessionId) return;
 
         safeSource = normalizePlayerSource(payload.source);
