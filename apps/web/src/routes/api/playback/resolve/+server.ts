@@ -47,7 +47,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // never an upstream CDN host. No-op unless STREAM_MASKING is armed.
     // Phase 1 alerting: the >9s invocation is the "player stuck / signal
     // dropped" smell, so it reports itself instead of waiting for a screenshot.
-    alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
+    // 2026-12-02 — the fuel gauge: one structured line per resolve so a slow
+    // source is visible in the Netlify function logs instead of guessed at.
+    const totalMs = Date.now() - startedAt;
+    console.info('[resolve-timing]', JSON.stringify({ totalMs, fast: wantsFast, ok: true }));
+    alertSlowRequest('POST /api/playback/resolve', totalMs);
     void recordResolveOutcome('ok');
     return json({ ok: true, source: maskSourceUrls(source) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {

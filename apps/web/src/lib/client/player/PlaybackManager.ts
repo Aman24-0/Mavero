@@ -345,9 +345,21 @@ export class PlaybackManager {
         if (!response.ok || !payload.ok || !payload.source) {
           const firstCode = payload.error?.code ?? '';
           const retryable = firstCode === 'RESOLUTION_TIMEOUT' || firstCode === 'UPSTREAM_TIMEOUT' || firstCode === '';
-          if (retryable && this.active && sessionId === this.sessionId) {
-            await new Promise((resolve) => setTimeout(resolve, 500));
+          // 2026-12-02 — the user must NEVER see "source not available" while a
+          // fallback could still succeed. Two silent attempts:
+          //   1) a quick retry (covers a cold start),
+          //   2) a FULL resolve without the fast flag, so every other source is
+          //      tried (the player keeps showing "Loading player…").
+          // Only after both fail does the error surface.
+          const attempts = [
+            { delay: 500, dropFast: false },
+            { delay: 1200, dropFast: true },
+          ];
+          for (const attempt of attempts) {
+            if (!retryable || !this.active || sessionId !== this.sessionId) break;
+            await new Promise((resolve) => setTimeout(resolve, attempt.delay));
             if (!this.active || sessionId !== this.sessionId) return;
+            if (attempt.dropFast) delete (body as { fast?: boolean }).fast;
             markPlayerMilestone('mavero:resolver-retry');
             response = await this.fetcher('/api/playback/resolve', {
               method: 'POST',
@@ -356,6 +368,7 @@ export class PlaybackManager {
               signal: controller.signal,
             });
             payload = (await response.json()) as { ok?: boolean; source?: unknown; error?: { code?: string; message?: string } };
+            if (response.ok && payload.ok && payload.source) break;
           }
         }
         markPlayerMilestone('mavero:resolver-response');

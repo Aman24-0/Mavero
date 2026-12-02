@@ -313,20 +313,31 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         ),
       ]);
 
+    // 2026-12-02 — FUEL GAUGE. Measure every adapter so the slow one is
+    // identifiable instead of guessed: the numbers land in one structured line
+    // (and in PostHog as `resolve_timing`).
+    const adapterTimings: Record<string, number> = {};
+    const timed = <T,>(label: string, work: Promise<T>): Promise<T> => {
+      const startedAt = Date.now();
+      return work.finally(() => {
+        adapterTimings[label] = Date.now() - startedAt;
+      });
+    };
+
     const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut] = await Promise.allSettled([
       vidsrcEnabled
-        ? withBudget(scrapeVidsrc(
+        ? timed('vidsrc', withBudget(scrapeVidsrc(
             tmdbId,
             context.request.mediaType === 'movie' ? 'movie' : 'tv',
             season,
             episode,
             config
-          ), 'vidsrc')
+          ), 'vidsrc'))
         : Promise.resolve(null),
-      vidstreamEnabled ? withBudget(rivestreamAdapter.resolve(context), 'vidstream') : Promise.resolve(null),
-      vidvelvetEnabled ? withBudget(vidvelvetAdapter.resolve(context), 'vidvelvet') : Promise.resolve(null),
-      vidmoviesEnabled ? withBudget(vidmoviesAdapter.resolve(context), 'vidmovies') : Promise.resolve(null),
-      moonflixEnabled ? withBudget(moonflixAdapter.resolve(context), 'vidflix') : Promise.resolve(null),
+      vidstreamEnabled ? timed('vidstream', withBudget(rivestreamAdapter.resolve(context), 'vidstream')) : Promise.resolve(null),
+      vidvelvetEnabled ? timed('vidvelvet', withBudget(vidvelvetAdapter.resolve(context), 'vidvelvet')) : Promise.resolve(null),
+      vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
+      moonflixEnabled ? timed('vidflix', withBudget(moonflixAdapter.resolve(context), 'vidflix')) : Promise.resolve(null),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
