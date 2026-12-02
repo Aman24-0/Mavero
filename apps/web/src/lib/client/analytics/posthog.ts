@@ -108,6 +108,23 @@ export function posthogIdentified(): boolean {
  * Sends one event. Fire-and-forget: a failed send is swallowed, because losing
  * an analytics event must never be visible to a user.
  */
+/**
+ * Device context. The SDK derives these automatically; on the raw HTTP path we
+ * send them ourselves so dashboards can break down by browser/OS/device and so a
+ * 1-event "user" from a datacentre is obvious at a glance.
+ */
+function deviceContext(): Props {
+  try {
+    const ua = window.navigator?.userAgent ?? '';
+    const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Unknown';
+    const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown';
+    const device = /iPad|Tablet/.test(ua) ? 'Tablet' : /Mobi|Android|iPhone/.test(ua) ? 'Mobile' : 'Desktop';
+    return { $browser: browser, $os: os, $device_type: device };
+  } catch {
+    return {};
+  }
+}
+
 function send(event: string, properties: Props, distinctId?: string): void {
   if (!posthogConfigured() || suppressed()) return;
   const distinct_id = distinctId ?? identifiedId ?? anonId();
@@ -118,6 +135,7 @@ function send(event: string, properties: Props, distinctId?: string): void {
       distinct_id,
       // `$lib` marks the source so PostHog can separate our events from SDK ones.
       $lib: 'mavero-web',
+      ...deviceContext(),
       ...properties,
     },
     timestamp: new Date().toISOString(),
