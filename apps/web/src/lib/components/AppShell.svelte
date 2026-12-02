@@ -687,21 +687,6 @@
       white-space: nowrap;
     }
     .discover-chips a.active { background: #fff; color: #101010; }
-    /* Account control on the topbar right side (≤1024px) — opens the
-       compact Account sheet (Phase 3). */
-      margin-left: auto;
-      width: 40px; height: 40px;
-      border: 1px solid var(--color-border);
-      border-radius: 12px;
-      color: var(--color-text-muted);
-      background: rgba(8, 11, 13, .5);
-      cursor: pointer;
-      transition: color var(--motion-fast), background var(--motion-fast), border-color var(--motion-fast);
-    }
-      border-color: var(--color-primary-border);
-      background: var(--color-primary-soft);
-      box-shadow: var(--glow-primary);
-    }
 
     /* Floating pill bottom nav — the touch composition for phones AND
        tablets (Phase 2: closes the former 641-1024px navigation gap where
