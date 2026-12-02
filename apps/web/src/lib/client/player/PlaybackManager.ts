@@ -317,6 +317,11 @@ export class PlaybackManager {
         // ignore this field. MegaPlay's resolver adapter substitutes the
         // URL path segment based on this value.
         if (request.variant) body.variant = request.variant;
+        // 2026-12-02 — carry the human title so a failure alert can name the
+        // content instead of "tmdb ?". Purely informational: the resolver
+        // ignores unknown fields.
+        const titleHint = (request as { title?: unknown }).title;
+        if (typeof titleHint === 'string' && titleHint.trim()) body.title = titleHint.trim().slice(0, 80);
         // 2026-12-02 — progressive playback: the automatic first attempt asks the
         // resolver for the DEFAULT source on a 3s budget, so playback starts
         // immediately instead of waiting for every source. Manual source switches

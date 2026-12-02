@@ -28,11 +28,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   try {
     // 2026-12-02 — PROGRESSIVE PLAYBACK hook. `fast: true` asks for the DEFAULT
-    // source only, on a 3s budget, so the player can start immediately while the
+    // source only, on a 5.5s budget (the whole resolve keeps its 7s cap), so the
     // full list (all sources) is fetched in a second call. Opt-in: a request
     // without the flag behaves exactly as before.
     const wantsFast = typeof body === 'object' && body !== null && (body as { fast?: unknown }).fast === true;
-    const source = await resolveSource(locals.supabase, body, wantsFast ? { deadlineMs: 3_000 } : {});
+    const source = await resolveSource(locals.supabase, body, wantsFast ? { deadlineMs: 5_500 } : {});
 
     // Phase 9: Missing-media demand tracking. Fire-and-forget — must NOT
     // block or delay the playback response. Only fires when the resolved
@@ -58,7 +58,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // real outage from one slow source for one guest).
     {
       const b = body as { sourceId?: unknown; mediaType?: unknown; tmdbId?: unknown; season?: unknown; episode?: unknown };
-      const sourceLabel = typeof b?.sourceId === 'string' ? b.sourceId : 'default';
+      // The body carries the OPAQUE (encrypted) source id, which is useless in an
+      // alert. Map it to the human name from the trusted config, falling back to
+      // the raw id only when the lookup fails.
+      let sourceLabel = typeof b?.sourceId === 'string' ? b.sourceId : 'default';
+      if (typeof b?.sourceId === 'string') {
+        try {
+          const { loadTrustedConfigForAlert } = await import('$lib/server/resolver/service');
+          sourceLabel = (await loadTrustedConfigForAlert(locals.supabase, body)) ?? sourceLabel;
+        } catch {
+          /* keep the id */
+        }
+      }
       const typeLabel = typeof b?.mediaType === 'string' ? b.mediaType : 'unknown';
       // tmdbId arrives as a NUMBER from the player, and the human title is a
       // separate field — the alert used to read "tmdb ? S2E8" with no name.

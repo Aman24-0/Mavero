@@ -105,6 +105,25 @@ async function loadContent(request: ResolverRequest): Promise<NormalizedMediaIte
   }
 }
 
+/**
+ * 2026-12-02 — alert helper. The resolve request carries the OPAQUE source id, so
+ * an operator-facing alert showed a uuid instead of a source name. This resolves
+ * it against the trusted config, best-effort, and is only ever called on the
+ * ERROR path (never on a successful playback).
+ */
+export async function loadTrustedConfigForAlert(client: ResolverClient, input: unknown): Promise<string | null> {
+  try {
+    const request = parseResolverRequest(input);
+    const config = await loadTrustedConfig(client, request);
+    const wanted = request.sourceId;
+    if (!wanted) return config.source.name ?? null;
+    if (config.source.id === wanted || config.source.slug === wanted) return config.source.name ?? null;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveSource(client: ResolverClient, input: unknown, dependencies: ResolverDependencies = {}, sourceList?: TrustedResolutionConfig[]) {
   const request = parseResolverRequest(input);
 
