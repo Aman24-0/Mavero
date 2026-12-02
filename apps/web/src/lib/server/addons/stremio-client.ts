@@ -92,12 +92,23 @@ export async function fetchAddonStreams(input: {
    *      a different object and fetch fresh,
    *   2. up to three attempts, because an empty body is retryable, not final.
    */
+  /**
+   * 2026-12-03 — EGRESS FALLBACK. The addon answers empty to Netlify's AWS IPs
+   * while the same URL works from a residential connection (the function log
+   * shows 'addon returned no streams' for every title). Attempts therefore go
+   * through our own Cloudflare Worker, which fetches from a different network.
+   */
+  const viaWorker = (target: string): string => {
+    const worker = (process.env.NUVIBOX_PROXY_BASE ?? 'https://ingest.maveroweb.space/addon').trim();
+    return `${worker}${worker.includes('?') ? '&' : '?'}u=${encodeURIComponent(target)}`;
+  };
+
   const attemptFetch = async (attempt: number): Promise<AddonStream[]> => {
     const bust = `${url}${url.includes('?') ? '&' : '?'}cb=${Date.now()}-${attempt}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 6_000);
     try {
-      const response = await fetch(bust, {
+      const response = await fetch(attempt === 0 ? bust : viaWorker(bust), {
         // 2026-12-03 — MIMIC THE BROWSER EXACTLY. The working request from the
         // operator's phone carried this Accept header; the addon sits behind
         // Cloudflare with `cache-control: public, s-maxage=3600`, and the cache
@@ -120,6 +131,11 @@ export async function fetchAddonStreams(input: {
       for (const stream of payload.streams ?? []) {
         // Torrent / external / YouTube entries are not playable in a web player.
         if (!stream.url || !/^https?:\/\//i.test(stream.url)) continue;
+        // 2026-12-03 — HEVC is NOT playable in a browser player. Stremio hides
+        // this by transcoding (/convert-h264/...), which we do not do, so any
+        // H.265 stream is dropped rather than handed to a player that cannot
+        // decode it.
+        if (/\/h265\//i.test(stream.url) || /[?&]codec=h265/i.test(stream.url)) continue;
         const meta = parseStreamMeta(stream.title ?? stream.name ?? '');
         rows.push({
           url: stream.url,
