@@ -4,6 +4,8 @@
   import { afterNavigate } from '$app/navigation';
   import { page, navigating } from '$app/state';
   import AppShell from '$components/AppShell.svelte';
+  import WelcomeSheet from '$components/WelcomeSheet.svelte';
+  import SignupNudge from '$components/SignupNudge.svelte';
   import PwaExperience from '$components/PwaExperience.svelte';
   import PwaBootOverlay from '$components/PwaBootOverlay.svelte';
   import Toast from '$components/Toast.svelte';
@@ -302,6 +304,14 @@
       {@render pageChildren()}
     {/snippet}
   </AppShell>
+
+  <!-- Guest conversion (2026-12-02): the welcome sheet once per browser, and a
+       throttled sign-up nudge above the bottom nav. Both are guests-only and
+       never render on /auth, /admin or the player. -->
+  {#if !data.isAuthenticated}
+    <WelcomeSheet telegramUrl={data.appConfig?.telegramUrl ?? null} />
+    <SignupNudge />
+  {/if}
 {/if}
 
 <!-- Navigation loading indicators — appear during SPA navigation and

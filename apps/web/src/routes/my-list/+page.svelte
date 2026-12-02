@@ -308,6 +308,18 @@
     </div>
   </header>
 
+  <!-- Guest conversion (2026-12-02): a slim, non-blocking prompt for signed-out
+       visitors, sitting just above the filter chips. -->
+  {#if !data.user}
+    <div class="guest-sync-banner">
+      <span class="guest-sync-copy">
+        <strong>Log in to save and sync</strong>
+        <span>Watch progress follows you across devices</span>
+      </span>
+      <a class="guest-sync-cta" href="/auth/sign-in?next=%2Fmy-list">Log in</a>
+    </div>
+  {/if}
+
   <nav class="status-nav" aria-label="Filter My List by status">
     <a class:active={!selectedStatus} class="status-chip all-chip" href="/my-list" aria-current={!selectedStatus ? 'page' : undefined}>
       <ListVideo size={15} /><span>All titles</span><b>{totalCount}</b>
@@ -509,6 +521,20 @@
     box-shadow: var(--glow-primary);
   }
   .select-toggle:disabled { opacity: .5; cursor: not-allowed; }
+
+  .guest-sync-banner {
+    display: flex; align-items: center; gap: 10px; margin: 0 16px 10px;
+    padding: 10px 12px; border: 1px solid rgba(245, 185, 66, .28); border-radius: 12px;
+    background: linear-gradient(180deg, rgba(32, 28, 18, .9), rgba(22, 20, 14, .92));
+  }
+  .guest-sync-copy { display: grid; gap: 1px; min-width: 0; }
+  .guest-sync-copy strong { font-size: .7rem; font-weight: 750; color: #fdf3dc; }
+  .guest-sync-copy span { color: #b8a97f; font-size: .6rem; line-height: 1.35; }
+  .guest-sync-cta {
+    margin-left: auto; flex: 0 0 auto; padding: 7px 13px; border-radius: 9px;
+    background: #f5b942; color: #1a1405; font-size: .64rem; font-weight: 800; text-decoration: none;
+  }
+  .guest-sync-cta:hover { background: #ffc95a; }
 
   .status-nav {
     display: flex; gap: 8px; overflow-x: auto;
