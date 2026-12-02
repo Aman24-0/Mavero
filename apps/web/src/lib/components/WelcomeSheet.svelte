@@ -71,7 +71,7 @@
 
 {#if open}
   <div class="ws-backdrop" role="presentation" onclick={close}></div>
-  <section class="ws-sheet" role="dialog" aria-modal="true" aria-labelledby="ws-title" aria-describedby="ws-body">
+  <div class="ws-sheet" role="dialog" aria-modal="true" aria-labelledby="ws-title" aria-describedby="ws-body">
     <button type="button" class="ws-close" aria-label="Close welcome" onclick={close}>
       <X size={18} />
     </button>
@@ -100,7 +100,7 @@
     {/if}
 
     <button type="button" class="ws-later" onclick={close}>Maybe later</button>
-  </section>
+  </div>
 {/if}
 
 <style>

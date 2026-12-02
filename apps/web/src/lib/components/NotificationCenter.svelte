@@ -202,7 +202,7 @@
 {#if open}
   <div class="notif-portal" use:portal>
     <div class="notif-backdrop" role="presentation" onclick={() => (open = false)}></div>
-    <section class="notif-sheet" role="dialog" aria-modal="true" aria-label="Notifications">
+    <div class="notif-sheet" role="dialog" aria-modal="true" aria-label="Notifications">
     <header class="notif-head">
       <h2>Notifications</h2>
       <div class="notif-head-actions">
@@ -242,7 +242,7 @@
         </article>
       {/each}
     </div>
-    </section>
+    </div>
   </div>
 {/if}
 

@@ -45,12 +45,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { page } from '$app/state';
   import type { Snippet } from 'svelte';
-  import {
-    LayoutGrid, Library, Upload, AlertCircle, HardDrive, RefreshCw,
-    Activity, History, TriangleAlert, Settings, Layers, Download, Puzzle,
-    BarChart3, PanelLeftClose, PanelLeft, ArrowLeft,
-    Search, Command, ArrowRight, Tv, Menu, X, Radar
-  } from 'lucide-svelte';
+  import { LayoutGrid, Library, Upload, AlertCircle, HardDrive, RefreshCw, Activity, History, TriangleAlert, Settings, Layers, Download, Puzzle, BarChart3, PanelLeftClose, PanelLeft, ArrowLeft, Search, Command, ArrowRight, Tv, Menu, X, Radar, Bell } from 'lucide-svelte';
   import AdminCommandMenu from './AdminCommandMenu.svelte';
 
   type NavGroup = {

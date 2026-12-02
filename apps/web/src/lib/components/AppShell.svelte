@@ -637,7 +637,6 @@
   /* ---- Mobile topbar (≤1024px) ---- */
   .topbar { display: none; }
   .mobile-brand { display: none; }
-  .topbar-account { display: none; }
 
   /* ---- Mobile + tablet bottom pill (touch composition) ----
      Hidden by default (desktop); shown + positioned at ≤1024px below. */
@@ -690,8 +689,6 @@
     .discover-chips a.active { background: #fff; color: #101010; }
     /* Account control on the topbar right side (≤1024px) — opens the
        compact Account sheet (Phase 3). */
-    .topbar-account {
-      display: grid; place-items: center;
       margin-left: auto;
       width: 40px; height: 40px;
       border: 1px solid var(--color-border);
@@ -701,15 +698,10 @@
       cursor: pointer;
       transition: color var(--motion-fast), background var(--motion-fast), border-color var(--motion-fast);
     }
-    .topbar-account:hover { color: var(--color-primary); border-color: var(--color-primary-border); }
-    .topbar-account.active {
-      color: var(--color-primary);
       border-color: var(--color-primary-border);
       background: var(--color-primary-soft);
       box-shadow: var(--glow-primary);
     }
-    .topbar-account.active :global(svg) { color: var(--color-primary); }
-    .topbar-account:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
     /* Floating pill bottom nav — the touch composition for phones AND
        tablets (Phase 2: closes the former 641-1024px navigation gap where
@@ -799,6 +791,5 @@
      account-IA pass). No desktop floating chrome remains. */
 
   @media (prefers-reduced-motion: reduce) {
-    .sidebar-link, .sidebar-user, .social-btn, button.brand-lockup, .topbar-account, .mobile-nav a { transition: none; }
   }
 </style>
