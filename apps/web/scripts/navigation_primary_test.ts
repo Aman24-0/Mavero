@@ -135,7 +135,9 @@ assert.match(appShell, /import \{[^}]*\bRadio\b[^}]*\} from 'lucide-svelte'/, 'R
 // entries (the primaryLinks array is still just
 // Discover/Movies/TV Shows/Anime/Live TV).
 assert.doesNotMatch(linksBlock![1], /Bookmark/, 'Bookmark is not a primaryLinks icon (My List is a sub-link of the inline Account section, not a primary nav entry)');
-assert.doesNotMatch(linksBlock![1], /CalendarClock/, 'CalendarClock is not a primaryLinks icon (Upcoming is a sub-link of the inline Account section)');
+// 2026-12-02 — Upcoming IS a pill destination again (CalendarClock), so only
+// the account sub-links stay out of primaryLinks.
+assert.match(linksBlock![1], /CalendarClock/, 'CalendarClock is the Upcoming pill icon');
 assert.doesNotMatch(linksBlock![1], /Settings/, 'Settings is not a primaryLinks icon (Settings is a sub-link of the inline Account section)');
 ok('3. lucide icons wired: Upcoming=CalendarClock, Live TV=Radio, Discover=Compass, Search=Search');
 
