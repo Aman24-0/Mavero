@@ -294,20 +294,39 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // Round 51 — VidFlix (Moonflix API, direct HLS) joins as the SIXTH member,
     // appended LAST. One HLS master per title → one server row (protocol 'hls');
     // the merge is non-blocking. Internal key 'moonflix'.
+    // ── 2026-12-02 — PER-ADAPTER BUDGET (root cause of the slow resolves) ──
+    // The fan-out is concurrent, but Promise.allSettled waits for the SLOWEST
+    // member. One sluggish source therefore ate the entire 7s resolver budget
+    // and the whole request ended in RESOLUTION_TIMEOUT (seen live: "took 7425
+    // ms", code RESOLUTION_TIMEOUT, on titles where four sources were ready in
+    // under a second).
+    //
+    // Each member now gets its own budget and resolves as REJECTED when it
+    // exceeds it, so the fast sources win and the response lands in ~4.5s with
+    // partial results instead of failing entirely.
+    const ADAPTER_BUDGET_MS = 4_500;
+    const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> =>
+      Promise.race([
+        work,
+        new Promise<T>((_resolve, reject) =>
+          setTimeout(() => reject(new Error(`${label} exceeded ${ADAPTER_BUDGET_MS}ms`)), ADAPTER_BUDGET_MS),
+        ),
+      ]);
+
     const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut] = await Promise.allSettled([
       vidsrcEnabled
-        ? scrapeVidsrc(
+        ? withBudget(scrapeVidsrc(
             tmdbId,
             context.request.mediaType === 'movie' ? 'movie' : 'tv',
             season,
             episode,
             config
-          )
+          ), 'vidsrc')
         : Promise.resolve(null),
-      vidstreamEnabled ? rivestreamAdapter.resolve(context) : Promise.resolve(null),
-      vidvelvetEnabled ? vidvelvetAdapter.resolve(context) : Promise.resolve(null),
-      vidmoviesEnabled ? vidmoviesAdapter.resolve(context) : Promise.resolve(null),
-      moonflixEnabled ? moonflixAdapter.resolve(context) : Promise.resolve(null),
+      vidstreamEnabled ? withBudget(rivestreamAdapter.resolve(context), 'vidstream') : Promise.resolve(null),
+      vidvelvetEnabled ? withBudget(vidvelvetAdapter.resolve(context), 'vidvelvet') : Promise.resolve(null),
+      vidmoviesEnabled ? withBudget(vidmoviesAdapter.resolve(context), 'vidmovies') : Promise.resolve(null),
+      moonflixEnabled ? withBudget(moonflixAdapter.resolve(context), 'vidflix') : Promise.resolve(null),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
