@@ -18,7 +18,8 @@
  * player; the raw CDN URL never goes to the browser.
  *
  * Dark by default: with no NUVIBOX_MANIFEST_URL the adapter returns null before
- * any network call, exactly like a disabled source.
+ * any network call, exactly like a disabled source. Every bail-out logs ONE line
+ * with the reason — a silently missing source is impossible to debug otherwise.
  */
 
 import { env } from '$env/dynamic/private';
@@ -48,10 +49,17 @@ export const vidboxAdapter: ProviderAdapter = {
 
   async resolve(context: ResolverContext): Promise<AdapterResult | null> {
     const base = manifestBase();
-    if (!base) return null;
+    if (!base) {
+      // A missing env is invisible otherwise — one line names it.
+      console.info('[vidbox] skip: NUVIBOX_MANIFEST_URL is not set for this deployment');
+      return null;
+    }
 
     const imdbId = imdbIdFrom(context);
-    if (!imdbId) return null;
+    if (!imdbId) {
+      console.info('[vidbox] skip: no IMDb id for this title', JSON.stringify({ tmdb: context.identifiers?.tmdbId ?? null }));
+      return null;
+    }
 
     const isSeries = context.request.mediaType !== 'movie';
     const rows = await fetchAddonStreams({
@@ -64,7 +72,11 @@ export const vidboxAdapter: ProviderAdapter = {
     });
 
     // An empty list is a normal miss ("No sources found"), never an error.
-    if (rows.length === 0) return null;
+    if (rows.length === 0) {
+      console.info('[vidbox] addon returned no streams for', imdbId, isSeries ? `S${context.request.season}E${context.request.episode}` : 'movie');
+      return null;
+    }
+    console.info('[vidbox] streams:', rows.length, 'for', imdbId);
 
     const servers = rows.map((row) => ({
       url: proxied(row.url),
