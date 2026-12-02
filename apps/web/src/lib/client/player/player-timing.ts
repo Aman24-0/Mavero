@@ -27,6 +27,7 @@ export type PlayerTimingMilestone =
   | 'mavero:shell'
   | 'mavero:resolver-request'
   | 'mavero:resolver-response'
+  | 'mavero:resolver-retry'
   | 'mavero:iframe-mounted'
   | 'mavero:iframe-load';
 
