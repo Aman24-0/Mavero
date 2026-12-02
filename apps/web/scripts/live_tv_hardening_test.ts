@@ -209,8 +209,12 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
   }
   // And the end-to-end guarantee: the hostile material never reaches a payload.
   const recorded: Array<Record<string, unknown>> = [];
-  // Phase 3 — same Umami transport stub as §1 (window.umami.track).
   // PostHog is the only transport now — route §3 through the same test sink.
+  // A minimal window is still required: the live-TV adapter only emits in a
+  // browser context (same guard the real app relies on).
+  const globalScope = globalThis as unknown as { window?: unknown };
+  const originalWindow = globalScope.window;
+  globalScope.window = { location: { pathname: '/live-tv' } };
   __setAnalyticsSink((_name, props) => recorded.push(props ?? {}));
   try {
     trackLiveTvError('143', hostile[2]);
@@ -221,6 +225,7 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
     assert.ok(serialized.includes('"error_kind":"unknown"'), 'normalized kind present');
   } finally {
     __setAnalyticsSink(recordS1);
+    globalScope.window = originalWindow;
   }
   ok('error normalization: fixed kinds preserved, hostile errors collapse to unknown, no material leaks');
 }
