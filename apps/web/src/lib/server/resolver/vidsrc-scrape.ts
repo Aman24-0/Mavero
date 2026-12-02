@@ -44,6 +44,7 @@
  */
 
 import { ResolverError } from './errors';
+import { vidboxAdapter } from './vidbox';
 import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
@@ -324,7 +325,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       });
     };
 
-    const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut] = await Promise.allSettled([
+    const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, vbxOut] = await Promise.allSettled([
       vidsrcEnabled
         ? timed('vidsrc', withBudget(scrapeVidsrc(
             tmdbId,
@@ -338,6 +339,9 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       vidvelvetEnabled ? timed('vidvelvet', withBudget(vidvelvetAdapter.resolve(context), 'vidvelvet')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
       moonflixEnabled ? timed('vidflix', withBudget(moonflixAdapter.resolve(context), 'vidflix')) : Promise.resolve(null),
+      // 2026-12-02 — VidBox (Stremio addon). Own adapter file; dark unless
+      // NUVIBOX_MANIFEST_URL is set, and a normal miss returns null.
+      timed('vidbox', withBudget(vidboxAdapter.resolve(context), 'vidbox')).catch(() => null),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
@@ -499,6 +503,17 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       // warn. Every other rejection is a real failure and logs one warn line.
       if (!(reason instanceof ResolverError && reason.code === 'SOURCE_DISABLED')) {
         console.warn('[direct-stream] moonflix merge failed —', reason instanceof Error ? reason.message : String(reason));
+      }
+    }
+
+    // 2026-12-02 — VidBox (Stremio addon) merge. Same non-blocking policy: a
+    // rejected or empty result simply contributes no rows, so a slow addon can
+    // never fail a resolve.
+    const vidboxResult = vbxOut.status === 'fulfilled' ? vbxOut.value : null;
+    if (vidboxResult?.metadata?.servers) {
+      for (const srv of vidboxResult.metadata.servers) {
+        if (servers.length >= 28) break;
+        servers.push({ url: srv.url, label: srv.label, server: srv.server, protocol: srv.protocol });
       }
     }
 
