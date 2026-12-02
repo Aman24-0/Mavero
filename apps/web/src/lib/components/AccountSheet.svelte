@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bookmark, CalendarClock, Settings, X } from 'lucide-svelte';
+  import { Bookmark, Settings, X } from 'lucide-svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getSyncStatus, type SyncStatus } from '$lib/client/progress/cloud';
@@ -265,16 +265,10 @@
       </div>
     </div>
 
-    <!-- The ONLY entries per the plan (LT-1 order): Upcoming + My List +
-         Settings -->
+    <!-- 2026-12-02 — Upcoming left this sheet: it is a primary navigation
+         destination now (Upcoming · Live TV · Discover · Search · Account).
+         The sheet keeps My List + Settings. -->
     <nav class="sheet-menu" aria-label="Account menu">
-      <a class="menu-row" href="/upcoming" onclick={(event) => menuNavigate(event, '/upcoming')}>
-        <span class="menu-icon"><CalendarClock size={17} /></span>
-        <span class="menu-copy">
-          <strong>Upcoming</strong>
-          <small>Movies, shows and anime releasing soon</small>
-        </span>
-      </a>
       <a class="menu-row" href="/my-list" onclick={(event) => menuNavigate(event, '/my-list')}>
         <span class="menu-icon"><Bookmark size={17} /></span>
         <span class="menu-copy">

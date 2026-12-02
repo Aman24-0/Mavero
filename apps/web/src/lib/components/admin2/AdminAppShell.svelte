@@ -142,18 +142,14 @@
         { id: 'livetv', label: 'Live TV', href: '/admin/system/livetv', icon: Tv, matchPrefix: '/admin/system/livetv' },
         { id: 'downloads', label: 'Downloads', href: '/admin/system/downloads', icon: Download, matchPrefix: '/admin/system/downloads' },
         { id: 'integrations', label: 'Add-ons & Extensions', href: '/admin/system/integrations', icon: Puzzle, matchPrefix: '/admin/system/integrations' },
+        // 2026-12-02 — notifications are pushed from here (More sheet + sidebar).
+        { id: 'notifications', label: 'Notifications', href: '/admin/notifications', icon: Bell, matchPrefix: '/admin/notifications' },
       ]
     },
     {
       id: 'people',
       label: 'People',
       items: [
-        {
-          id: 'notifications',
-          label: 'Notifications',
-          href: '/admin/notifications',
-          icon: Bell,
-        },
         {
           id: 'analytics',
           label: 'Analytics',
@@ -515,7 +511,8 @@
       <div class="a2-more-body">
         {#each navGroups as group}
           {#if group.id === 'system'}
-            <p class="a2-more-group-label">{group.label}</p>
+            <!-- 2026-12-02 — the sheet header already reads "Settings"; the
+                 repeated group label underneath was pure duplication. -->
             <nav class="a2-more-list" aria-label={group.label}>
               {#each group.items as item}
                 {@const Icon = item.icon}

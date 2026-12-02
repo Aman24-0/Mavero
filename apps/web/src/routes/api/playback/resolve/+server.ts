@@ -27,7 +27,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
 
   try {
-    const source = await resolveSource(locals.supabase, body);
+    // 2026-12-02 — PROGRESSIVE PLAYBACK hook. `fast: true` asks for the DEFAULT
+    // source only, on a 3s budget, so the player can start immediately while the
+    // full list (all sources) is fetched in a second call. Opt-in: a request
+    // without the flag behaves exactly as before.
+    const wantsFast = typeof body === 'object' && body !== null && (body as { fast?: unknown }).fast === true;
+    const source = await resolveSource(locals.supabase, body, wantsFast ? { deadlineMs: 3_000 } : {});
 
     // Phase 9: Missing-media demand tracking. Fire-and-forget — must NOT
     // block or delay the playback response. Only fires when the resolved
@@ -55,7 +60,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       const b = body as { sourceId?: unknown; mediaType?: unknown; tmdbId?: unknown; season?: unknown; episode?: unknown };
       const sourceLabel = typeof b?.sourceId === 'string' ? b.sourceId : 'default';
       const typeLabel = typeof b?.mediaType === 'string' ? b.mediaType : 'unknown';
-      const titleLabel = typeof b?.tmdbId === 'string' ? `tmdb ${b.tmdbId}` : 'tmdb ?';
+      // tmdbId arrives as a NUMBER from the player, and the human title is a
+      // separate field — the alert used to read "tmdb ? S2E8" with no name.
+      const tmdbRaw = b?.tmdbId as unknown;
+      const tmdbLabel = typeof tmdbRaw === 'number' || (typeof tmdbRaw === 'string' && tmdbRaw.length > 0) ? `tmdb ${tmdbRaw}` : 'tmdb ?';
+      const nameRaw = (b as { title?: unknown })?.title;
+      const titleName = typeof nameRaw === 'string' && nameRaw.trim().length > 0 ? nameRaw.trim().slice(0, 80) : null;
+      const titleLabel = titleName ? `“${titleName}” · ${tmdbLabel}` : tmdbLabel;
       const epLabel = typeof b?.season === 'number' && typeof b?.episode === 'number' ? ` S${b.season}E${b.episode}` : '';
       const user = locals.user;
       // Guests get a stable, non-PII label: the same rate-limit identity the rest

@@ -765,9 +765,9 @@
       padding: env(safe-area-inset-top, 0px) 16px 0;
     }
     .page-shell { padding-bottom: 0; }
-    /* 2026-12-02 — Discover family: clear the chips row (~46px) ON TOP of the
+    /* 2026-12-02 — Discover family: clear the chips row (~22px) ON TOP of the
        normal pill clearance, so the footer and the last card stay reachable. */
-    .app-main main.with-chips { padding-bottom: calc(var(--mobile-nav-clearance, 96px) + 46px); }
+    .app-main main.with-chips { padding-bottom: calc(var(--mobile-nav-clearance, 96px) + 22px); }
 
     /* Phone-size refinements for the shared touch pill: tighter max
        width + compact labels (the tablet range keeps the roomier size). */
