@@ -77,34 +77,60 @@ export async function fetchAddonStreams(input: {
   timeoutMs?: number;
 }): Promise<AddonStream[]> {
   const url = buildStreamUrl(input.base, input.mediaType, input.imdbId, input.season, input.episode);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 6_000);
-  try {
-    const response = await fetch(url, {
-      headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Mavero/1.0)' },
-      signal: controller.signal,
-    });
-    if (!response.ok) return [];
-    const payload = (await response.json()) as {
+
+  /**
+   * 2026-12-03 — CACHED EMPTY RESPONSES (measured, not guessed).
+   *
+   * The addon answers `{"streams":[]}` while its own backend warms up, and it
+   * sends `Cache-Control: public, max-age=300, s-maxage=3600` — so Cloudflare
+   * caches that EMPTY body for up to an hour (`cf-cache-status: HIT`, `age: 114`
+   * were observed). Proof: the same URL returned [] twice and then 15 streams on
+   * the third and fourth try.
+   *
+   * Two defences:
+   *   1. a unique `cb` query param per attempt, which makes the edge treat it as
+   *      a different object and fetch fresh,
+   *   2. up to three attempts, because an empty body is retryable, not final.
+   */
+  const attemptFetch = async (attempt: number): Promise<AddonStream[]> => {
+    const bust = `${url}${url.includes('?') ? '&' : '?'}cb=${Date.now()}-${attempt}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 6_000);
+    try {
+      const response = await fetch(bust, {
+        headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Mavero/1.0)' },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!response.ok) return [];
+      const payload = (await response.json()) as {
       streams?: Array<{ url?: string; name?: string; title?: string; behaviorHints?: { notWebReady?: boolean } }>;
     };
-    const rows: AddonStream[] = [];
-    for (const stream of payload.streams ?? []) {
-      // Torrent / external / YouTube entries are not playable in a web player.
-      if (!stream.url || !/^https?:\/\//i.test(stream.url)) continue;
-      const meta = parseStreamMeta(stream.title ?? stream.name ?? '');
-      rows.push({
-        url: stream.url,
-        name: stream.name ?? '',
-        title: stream.title ?? '',
-        ...meta,
-        notWebReady: stream.behaviorHints?.notWebReady === true,
-      });
+      const rows: AddonStream[] = [];
+      for (const stream of payload.streams ?? []) {
+        // Torrent / external / YouTube entries are not playable in a web player.
+        if (!stream.url || !/^https?:\/\//i.test(stream.url)) continue;
+        const meta = parseStreamMeta(stream.title ?? stream.name ?? '');
+        rows.push({
+          url: stream.url,
+          name: stream.name ?? '',
+          title: stream.title ?? '',
+          ...meta,
+          notWebReady: stream.behaviorHints?.notWebReady === true,
+        });
+      }
+      return rows;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
     }
-    return rows;
-  } catch {
-    return [];
-  } finally {
-    clearTimeout(timer);
+  };
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const rows = await attemptFetch(attempt);
+    if (rows.length > 0) return rows;
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
   }
+  return [];
 }
