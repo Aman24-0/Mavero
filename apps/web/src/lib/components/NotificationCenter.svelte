@@ -170,6 +170,23 @@
     return days === 1 ? 'yesterday' : `${days}d ago`;
   }
 
+  /**
+   * Portal. The bell lives inside the sticky topbar, and that topbar uses
+   * `backdrop-filter` — which makes it a CONTAINING BLOCK for `position: fixed`
+   * descendants. That is why the sheet used to open "above the header" instead of
+   * in front of the page. Moving the node to <body> restores viewport-relative
+   * positioning, so the sheet is always anchored to the bottom and above
+   * everything else.
+   */
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
+
   onMount(() => {
     void load();
   });
@@ -183,8 +200,9 @@
 </button>
 
 {#if open}
-  <div class="notif-backdrop" role="presentation" onclick={() => (open = false)}></div>
-  <section class="notif-sheet" role="dialog" aria-modal="true" aria-label="Notifications">
+  <div class="notif-portal" use:portal>
+    <div class="notif-backdrop" role="presentation" onclick={() => (open = false)}></div>
+    <section class="notif-sheet" role="dialog" aria-modal="true" aria-label="Notifications">
     <header class="notif-head">
       <h2>Notifications</h2>
       <div class="notif-head-actions">
@@ -224,7 +242,8 @@
         </article>
       {/each}
     </div>
-  </section>
+    </section>
+  </div>
 {/if}
 
 <style>
@@ -240,9 +259,10 @@
     font-size: .55rem; font-weight: 800; line-height: 1;
   }
 
-  .notif-backdrop { position: fixed; inset: 0; z-index: 88; background: rgba(0, 0, 0, .55); }
+  .notif-portal { position: static; }
+  .notif-backdrop { position: fixed; inset: 0; z-index: 200; background: rgba(0, 0, 0, .55); }
   .notif-sheet {
-    position: fixed; z-index: 89; left: 50%; transform: translateX(-50%);
+    position: fixed; z-index: 201; left: 50%; transform: translateX(-50%);
     bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     width: min(460px, calc(100vw - 20px)); max-height: min(72vh, 560px);
     display: flex; flex-direction: column;

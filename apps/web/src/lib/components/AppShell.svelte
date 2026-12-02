@@ -95,13 +95,33 @@
   // mobile/tablet topbar + bottom-pill layout. Keeping 1025px avoids a
   // 1px-wide viewport (exactly 1024px) where both media queries would
   // otherwise match and double-render the controls.
+  /**
+   * 2026-12-02 — navigation redesign.
+   *
+   * Bottom pill: Upcoming · Live TV · Discover · Search · Account.
+   * Movies / TV Shows / Anime left the pill and became CHIPS that float just
+   * above it on the Discover family only (see discoverChips below).
+   */
   const primaryLinks = $derived([
+    { label: 'Upcoming', href: '/upcoming', key: '/upcoming', icon: CalendarClock },
+    ...((liveTvAvailable && (isAdmin || livetvNavVisible)) ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : []),
     { label: 'Discover', href: '/discover', key: '/discover', icon: Compass },
-    { label: 'Movies', href: '/movies', key: '/movies', icon: Film },
-    { label: 'TV Shows', href: '/tv-shows', key: '/tv-shows', icon: Tv },
-    { label: 'Anime', href: '/anime', key: '/anime', icon: Sparkles },
-    ...((liveTvAvailable && (isAdmin || livetvNavVisible)) ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : [])
+    { label: 'Search', href: '/search', key: '/search', icon: Search }
   ]);
+
+  /** The Discover family: the chips row is shown on these routes only. */
+  const discoverChips = [
+    { label: 'Movie', href: '/movies', key: '/movies' },
+    { label: 'TV Shows', href: '/tv-shows', key: '/tv-shows' },
+    { label: 'Anime', href: '/anime', key: '/anime' }
+  ] as const;
+
+  const discoverFamily = $derived(
+    currentPath === '/discover' || currentPath.startsWith('/discover/') ||
+      currentPath === '/movies' || currentPath.startsWith('/movies/') ||
+      currentPath === '/tv-shows' || currentPath.startsWith('/tv-shows/') ||
+      currentPath === '/anime' || currentPath.startsWith('/anime/'),
+  );
 
   const isActive = (key: string) => currentPath === key || currentPath.startsWith(`${key}/`);
 
@@ -416,9 +436,11 @@
         <span class="brand-symbol"><Clapperboard size={15} strokeWidth={2.2} /></span>
         <span class="brand-word">MAVERO</span>
       </a>
-      <!-- 2026-12-02 — the mobile topbar shows NOTIFICATIONS in place of search
-           (the search field is still one tap away inside Discover). -->
-      <NotificationCenter authenticated={isAuthenticated} />
+      <!-- 2026-12-02 — header: brand LEFT, notification bell RIGHT. The bell
+           lives in its own right-aligned slot; search moved into the nav pill. -->
+      <div class="topbar-bell">
+        <NotificationCenter authenticated={isAuthenticated} />
+      </div>
     </header>
 
     <main>{@render children()}</main>
@@ -434,6 +456,18 @@
        route: global navigation must never be suppressed by a page
        (the former /settings opt-out is removed along with its
        page-specific Back button). -->
+  <!-- 2026-12-02 — Discover chips: Movie · TV Shows · Anime float just above the
+       pill and exist ONLY on the Discover family. -->
+  {#if discoverFamily}
+    <nav class="discover-chips" aria-label="Discover categories">
+      {#each discoverChips as chip (chip.key)}
+        <a class:active={isActive(chip.key)} href={chip.href} aria-current={isActive(chip.key) ? 'page' : undefined}>
+          {chip.label}
+        </a>
+      {/each}
+    </nav>
+  {/if}
+
   <nav class="mobile-nav" aria-label="Mobile navigation">
       <div class="mobile-nav-inner">
         {#each primaryLinks as link}
@@ -608,6 +642,7 @@
   /* ---- Mobile + tablet bottom pill (touch composition) ----
      Hidden by default (desktop); shown + positioned at ≤1024px below. */
   .mobile-nav { display: none; }
+  .discover-chips { display: none; }
 
   /* ---- Responsive ---- */
   /* Tablet and mobile: hide sidebar, show topbar + bottom pill */
@@ -633,6 +668,26 @@
       background: rgba(5, 7, 8, .88); backdrop-filter: blur(22px);
     }
     .mobile-brand { display: inline-flex; align-items: center; gap: 9px; }
+    /* 2026-12-02 — the bell owns the right edge of the topbar. */
+    .topbar-bell { display: flex; align-items: center; margin-left: auto; }
+
+    /* 2026-12-02 — Discover chips: a floating row directly above the pill.
+       Hidden by default (they only exist on the Discover family), so the
+       desktop rail is untouched. */
+    .discover-chips {
+      position: fixed; z-index: 39; left: 50%; transform: translateX(-50%);
+      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+      display: flex; gap: 7px; padding: 5px;
+      border: 1px solid var(--color-border); border-radius: 999px;
+      background: rgba(8, 11, 13, .92); backdrop-filter: blur(14px);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
+    }
+    .discover-chips a {
+      padding: 7px 15px; border-radius: 999px; text-decoration: none;
+      color: var(--color-text-muted); font-size: .66rem; font-weight: 700;
+      white-space: nowrap;
+    }
+    .discover-chips a.active { background: #fff; color: #101010; }
     /* Account control on the topbar right side (≤1024px) — opens the
        compact Account sheet (Phase 3). */
     .topbar-account {

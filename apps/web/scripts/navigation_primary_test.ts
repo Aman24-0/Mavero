@@ -10,13 +10,14 @@ import { readFileSync } from 'node:fs';
 //   SOURCE     — one primaryLinks array in AppShell feeds BOTH the desktop
 //                side rail and the mobile floating pill. No duplicate
 //                navigation definitions anywhere.
-//   ORDER      — Discover, Movies, TV Shows, Anime, Live TV, Search
+//   ORDER      — Upcoming, Live TV, Discover, Search (+ Account control);
+//                Movies / TV Shows / Anime are the Discover chips
 //                (exact). Live TV takes slot #5 (LiveGT V1, LT-1);
 //                Upcoming left the primary nav and lives in the account
 //                options (sidebar links below Search + the Account sheet).
 //                Movies / TV Shows / Anime are independent
 //                first-class destinations (formerly /discover sub-pages).
-//   ICONS      — Compass, Film, Tv, Sparkles, Radio, Search
+//   ICONS      — CalendarClock, Radio, Compass, Search
 //                (lucide-svelte only).
 //   REMOVALS   — My List and Account are NOT primary destinations anymore.
 //                The account OPTIONS (Upcoming / My List / Settings) render
@@ -79,43 +80,53 @@ ok('1. one primaryLinks source; desktop rail and mobile pill both render from it
 // ============================================================
 // 2. ORDER — exact six destinations in the exact product order
 // ============================================================
+// 2026-12-02 — navigation redesign. The pill is
+//   Upcoming · Live TV · Discover · Search (+ Account as its own control),
+// and Movies / TV Shows / Anime moved to the Discover chips row.
 assert.deepEqual(
   entries.map((e) => e.label),
-  ['Discover', 'Movies', 'TV Shows', 'Anime', 'Live TV'],
-  'labels: Discover, Movies, TV Shows, Anime, Live TV — exact order (Search moved to the header)'
+  ['Upcoming', 'Live TV', 'Discover', 'Search'],
+  'labels: Upcoming, Live TV, Discover, Search — exact order (Account is a separate control)'
 );
 assert.deepEqual(
   entries.map((e) => e.href),
-  ['/discover', '/movies', '/tv-shows', '/anime', '/live-tv'],
-  'hrefs: /discover, /movies, /tv-shows, /anime, /live-tv — exact order'
+  ['/upcoming', '/live-tv', '/discover', '/search'],
+  'hrefs: /upcoming, /live-tv, /discover, /search — exact order'
 );
 assert.deepEqual(
   entries.map((e) => e.key),
-  ['/discover', '/movies', '/tv-shows', '/anime', '/live-tv'],
+  ['/upcoming', '/live-tv', '/discover', '/search'],
   'active-state keys mirror hrefs — exact order'
 );
-assert.equal(entries.length, 5, 'exactly five primary destinations (Search is in the header)');
-assert.equal(entries[1].label, 'Movies', 'Movies is second');
-assert.equal(entries[2].label, 'TV Shows', 'TV Shows is third');
-assert.equal(entries[3].label, 'Anime', 'Anime is fourth');
-// LT-1 — Live TV is EXACTLY #5, Search stays #6, Upcoming is gone.
-assert.equal(entries[4].label, 'Live TV', 'Live TV is exactly #5');
-assert.equal(entries[4].href, '/live-tv', 'Live TV targets /live-tv');
-assert.ok(!entries.some((e) => e.label === 'Upcoming'), 'Upcoming is NOT a primary navigation destination');
-assert.ok(!entries.some((e) => e.href === '/upcoming'), 'no primary entry points at /upcoming');
-ok('2. exact five entries, exact order, exact hrefs (Live TV #5, Upcoming removed, Search in header)');
+assert.equal(entries.length, 4, 'exactly four link destinations + the Account control');
+assert.ok(!entries.some((e) => e.label === 'Movies'), 'Movies is NOT a pill destination any more');
+assert.ok(!entries.some((e) => e.label === 'TV Shows'), 'TV Shows is NOT a pill destination any more');
+assert.ok(!entries.some((e) => e.label === 'Anime'), 'Anime is NOT a pill destination any more');
+ok('2. exact four link entries in the new order (Movies/TV Shows/Anime became chips)');
+
+// The Discover chips carry the three collection routes, in the same order.
+const chipsBlock = appShell.match(/const discoverChips = \[([\s\S]*?)\] as const;/);
+assert.ok(chipsBlock, 'AppShell defines a discoverChips array');
+const chipLabels = [...chipsBlock[1].matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
+const chipHrefs = [...chipsBlock[1].matchAll(/href: '([^']+)'/g)].map((m) => m[1]);
+assert.deepEqual(chipLabels, ['Movie', 'TV Shows', 'Anime'], 'chips: Movie, TV Shows, Anime');
+assert.deepEqual(chipHrefs, ['/movies', '/tv-shows', '/anime'], 'chip hrefs point at the three collections');
+assert.match(appShell, /\{#if discoverFamily\}[\s\S]*?discover-chips/, 'the chips render only on the Discover family');
+ok('2b. Discover chips: Movie / TV Shows / Anime above the pill, Discover family only');
 
 // ============================================================
 // 3. ICONS — lucide-svelte only, correct icon per destination
 // ============================================================
 assert.deepEqual(
   entries.map((e) => e.icon),
-  ['Compass', 'Film', 'Tv', 'Sparkles', 'Radio'],
-  'icons: Compass, Film, Tv, Sparkles, Radio'
+  ['CalendarClock', 'Radio', 'Compass', 'Search'],
+  'icons: CalendarClock, Radio, Compass, Search'
 );
-assert.match(appShell, /import \{[^}]*Film[^}]*\} from 'lucide-svelte'/, 'Film imported from lucide-svelte');
-assert.match(appShell, /import \{[^}]*\bTv\b[^}]*\} from 'lucide-svelte'/, 'Tv imported from lucide-svelte');
-assert.match(appShell, /import \{[^}]*Sparkles[^}]*\} from 'lucide-svelte'/, 'Sparkles imported from lucide-svelte');
+// 2026-12-02 — Film / Tv / Sparkles left the pill (they belong to the chips),
+// so only the four pill icons are asserted here.
+assert.match(appShell, /import \{[^}]*CalendarClock[^}]*\} from 'lucide-svelte'/, 'CalendarClock imported (Upcoming)');
+assert.match(appShell, /import \{[^}]*Compass[^}]*\} from 'lucide-svelte'/, 'Compass imported (Discover)');
+assert.match(appShell, /import \{[^}]*\bSearch\b[^}]*\} from 'lucide-svelte'/, 'Search imported (Search)');
 assert.match(appShell, /import \{[^}]*\bRadio\b[^}]*\} from 'lucide-svelte'/, 'Radio imported from lucide-svelte (Live TV icon)');
 // TV-UX pass 5 (test pass 5, bug 9) + the 2026-11 account-IA pass: Bookmark
 // + CalendarClock + Settings return to AppShell — they are the icons for
@@ -126,7 +137,7 @@ assert.match(appShell, /import \{[^}]*\bRadio\b[^}]*\} from 'lucide-svelte'/, 'R
 assert.doesNotMatch(linksBlock![1], /Bookmark/, 'Bookmark is not a primaryLinks icon (My List is a sub-link of the inline Account section, not a primary nav entry)');
 assert.doesNotMatch(linksBlock![1], /CalendarClock/, 'CalendarClock is not a primaryLinks icon (Upcoming is a sub-link of the inline Account section)');
 assert.doesNotMatch(linksBlock![1], /Settings/, 'Settings is not a primaryLinks icon (Settings is a sub-link of the inline Account section)');
-ok('3. lucide icons wired: Discover=Compass, Movies=Film, TV Shows=Tv, Anime=Sparkles, Live TV=Radio, Search=Search');
+ok('3. lucide icons wired: Upcoming=CalendarClock, Live TV=Radio, Discover=Compass, Search=Search');
 
 // ============================================================
 // 4. REMOVALS — My List / Account are not primary nav destinations;
