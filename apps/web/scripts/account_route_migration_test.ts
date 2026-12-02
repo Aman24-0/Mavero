@@ -132,7 +132,10 @@ const labels = [...linksBlock![1].matchAll(/label: '([^']+)'/g)].map((m) => m[1]
 // Search (Account is its own control); Movies/TV Shows/Anime became chips.
 assert.deepEqual(labels, ['Upcoming', 'Live TV', 'Discover', 'Search'], 'R-2: primary nav is Upcoming · Live TV · Discover · Search');
 assert.match(appShell, /\.\.\.\(\(liveTvAvailable && \(isAdmin \|\| livetvNavVisible\)\) \?\s*\[\{ label: 'Live TV'[\s\S]{0,200}\] : \[\]\)/, 'R-2: Live TV is conditionally included via the liveTvAvailable + nav-visibility gate');
-assert.match(appShell, /class="topbar-account"/, 'the mobile/tablet topbar search control exists');
+// 2026-12-02 — the topbar right slot holds the NOTIFICATION BELL now; search
+// moved into the bottom pill.
+assert.match(appShell, /class="topbar-bell"/, 'the mobile/tablet topbar bell slot exists');
+assert.match(appShell, /<NotificationCenter /, 'the bell renders the NotificationCenter component');
 assert.doesNotMatch(appShell, /class="sidebar-account"/, 'the desktop Account chip is REMOVED from the sidebar (2026-11 account-IA pass — the user chip + the account option nav links replace it)');
 assert.match(appShell, /class="sidebar-user"/, 'the sidebar USER CHIP exists INSIDE the sidebar bottom (an /account link — the account page stays reachable on desktop)');
 assert.match(appShell, /aria-haspopup="dialog"/, 'the pill account control opens the Account sheet (dialog)');

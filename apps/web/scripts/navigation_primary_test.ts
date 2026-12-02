@@ -153,7 +153,7 @@ assert.doesNotMatch(linksBlock![1], /\/account/, 'primaryLinks carries no /accou
 // .sidebar-link entries below Search on EVERY build, the standalone
 // .sidebar-toggle is deleted (the brand lockup owns the collapse on web),
 // and the sidebar bottom carries the USER CHIP (an /account link):
-assert.match(appShell, /class="topbar-account"/, 'mobile/tablet topbar search control exists (≤1024px)');
+assert.match(appShell, /class="topbar-bell"/, 'mobile/tablet topbar bell slot exists (≤1024px)');
 assert.doesNotMatch(appShell, /class="sidebar-account"/, 'the desktop Account chip is REMOVED from the sidebar (the user chip replaces it)');
 assert.doesNotMatch(appShell, /class="sidebar-toggle"/, 'no standalone sidebar-toggle button on any build (the brand lockup owns the collapse on web)');
 assert.doesNotMatch(appShell, /class="header-account"/, 'the floating top-right header chip is REMOVED (Search moved into the sidebar)');
