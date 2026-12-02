@@ -512,7 +512,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const vidboxResult = vbxOut.status === 'fulfilled' ? vbxOut.value : null;
     if (vidboxResult?.metadata?.servers) {
       for (const srv of vidboxResult.metadata.servers) {
-        if (servers.length >= 28) break;
+        if (servers.length >= 48) break;
         servers.push({ url: srv.url, label: srv.label, server: srv.server, protocol: srv.protocol });
       }
     }
@@ -526,7 +526,8 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const vidvelvetCount = servers.filter((s) => s.server === 'VidVelvet').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
     const moonflixCount = servers.filter((s) => s.server === 'VidFlix').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', moonflixCount, ')');
+    const vidboxCount = servers.filter((s) => s.server === 'VidBox').length;
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, 'VidBox:', vidboxCount, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', moonflixCount, ')');
 
     // Round 36 — determine the primary URL. If Vidsrc is available, use its
     // first source. If only Vidstream is available, use the first Vidstream
