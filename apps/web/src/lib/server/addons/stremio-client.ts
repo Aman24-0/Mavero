@@ -98,7 +98,17 @@ export async function fetchAddonStreams(input: {
     const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 6_000);
     try {
       const response = await fetch(bust, {
-        headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Mavero/1.0)' },
+        // 2026-12-03 — MIMIC THE BROWSER EXACTLY. The working request from the
+        // operator's phone carried this Accept header; the addon sits behind
+        // Cloudflare with `cache-control: public, s-maxage=3600`, and the cache
+        // key varies on Accept — an `application/json` request hits a DIFFERENT
+        // object, which was the cached empty one. Same headers, same object.
+        headers: {
+          accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+          'accept-language': 'en-US,en;q=0.9',
+          'user-agent': 'Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+          referer: 'https://m.nuvibox.workers.dev/',
+        },
         cache: 'no-store',
         signal: controller.signal,
       });
