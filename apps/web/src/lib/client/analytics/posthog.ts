@@ -47,9 +47,31 @@ export function posthogConfigured(): boolean {
   return apiKey().length > 0;
 }
 
+/**
+ * TRUE when this page must NOT send analytics. Four gates, in order of impact:
+ *
+ *   1. SSR / no window.
+ *   2. /admin/* — the control surface is not product traffic.
+ *   3. NON-PRODUCTION HOSTS (deploy previews, *.netlify.app, *.workers.dev,
+ *      localhost). Preview deploys were inflating the numbers with our own
+ *      builds; only the real domain counts.
+ *   4. AUTOMATION — `navigator.webdriver` plus the user-agent markers used by
+ *      Lighthouse/PageSpeed, headless Chrome and crawlers. These run real JS from
+ *      datacentres (mostly US), so without this gate they look exactly like
+ *      users. Clarity already drops them; PostHog does not.
+ */
+const PROD_HOSTS = new Set(['maveroweb.space', 'www.maveroweb.space']);
+const BOT_UA = /bot|crawler|spider|headless|lighthouse|pagespeed|prerender|phantom|slurp|bingpreview|facebookexternalhit|whatsapp|telegram/i;
+
 function suppressed(): boolean {
   if (typeof window === 'undefined') return true;
-  return window.location?.pathname.indexOf('/admin') === 0;
+  const { pathname, hostname } = window.location ?? { pathname: '', hostname: '' };
+  if (pathname.indexOf('/admin') === 0) return true;
+  if (!PROD_HOSTS.has(hostname)) return true;
+  const nav = window.navigator as Navigator | undefined;
+  if (nav?.webdriver === true) return true;
+  if (BOT_UA.test(nav?.userAgent ?? '')) return true;
+  return false;
 }
 
 function uuid(): string {

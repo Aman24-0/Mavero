@@ -74,7 +74,10 @@
           // 2026-12-01 — Microsoft Clarity (recordings + heatmaps). Privacy
           // first: every input is masked, and it only loads when the id exists.
           var clarityId = '%sveltekit.env.PUBLIC_CLARITY_ID%';
-          if (!isAdminSurface && clarityId && clarityId.indexOf('sveltekit') === -1) {
+          // Production domain only — preview deploys and automation are not users.
+          var isProdHost = location.hostname === 'maveroweb.space' || location.hostname === 'www.maveroweb.space';
+          var isBot = navigator.webdriver === true || /bot|crawler|spider|headless|lighthouse|pagespeed/i.test(navigator.userAgent || '');
+          if (!isAdminSurface && isProdHost && !isBot && clarityId && clarityId.indexOf('sveltekit') === -1) {
             (function (c, l, a, r, i, t, y) {
               c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
               t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i;
