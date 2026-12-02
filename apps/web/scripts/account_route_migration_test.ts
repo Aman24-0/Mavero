@@ -128,7 +128,9 @@ ok('6. Upcoming back-pill removed (Account sheet destination since LT-1); Upcomi
 const linksBlock = appShell.match(/const primaryLinks = \$derived\(\[([\s\S]*?)\]\);/);
 assert.ok(linksBlock, 'AppShell still defines primaryLinks (R-2: now $derived for the liveTvAvailable gate)');
 const labels = [...linksBlock![1].matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
-assert.deepEqual(labels, ['Discover', 'Movies', 'TV Shows', 'Anime', 'Live TV'], 'R-2: primary nav contains the five link labels (Search moved to the header; Live TV is conditional)');
+// 2026-12-02 — navigation redesign: the pill is Upcoming · Live TV · Discover ·
+// Search (Account is its own control); Movies/TV Shows/Anime became chips.
+assert.deepEqual(labels, ['Upcoming', 'Live TV', 'Discover', 'Search'], 'R-2: primary nav is Upcoming · Live TV · Discover · Search');
 assert.match(appShell, /\.\.\.\(\(liveTvAvailable && \(isAdmin \|\| livetvNavVisible\)\) \?\s*\[\{ label: 'Live TV'[\s\S]{0,200}\] : \[\]\)/, 'R-2: Live TV is conditionally included via the liveTvAvailable + nav-visibility gate');
 assert.match(appShell, /class="topbar-account"/, 'the mobile/tablet topbar search control exists');
 assert.doesNotMatch(appShell, /class="sidebar-account"/, 'the desktop Account chip is REMOVED from the sidebar (2026-11 account-IA pass — the user chip + the account option nav links replace it)');
