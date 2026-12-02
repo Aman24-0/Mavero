@@ -70,7 +70,8 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
   type Recorded = { name: string; props: Record<string, unknown> };
   const recorded: Recorded[] = [];
   // PostHog is the only transport now; assert through the analytics sink.
-  __setAnalyticsSink((name, props) => recorded.push({ name, props: props ?? {} } as Recorded));
+  const recordS1 = (name: string, props?: Record<string, unknown>) => recorded.push({ name, props: props ?? {} } as Recorded);
+  __setAnalyticsSink(recordS1);
   // Phase 3 (Umami Cloud migration) — the adapter now emits through the
   // Umami transport (window.umami.track) instead of the dispatcher. The
   // stub installs the same shape the real Umami Cloud script exposes.
@@ -209,15 +210,8 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
   // And the end-to-end guarantee: the hostile material never reaches a payload.
   const recorded: Array<Record<string, unknown>> = [];
   // Phase 3 — same Umami transport stub as §1 (window.umami.track).
-  const globalScope = globalThis as unknown as { window?: unknown };
-  const originalWindow = globalScope.window;
-  globalScope.window = {
-    umami: {
-      track: (_name: string, props?: Record<string, unknown>) => {
-        recorded.push(props ?? {});
-      }
-    }
-  };
+  // PostHog is the only transport now — route §3 through the same test sink.
+  __setAnalyticsSink((_name, props) => recorded.push(props ?? {}));
   try {
     trackLiveTvError('143', hostile[2]);
     trackLiveTvError('143', hostile[3]);
@@ -226,7 +220,7 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
     assert.ok(!serialized.includes('deadbeef'), 'no ClearKey material');
     assert.ok(serialized.includes('"error_kind":"unknown"'), 'normalized kind present');
   } finally {
-    globalScope.window = originalWindow;
+    __setAnalyticsSink(recordS1);
   }
   ok('error normalization: fixed kinds preserved, hostile errors collapse to unknown, no material leaks');
 }
