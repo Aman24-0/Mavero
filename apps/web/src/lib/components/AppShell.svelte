@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { Compass, Search, UserRound, Clapperboard, Film, Sparkles, Tv, Radio, Bookmark, CalendarClock, Settings } from 'lucide-svelte';
   import AccountSheet from '$components/AccountSheet.svelte';
+  import NotificationCenter from '$components/NotificationCenter.svelte';
   import { haptic } from '$lib/client/haptics';
   // TV-UX pass (widget build only): the sidebar AUTO-EXPANDS when TV focus
   // enters it and AUTO-COLLAPSES back to the icon rail when focus returns to
@@ -415,15 +416,9 @@
         <span class="brand-symbol"><Clapperboard size={15} strokeWidth={2.2} /></span>
         <span class="brand-word">MAVERO</span>
       </a>
-      <a
-        class:active={isActive('/search')}
-        class="topbar-account"
-        href="/search"
-        aria-label="Search"
-        aria-current={isActive('/search') ? 'page' : undefined}
-      >
-        <Search size={20} strokeWidth={isActive('/search') ? 2.3 : 1.8} />
-      </a>
+      <!-- 2026-12-02 — the mobile topbar shows NOTIFICATIONS in place of search
+           (the search field is still one tap away inside Discover). -->
+      <NotificationCenter authenticated={isAuthenticated} />
     </header>
 
     <main>{@render children()}</main>

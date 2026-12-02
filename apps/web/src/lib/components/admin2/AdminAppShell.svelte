@@ -154,6 +154,12 @@
       label: 'People',
       items: [
         {
+          id: 'notifications',
+          label: 'Notifications',
+          href: '/admin/notifications',
+          icon: Bell,
+        },
+        {
           id: 'analytics',
           label: 'Analytics',
           // PostHog (product analytics) and Clarity (recordings/heatmaps).

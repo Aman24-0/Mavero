@@ -14,6 +14,62 @@ export type Database = {
   }
   public: {
     Tables: {
+      // 2026-12-02 — in-app notifications (20261202000000_app_notifications.sql).
+      app_notifications: {
+        Row: {
+          id: string
+          title: string
+          body: string
+          level: string
+          link_url: string | null
+          link_label: string | null
+          published_at: string
+          expires_at: string | null
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          title: string
+          body: string
+          level?: string
+          link_url?: string | null
+          link_label?: string | null
+          published_at?: string
+          expires_at?: string | null
+          created_by?: string | null
+          created_at?: string
+        }
+        Update: {
+          title?: string
+          body?: string
+          level?: string
+          link_url?: string | null
+          link_label?: string | null
+          published_at?: string
+          expires_at?: string | null
+        }
+        Relationships: []
+      }
+      app_notification_state: {
+        Row: {
+          user_id: string
+          notification_id: string
+          seen_at: string | null
+          dismissed_at: string | null
+        }
+        Insert: {
+          user_id: string
+          notification_id: string
+          seen_at?: string | null
+          dismissed_at?: string | null
+        }
+        Update: {
+          seen_at?: string | null
+          dismissed_at?: string | null
+        }
+        Relationships: []
+      }
       device_pairing_requests: {
         Row: {
           id: string
