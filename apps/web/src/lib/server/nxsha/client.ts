@@ -121,7 +121,15 @@ export async function fetchServers(input: {
     payload.episode = Number(input.episode ?? 1);
   }
   const raw = await callApi<NxshaServer[] | { servers?: NxshaServer[] }>('servers', payload, refererFor(input.type, input.tmdbId, input.season, input.episode));
+  if (raw === null) {
+    console.info('[nxsha] servers: API call or decrypt FAILED for', input.type, input.tmdbId);
+    return [];
+  }
   const list = Array.isArray(raw) ? raw : (raw?.servers ?? []);
+  if (list.length > 0) {
+    // Field names come from the provider, so log one sample rather than guessing.
+    console.info('[nxsha] server sample:', JSON.stringify(list[0]).slice(0, 220));
+  }
   const clean = list.filter((entry) => typeof entry?.provider === 'string');
   if (clean.length > 0) cacheSet(key, clean);
   return clean;

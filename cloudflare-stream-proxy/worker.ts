@@ -552,6 +552,11 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                 // so ad-blockers (which block *.posthog.com) cannot silently drop
                 // 10-25% of events. Same-origin to us, no token, no allowlist:
                 // the destination is hard-coded, so it can never be an open proxy.
+                // 2026-12-03 — declared BEFORE the /ingest/ branch. It used to sit
+                // after it, so every request hit the temporal dead zone:
+                //   ReferenceError: Cannot access 'url' before initialization
+                // That 502'd Vidsrc, Vidstream and VidVelvet (all proxied here).
+                const url = new URL(request.url);
                 if (url.pathname.startsWith('/ingest/')) {
                         const upstreamPath = url.pathname.slice('/ingest'.length);
                         const target = `https://eu.i.posthog.com${upstreamPath}${url.search}`;
@@ -578,7 +583,6 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                 }
                 const isHead = request.method === 'HEAD';
 
-                const url = new URL(request.url);
                 // 2026-11 round 36 — opaque target param: ?e=<base64url(url)>
                 // keeps the real upstream URL out of plain sight in DevTools
                 // (Rivestream/CDN URLs). ?u= (plain) is unchanged.
