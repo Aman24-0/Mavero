@@ -341,7 +341,7 @@ function section_registry(): void {
   const unifiedSql = read(`supabase/migrations/${unifiedMigration}`);
   const unifiedSqlNoComments = unifiedSql.replace(/--[^\n]*/g, '');
   ok(
-    added.length === 36
+    added.length === 37
       && added.includes(migrationName)
       && added.includes(phase2Migration)
       && added.includes(phase3Migration)
