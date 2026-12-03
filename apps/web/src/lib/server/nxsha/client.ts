@@ -87,11 +87,31 @@ async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, u
         }
         return null;
       }
-      if (!response.ok) return null;
-      const body = (await response.json()) as { _hash?: string };
-      if (!body?._hash) return null;
-      return decryptPayload<T>(body._hash, key);
-    } catch {
+      if (!response.ok) {
+        console.info('[nxsha] api', path, 'HTTP', response.status);
+        return null;
+      }
+      const text = await response.text();
+      let body: { _hash?: string } = {};
+      try {
+        body = JSON.parse(text) as { _hash?: string };
+      } catch {
+        console.info('[nxsha] api', path, 'non-JSON body:', text.slice(0, 120));
+        return null;
+      }
+      if (!body?._hash) {
+        console.info('[nxsha] api', path, 'no _hash, body:', text.slice(0, 120));
+        return null;
+      }
+      const decrypted = decryptPayload<T>(body._hash, key);
+      if (decrypted === null) {
+        console.info('[nxsha] decrypt FAILED — hash length', body._hash.length, 'prefix', body._hash.slice(0, 16));
+      }
+      return decrypted;
+    } catch (error) {
+      if (attempt === 2) {
+        console.info('[nxsha] api', path, 'fetch threw:', error instanceof Error ? error.message : String(error));
+      }
       if (attempt < 2) {
         await new Promise((resolve) => setTimeout(resolve, 1_000 * (attempt + 1)));
         continue;
