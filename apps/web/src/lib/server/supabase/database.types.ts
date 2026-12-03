@@ -2103,6 +2103,28 @@ export type Database = {
         }
         Relationships: []
       }
+      // 2026-12-03 — Nxsha scraper admin toggles (Part B).
+      nxsha_scrapers: {
+        Row: {
+          scraper_id: string
+          enabled: boolean
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          scraper_id: string
+          enabled?: boolean
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          scraper_id?: string
+          enabled?: boolean
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       app_config: {
         Row: {
           id: number
@@ -2113,6 +2135,7 @@ export type Database = {
           scraper_vidsrc_cdn_domains: string | null
           scraper_enabled: boolean
           livetv_indian_proxy_url: string | null
+          direct_stream_nxsha_enabled: boolean
         }
         Insert: {
           id?: number
@@ -2123,6 +2146,7 @@ export type Database = {
           scraper_vidsrc_cdn_domains?: string | null
           scraper_enabled?: boolean
           livetv_indian_proxy_url?: string | null
+          direct_stream_nxsha_enabled?: boolean
         }
         Update: {
           id?: number
@@ -2133,6 +2157,7 @@ export type Database = {
           scraper_vidsrc_cdn_domains?: string | null
           scraper_enabled?: boolean
           livetv_indian_proxy_url?: string | null
+          direct_stream_nxsha_enabled?: boolean
         }
         Relationships: []
       }

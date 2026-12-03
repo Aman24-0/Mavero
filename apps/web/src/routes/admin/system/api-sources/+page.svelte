@@ -44,7 +44,33 @@
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
-  const VALID_TABS = new Set(['providers', 'sources', 'categories']);
+  const VALID_TABS = new Set(['providers', 'sources', 'categories', 'directstream']);
+
+  // Part B — Nxsha scraper display map + CDN host hints (read-only).
+  // Mirrors NXSHA_NAMES in lib/server/resolver/nxsha.ts (cannot import a
+  // server module into a component).
+  const NXSHA_NAMES_UI: Record<string, string> = {
+    nitro: 'VidNight', castle: 'VidCat', streamflix: 'VidFly', purstream: 'VidPure',
+    vixolity: 'VidVix', awsind: 'VidAuto', bdxs: 'VidBlue', stvv: 'VidTV',
+    ophim: 'VidOpen', zoko: 'VidAni', 'em-8': 'Vid4K', mahalala: 'VidMate',
+    watchout: 'VidWatch', 'showbox-online': 'Febbox',
+  };
+  const NXSHA_HOSTS: Record<string, string> = {
+    nitro: 'wts.itsnitrox.tech',
+    castle: '*.workers.dev',
+    streamflix: '*.workers.dev',
+    purstream: 'free.finepulfe.xyz',
+    vixolity: '*.workers.dev',
+    awsind: 'lizer123.site',
+    bdxs: '—',
+    stvv: '—',
+    ophim: 'a.kvp1202.com',
+    zoko: '—',
+    'em-8': '—',
+    mahalala: 'macdn.hakunaymatata.com',
+    watchout: '*.contentpublishing.site',
+    'showbox-online': 'febbox.com',
+  };
   // svelte-ignore state_referenced_locally
   let currentTab = $state<string>(VALID_TABS.has(data.initialTab) ? data.initialTab : 'providers');
 
@@ -446,6 +472,7 @@
 
   const sourcesListEntries = $derived(
     (data.sources as any[])
+      .filter((source) => !source.slug?.startsWith('direct-stream'))
       .slice()
       .sort((a, b) => (a.ordering ?? 0) - (b.ordering ?? 0))
       .map((source) => ({ id: source.id, savedPosition: source.ordering ?? 0 })),
@@ -554,7 +581,7 @@
   function assignableSourcesForCategory(categoryId: string): any[] {
     void categoryId; // the rule is GLOBAL — kept for call-site symmetry
     const assignedAnywhere = new Set((data.sourceCategories as any[]).map((sc) => sc.source_id));
-    return (data.sources as any[]).filter((candidate) => !assignedAnywhere.has(candidate.id));
+    return (data.sources as any[]).filter((candidate) => !assignedAnywhere.has(candidate.id) && !candidate.slug?.startsWith('direct-stream'));
   }
 
   function sourceCountForCategory(categoryId: string): number {
@@ -630,6 +657,7 @@
   const tabs = [
     { id: 'providers', label: 'Providers' },
     { id: 'sources', label: 'Sources' },
+    { id: 'directstream', label: 'DirectStream' },
     { id: 'categories', label: 'Categories' },
   ];
 </script>
@@ -921,6 +949,95 @@
           {/each}
         </div>
       {/if}
+    {:else if currentTab === 'directstream'}
+      <!-- Part B — DirectStream tab -->
+      <div class="a2-ds-sections">
+        <!-- (1) DirectStream servers -->
+        <section class="a2-ds-section">
+          <h3 class="a2-ds-section-title"><Server size={14} /> DirectStream servers</h3>
+          <p class="a2-field-hint">Toggle the five built-in DirectStream sources. These run inside the vidsrc-scrape adapter fan-out.</p>
+          <div class="a2-ds-rows">
+            {#each [
+              { name: 'Vidsrc', key: 'vidsrc', enabled: data.dsConfig.vidsrcEnabled },
+              { name: 'Vidstream', key: 'vidstream', enabled: data.dsConfig.vidstreamEnabled },
+              { name: 'VidVelvet', key: 'vidvelvet', enabled: data.dsConfig.vidvelvetEnabled },
+              { name: 'VidMovies', key: 'vidmovies', enabled: data.dsConfig.vidmoviesEnabled },
+              { name: 'VidFlix', key: 'moonflix', enabled: data.dsConfig.moonflixEnabled },
+            ] as server (server.key)}
+              <div class="a2-ds-row">
+                <span class="a2-ds-row-name">{server.name}</span>
+                <span class="a2-ds-row-key">{server.key}</span>
+                <form method="POST" action="?/toggleDSServer">
+                  <input type="hidden" name="key" value={server.key} />
+                  <input type="hidden" name="enabled" value={server.enabled ? 'false' : 'true'} />
+                  <button type="submit" class="a2-toggle-btn" class:off={!server.enabled}>
+                    <Power size={13} /> {server.enabled ? 'ON' : 'OFF'}
+                  </button>
+                </form>
+              </div>
+            {/each}
+          </div>
+        </section>
+
+        <!-- (2) Nxsha scrapers (14 rows) -->
+        <section class="a2-ds-section">
+          <h3 class="a2-ds-section-title"><Layers size={14} /> Nxsha scrapers</h3>
+          <p class="a2-field-hint">14 scrapers, individually switchable. Each becomes its own server group in the player.</p>
+          <div class="a2-ds-rows">
+            {#each Object.entries(NXSHA_NAMES_UI) as [id, name] (id)}
+              {@const scraper = (data.nxshaScrapers as any[])?.find((s) => s.scraper_id === id)}
+              {@const enabled = scraper ? scraper.enabled : true}
+              {@const host = NXSHA_HOSTS[id] ?? '—'}
+              {@const locked = id === 'showbox-online'}
+              <div class="a2-ds-row">
+                <span class="a2-ds-row-name">{name}</span>
+                <span class="a2-ds-row-key">{id}</span>
+                <span class="a2-ds-row-host">{host}</span>
+                {#if locked}
+                  <span class="a2-ds-locked" title="needs a Febbox cookie (Settings)">
+                    <AlertCircle size={13} /> LOCKED
+                  </span>
+                {/if}
+                <form method="POST" action="?/toggleNxshaScraper">
+                  <input type="hidden" name="scraper_id" value={id} />
+                  <input type="hidden" name="enabled" value={enabled ? 'false' : 'true'} />
+                  <button type="submit" class="a2-toggle-btn" class:off={!enabled}>
+                    <Power size={13} /> {enabled ? 'ON' : 'OFF'}
+                  </button>
+                </form>
+              </div>
+            {/each}
+          </div>
+        </section>
+
+        <!-- (3) Config -->
+        <section class="a2-ds-section">
+          <h3 class="a2-ds-section-title"><SlidersHorizontal size={14} /> Config</h3>
+          <form method="POST" action="?/saveDSConfig" class="a2-ds-config-form">
+            <label class="a2-ds-toggle-label">
+              <span>NXSHA_ENABLED master switch</span>
+              <input type="hidden" name="nxsha_enabled" value={data.dsConfig.nxshaEnabled ? 'false' : 'true'} />
+              <button type="submit" class="a2-toggle-btn" class:off={!data.dsConfig.nxshaEnabled}>
+                <Power size={13} /> {data.dsConfig.nxshaEnabled ? 'ON' : 'OFF'}
+              </button>
+            </label>
+          </form>
+          <div class="a2-ds-hosts">
+            <p class="a2-field-hint">Stream Worker allowlist (read-only):</p>
+            <ul>
+              <li>*.workers.dev</li>
+              <li>itsnitrox.tech</li>
+              <li>hakunaymatata.com</li>
+              <li>contentpublishing.site</li>
+              <li>lizer123.site</li>
+              <li>quske451vub.com</li>
+              <li>finepulfe.xyz</li>
+              <li>kvp1202.com</li>
+            </ul>
+          </div>
+          <a href="/settings#febbox" class="a2-ds-link">Febbox cookie settings →</a>
+        </section>
+      </div>
     {/if}
   </AdminPage>
 </AdminAppShell>
@@ -1438,6 +1555,24 @@
 {/if}
 
 <style>
+  /* Part B — DirectStream tab styles */
+  .a2-ds-sections { display: flex; flex-direction: column; gap: 2rem; }
+  .a2-ds-section { background: var(--a2-surface, #fff); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--a2-border, #e5e7eb); }
+  .a2-ds-section-title { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; font-weight: 600; margin: 0 0 0.5rem; }
+  .a2-ds-rows { display: flex; flex-direction: column; gap: 0.5rem; }
+  .a2-ds-row { display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-radius: 8px; background: var(--a2-surface-2, #f9fafb); }
+  .a2-ds-row-name { font-weight: 500; min-width: 100px; }
+  .a2-ds-row-key { font-size: 0.8rem; color: var(--a2-muted, #6b7280); min-width: 120px; }
+  .a2-ds-row-host { font-size: 0.75rem; color: var(--a2-muted, #9ca3af); flex: 1; }
+  .a2-ds-locked { display: flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; color: var(--a2-warning, #f59e0b); }
+  .a2-toggle-btn { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.75rem; border-radius: 6px; font-size: 0.8rem; font-weight: 500; cursor: pointer; border: none; background: var(--a2-success, #10b981); color: #fff; }
+  .a2-toggle-btn.off { background: var(--a2-muted, #9ca3af); }
+  .a2-ds-config-form { margin-bottom: 1rem; }
+  .a2-ds-toggle-label { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; border-radius: 8px; background: var(--a2-surface-2, #f9fafb); }
+  .a2-ds-hosts ul { list-style: disc; padding-left: 1.5rem; margin: 0.5rem 0; }
+  .a2-ds-hosts li { font-size: 0.8rem; color: var(--a2-muted, #6b7280); }
+  .a2-ds-link { display: inline-block; margin-top: 0.5rem; color: var(--a2-accent, #3b82f6); text-decoration: none; }
+  .a2-ds-link:hover { text-decoration: underline; }
   .a2-notice { display: inline-flex; align-items: center; gap: var(--a2-space-2); padding: var(--a2-space-2) var(--a2-space-3); background: var(--a2-green-soft); border: 1px solid var(--a2-green-border); border-radius: var(--a2-radius-sm); color: var(--a2-green); font-size: var(--a2-text-sm); }
   .a2-form-error { padding: var(--a2-space-2) var(--a2-space-3); background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: var(--a2-radius-sm); color: var(--a2-red); font-size: var(--a2-text-sm); }
   .a2-defaults-btn { display: inline-flex; align-items: center; gap: var(--a2-space-2); padding: var(--a2-space-2) var(--a2-space-4); background: var(--a2-surface-3); border: 1px solid var(--a2-border-strong); border-radius: var(--a2-radius-sm); color: var(--a2-text); font-size: var(--a2-text-sm); font-weight: 600; cursor: pointer; }

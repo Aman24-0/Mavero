@@ -29,6 +29,7 @@
 import { env } from '$env/dynamic/private';
 import { fetchServers, fetchSources, nxshaConfigured, scraperId, type NxshaSource } from '$lib/server/nxsha/client';
 import { workerProxyUrl } from '$lib/server/stream/worker-url';
+import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 
 /** scraper id → Mavero display name (the API only ever sees the id). */
@@ -137,6 +138,29 @@ async function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([work, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
 }
 
+/** Read enabled scraper ids from the admin table (per-request, no cross-request cache). */
+async function readEnabledScrapers(): Promise<Set<string> | null> {
+  try {
+    const adminClient = createSupabaseAdminClient();
+    const { data } = await adminClient.from('nxsha_scrapers').select('scraper_id,enabled').eq('enabled', true);
+    if (!data) return null;
+    return new Set(data.map((row: { scraper_id: string }) => row.scraper_id));
+  } catch {
+    return null; // table may not exist yet — fall back to all enabled
+  }
+}
+
+/** Read the NXSHA_ENABLED master switch from app_config (per-request). */
+async function readNxshaMasterEnabled(): Promise<boolean> {
+  try {
+    const adminClient = createSupabaseAdminClient();
+    const { data } = await adminClient.from('app_config').select('direct_stream_nxsha_enabled').eq('id', 1).single();
+    return data?.direct_stream_nxsha_enabled !== false;
+  } catch {
+    return true; // column may not exist — default to enabled
+  }
+}
+
 type Variant = { url: string; quality: string; height: number };
 
 export const nxshaAdapter: ProviderAdapter = {
@@ -146,6 +170,12 @@ export const nxshaAdapter: ProviderAdapter = {
   async resolve(context: ResolverContext): Promise<AdapterResult | null> {
     if (!nxshaConfigured()) {
       console.info('[nxsha] skip: NXSHA_KEY not set (or NXSHA_ENABLED=0)');
+      return null;
+    }
+
+    // Part B — admin master switch (app_config, toggleable without a deploy).
+    if (!(await readNxshaMasterEnabled())) {
+      console.info('[nxsha] skip: master switch off (app_config)');
       return null;
     }
 
@@ -168,12 +198,19 @@ export const nxshaAdapter: ProviderAdapter = {
 
     // 2026-12-03 — the API field is `scraper`, not `provider` (verified from a
     // live sample: {"scraper":"nitro","web_support":true,"status":"online"}).
+    // Part B — also filter by the admin scraper toggles (nxsha_scrapers table).
+    const enabledScrapers = await readEnabledScrapers();
     const usable = servers
       .filter((entry) => entry.web_support !== false)
       .filter((entry) => (entry.status ?? 'online') === 'online')
       .filter((entry) => {
         const id = scraperId(entry);
         return id !== null && !COOKIE_GATED.has(id) && NXSHA_NAMES[id] !== undefined;
+      })
+      .filter((entry) => {
+        if (!enabledScrapers) return true; // table missing → all enabled
+        const id = scraperId(entry);
+        return id !== null && enabledScrapers.has(id);
       })
       .slice(0, MAX_SCRAPERS);
 

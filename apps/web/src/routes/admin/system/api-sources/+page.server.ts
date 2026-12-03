@@ -40,7 +40,7 @@ import {
   parseBulkOrderedIds, parseCategoryId, StreamingValidationError,
 } from '$lib/server/streaming/validation';
 
-const VALID_TABS = new Set(['providers', 'sources', 'categories']);
+const VALID_TABS = new Set(['providers', 'sources', 'categories', 'directstream']);
 
 function messageFrom(error: unknown, fallback: string): string {
   if (error instanceof StreamingValidationError) return error.message;
@@ -99,6 +99,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     moonflixApiDomain: string;
     moonflixBackupApiDomain: string;
     defaultServer: string;
+    nxshaEnabled: boolean;
   } = {
     vidsrcEnabled: true,
     vidstreamEnabled: true,
@@ -110,6 +111,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     moonflixApiDomain: 'https://vidb-02at.onrender.com',
     moonflixBackupApiDomain: 'https://vidzy-0aej.onrender.com',
     defaultServer: 'vidstream',
+    nxshaEnabled: true,
   };
   try {
     const { data: cfg } = await locals.supabase.from('app_config').select('*').eq('id', 1).single();
@@ -133,8 +135,17 @@ export const load: PageServerLoad = async ({ locals, url }) => {
         dsConfig.moonflixBackupApiDomain = cfgAny.direct_stream_moonflix_backup_api_domain.trim();
       }
       if (typeof cfgAny.direct_stream_default_server === 'string') dsConfig.defaultServer = cfgAny.direct_stream_default_server;
+      if (typeof cfgAny.direct_stream_nxsha_enabled === 'boolean') dsConfig.nxshaEnabled = cfgAny.direct_stream_nxsha_enabled;
     }
   } catch { /* columns may not exist yet */ }
+
+  // Part B — read Nxsha scraper toggles from the admin table.
+  let nxshaScrapers: Array<{ scraper_id: string; enabled: boolean; sort_order: number }> = [];
+  try {
+    const adminClient = createSupabaseAdminClient();
+    const { data: scrapers } = await adminClient.from('nxsha_scrapers').select('*').order('sort_order');
+    nxshaScrapers = (scrapers ?? []) as Array<{ scraper_id: string; enabled: boolean; sort_order: number }>;
+  } catch { /* table may not exist yet */ }
   return {
     initialTab: tab,
     providers,
@@ -146,6 +157,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     categories,
     sourceCategories,
     dsConfig,
+    nxshaScrapers,
     notice: url.searchParams.get('notice'),
   };
 };
@@ -632,6 +644,69 @@ export const actions: Actions = {
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to reorder categories.') });
+    }
+  },
+
+  // --- DirectStream tab actions (Part B) ---
+  toggleDSServer: async ({ request, locals }) => {
+    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    try {
+      const form = await request.formData();
+      const key = String(form.get('key') ?? '');
+      const enabled = String(form.get('enabled')) === 'true';
+      const validKeys = new Set(['vidsrc', 'vidstream', 'vidvelvet', 'vidmovies', 'moonflix']);
+      if (!validKeys.has(key)) return fail(400, { message: 'Invalid DirectStream server key.' });
+      const adminClient = createSupabaseAdminClient();
+      await adminClient.from('app_config').update({ [`direct_stream_${key}_enabled`]: enabled } as never).eq('id', 1);
+      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=${encodeURIComponent(`${key} ${enabled ? 'enabled' : 'disabled'}.`)}`);
+    } catch (error) {
+      if (isRedirect(error)) throw error;
+      return fail(400, { message: messageFrom(error, 'Unable to toggle server.') });
+    }
+  },
+  toggleNxshaScraper: async ({ request, locals }) => {
+    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    try {
+      const form = await request.formData();
+      const scraperId = String(form.get('scraper_id') ?? '');
+      const enabled = String(form.get('enabled')) === 'true';
+      const validIds = new Set(['nitro', 'castle', 'streamflix', 'purstream', 'vixolity', 'awsind', 'bdxs', 'stvv', 'ophim', 'zoko', 'em-8', 'mahalala', 'watchout', 'showbox-online']);
+      if (!validIds.has(scraperId)) return fail(400, { message: 'Invalid scraper id.' });
+      const adminClient = createSupabaseAdminClient();
+      await adminClient.from('nxsha_scrapers').update({ enabled, updated_at: new Date().toISOString() }).eq('scraper_id', scraperId);
+      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=${encodeURIComponent(`${scraperId} ${enabled ? 'enabled' : 'disabled'}.`)}`);
+    } catch (error) {
+      if (isRedirect(error)) throw error;
+      return fail(400, { message: messageFrom(error, 'Unable to toggle scraper.') });
+    }
+  },
+  reorderNxshaScrapers: async ({ request, locals }) => {
+    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    try {
+      const form = await request.formData();
+      const orderedIds = parseBulkOrderedIds(form, 'ordered_scraper_ids', 'Scraper order');
+      if (!orderedIds.length) return fail(400, { message: 'The reorder payload is empty.' });
+      const adminClient = createSupabaseAdminClient();
+      for (let i = 0; i < orderedIds.length; i += 1) {
+        await adminClient.from('nxsha_scrapers').update({ sort_order: i + 1, updated_at: new Date().toISOString() }).eq('scraper_id', orderedIds[i]);
+      }
+      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=Scraper%20order%20saved.`);
+    } catch (error) {
+      if (isRedirect(error)) throw error;
+      return fail(400, { message: messageFrom(error, 'Unable to reorder scrapers.') });
+    }
+  },
+  saveDSConfig: async ({ request, locals }) => {
+    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    try {
+      const form = await request.formData();
+      const nxshaEnabled = String(form.get('nxsha_enabled')) === 'true';
+      const adminClient = createSupabaseAdminClient();
+      await adminClient.from('app_config').update({ direct_stream_nxsha_enabled: nxshaEnabled }).eq('id', 1);
+      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=Config%20saved.`);
+    } catch (error) {
+      if (isRedirect(error)) throw error;
+      return fail(400, { message: messageFrom(error, 'Unable to save config.') });
     }
   },
 };
