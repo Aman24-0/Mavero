@@ -66,16 +66,30 @@ function refererFor(type: 'movie' | 'tv', tmdbId: string, season?: number, episo
     : `${BASE}/embed/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
 }
 
+/**
+ * 2026-12-03 — EGRESS FALLBACK (proven: 'api servers HTTP 403').
+ *
+ * Nxsha refuses requests from Netlify's AWS IPs while the same call works from a
+ * residential connection. Attempt 0 goes direct; attempts 1-2 go through our own
+ * Cloudflare Worker (ingest.maveroweb.space/nxsha), which fetches from a
+ * different network and forwards the Referer the API requires.
+ */
+function viaWorker(target: string, referer: string): string {
+  const base = (env.NXSHA_PROXY_BASE ?? 'https://ingest.maveroweb.space/nxsha').trim();
+  return `${base}${base.includes('?') ? '&' : '?'}u=${encodeURIComponent(target)}&r=${encodeURIComponent(referer)}`;
+}
+
 async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, unknown>, referer: string): Promise<T | null> {
   const key = (env.NXSHA_KEY ?? '').trim();
   if (!key) return null;
 
   const url = `${BASE}/api/${path}?q=${encryptPayload(payload, key)}`;
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    const target = attempt === 0 ? url : viaWorker(url, referer);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const response = await fetch(url, {
+      const response = await fetch(target, {
         headers: { 'user-agent': UA, referer, accept: 'application/json, text/plain, */*' },
         cache: 'no-store',
         signal: controller.signal,
