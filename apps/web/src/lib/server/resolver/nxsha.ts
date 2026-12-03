@@ -133,6 +133,13 @@ export const nxshaAdapter: ProviderAdapter = {
       for (const source of result.sources) {
         // Embed sources are iframes — the web player cannot play them.
         if (source.isEmbed === true) continue;
+        // 2026-12-03 — log the HOST only (never the full URL): the worker needs a
+        // per-host referer, and some scrapers' CDNs 403 without their own origin.
+        try {
+          console.info('[nxsha] host', serverName, new URL(source.url).hostname);
+        } catch {
+          /* malformed url — the row is still pushed and will fail visibly */
+        }
         rows.push({
           url: workerProxyUrl(source.url),
           label: qualityOf(source),
