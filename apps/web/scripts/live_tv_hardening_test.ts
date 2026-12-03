@@ -224,7 +224,7 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
     assert.ok(!serialized.includes('deadbeef'), 'no ClearKey material');
     assert.ok(serialized.includes('"error_kind":"unknown"'), 'normalized kind present');
   } finally {
-    __setAnalyticsSink(recordS1);
+    __setAnalyticsSink(null);
     globalScope.window = originalWindow;
   }
   ok('error normalization: fixed kinds preserved, hostile errors collapse to unknown, no material leaks');
