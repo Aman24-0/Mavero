@@ -102,7 +102,13 @@ async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, u
         return null;
       }
       if (!response.ok) {
-        console.info('[nxsha] api', path, 'HTTP', response.status);
+        // A 403 here is the IP block, NOT a dead end: the next attempt goes
+        // through the worker, which egresses from Cloudflare instead.
+        console.info('[nxsha] api', path, 'HTTP', response.status, 'via', attempt === 0 ? 'direct' : 'worker');
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          continue;
+        }
         return null;
       }
       const text = await response.text();
