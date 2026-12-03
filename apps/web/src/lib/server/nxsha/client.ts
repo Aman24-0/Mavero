@@ -23,11 +23,21 @@ const CACHE_TTL_MS = 2 * 60 * 60 * 1000;
 const TIMEOUT_MS = 6_000;
 
 export type NxshaServer = {
-  provider: string;
+  /** The API calls this field `scraper` (verified from a live sample). */
+  scraper?: string;
+  /** Older/alternate name — kept so either shape works. */
+  provider?: string;
   name?: string;
   web_support?: boolean;
   quality?: string;
+  status?: string;
 };
+
+/** The scraper id, whichever key the API used. */
+export function scraperId(server: NxshaServer): string | null {
+  const id = server.scraper ?? server.provider ?? null;
+  return typeof id === 'string' && id.length > 0 ? id : null;
+}
 
 export type NxshaSource = {
   provider?: string;
@@ -170,7 +180,7 @@ export async function fetchServers(input: {
     // Field names come from the provider, so log one sample rather than guessing.
     console.info('[nxsha] server sample:', JSON.stringify(list[0]).slice(0, 220));
   }
-  const clean = list.filter((entry) => typeof entry?.provider === 'string');
+  const clean = list.filter((entry) => scraperId(entry) !== null);
   if (clean.length > 0) cacheSet(key, clean);
   return clean;
 }

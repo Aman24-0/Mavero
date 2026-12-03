@@ -22,7 +22,7 @@
  */
 
 import { env } from '$env/dynamic/private';
-import { fetchServers, fetchSources, nxshaConfigured, type NxshaSource } from '$lib/server/nxsha/client';
+import { fetchServers, fetchSources, nxshaConfigured, scraperId, type NxshaSource } from '$lib/server/nxsha/client';
 import { workerProxyUrl } from '$lib/server/stream/worker-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 
@@ -99,10 +99,15 @@ export const nxshaAdapter: ProviderAdapter = {
     console.info('[nxsha] servers:', servers.length, 'for', type, tmdbId);
 
     // Only web-capable scrapers, never cookie-gated ones (no cookie feature yet).
+    // 2026-12-03 — the API field is `scraper`, not `provider` (verified from a
+    // live sample: {"scraper":"nitro","web_support":true,"status":"online"}).
     const usable = servers
       .filter((entry) => entry.web_support !== false)
-      .filter((entry) => !COOKIE_GATED.has(entry.provider))
-      .filter((entry) => NXSHA_NAMES[entry.provider] !== undefined)
+      .filter((entry) => (entry.status ?? 'online') === 'online')
+      .filter((entry) => {
+        const id = scraperId(entry);
+        return id !== null && !COOKIE_GATED.has(id) && NXSHA_NAMES[id] !== undefined;
+      })
       .slice(0, MAX_SCRAPERS);
 
     if (usable.length === 0) {
@@ -112,12 +117,13 @@ export const nxshaAdapter: ProviderAdapter = {
 
     const results = await Promise.all(
       usable.map(async (entry) => {
+        const id = scraperId(entry) as string;
         const sources = await withBudget(
-          fetchSources({ type, tmdbId, imdbId, provider: entry.provider, season: context.request.season, episode: context.request.episode }),
+          fetchSources({ type, tmdbId, imdbId, provider: id, season: context.request.season, episode: context.request.episode }),
           PER_SCRAPER_BUDGET_MS,
         );
-        console.info('[nxsha]', entry.provider, 'sources:', (sources ?? []).length);
-        return { provider: entry.provider, sources: sources ?? [] };
+        console.info('[nxsha]', id, 'sources:', (sources ?? []).length);
+        return { provider: id, sources: sources ?? [] };
       }),
     );
 
