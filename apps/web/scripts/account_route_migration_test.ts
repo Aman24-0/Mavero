@@ -157,7 +157,8 @@ assert.match(accountSheet, /data-account-sheet-open/, 'the sheet toggles the scr
 assert.doesNotMatch(accountSheet, /href="\/upcoming"/, 'Upcoming is NOT in the account sheet (it is a pill destination)');
 assert.match(accountSheet, /href="\/my-list"/, 'My List stays in the account sheet');
 assert.match(accountSheet, /href="\/settings"/, 'Settings stays in the account sheet');
-assert.match(accountSheet, /<strong>Upcoming<\/strong>[\s\S]*?<strong>My List<\/strong>[\s\S]*?<strong>Settings<\/strong>/, 'sheet order: Upcoming immediately above My List, then Settings');
+// 2026-12-03 — the sheet is My List → Settings now (Upcoming is in the pill).
+assert.match(accountSheet, /<strong>My List<\/strong>[\s\S]*?<strong>Settings<\/strong>/, 'sheet order: My List then Settings');
 assert.match(accountSheet, /href="\/my-list"/, 'My List entry present');
 assert.match(accountSheet, /href="\/settings"/, 'Settings entry present');
 assert.match(accountSheet, /getSyncStatus\(\)/, 'compact cloud sync status present');
