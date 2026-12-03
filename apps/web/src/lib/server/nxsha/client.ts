@@ -89,7 +89,7 @@ function viaWorker(target: string, referer: string): string {
   return `${base}${base.includes('?') ? '&' : '?'}u=${encodeURIComponent(target)}&r=${encodeURIComponent(referer)}`;
 }
 
-async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, unknown>, referer: string, cookie?: string): Promise<T | null> {
+async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, unknown>, referer: string, cookie?: string, extraHeaders?: Record<string, string>): Promise<T | null> {
   const key = (env.NXSHA_KEY ?? '').trim();
   if (!key) return null;
 
@@ -100,7 +100,7 @@ async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, u
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const response = await fetch(target, {
-        headers: { 'user-agent': UA, referer, accept: 'application/json, text/plain, */*', ...(cookie ? { cookie } : {}) },
+        headers: { 'user-agent': UA, referer, accept: 'application/json, text/plain, */*', ...(cookie ? { cookie } : {}), ...(extraHeaders ?? {}) },
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -210,8 +210,45 @@ export async function fetchSources(input: {
     payload.season = Number(input.season ?? 1);
     payload.episode = Number(input.episode ?? 1);
   }
-  const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, refererFor(input.type, input.tmdbId, input.season, input.episode), input.cookie);
-  const list = (raw?.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
-  if (list.length > 0) cacheSet(key, list);
-  return list;
+  const referer = refererFor(input.type, input.tmdbId, input.season, input.episode);
+
+  // No cookie → single plain call.
+  if (!input.cookie) {
+    const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, referer);
+    const plain = (raw?.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
+    if (plain.length > 0) cacheSet(key, plain);
+    return plain;
+  }
+
+  /**
+   * 2026-12-03 — COOKIE PLACEMENT PROBE.
+   *
+   * Nxsha answers {"sources":null,"error":"febbox_cookie_required"} for the
+   * Febbox scraper unless the cookie arrives exactly where it expects, and the
+   * API does not document which. Rather than guess once, try the plausible
+   * placements in order and keep the first that yields sources. The cookie value
+   * is NEVER logged — only the winning variant name.
+   */
+  const variants: Array<{ name: string; payload: Record<string, unknown>; cookieHeader?: string; extraHeaders?: Record<string, string> }> = [
+    { name: 'cookie-raw', payload, cookieHeader: input.cookie },
+    { name: 'cookie-febbox', payload, cookieHeader: `febbox=${input.cookie}` },
+    { name: 'cookie-token', payload, cookieHeader: `token=${input.cookie}` },
+    { name: 'cookie-session', payload, cookieHeader: `session=${input.cookie}` },
+    { name: 'header-x-febbox-cookie', payload, extraHeaders: { 'x-febbox-cookie': input.cookie } },
+    { name: 'payload-cookie', payload: { ...payload, cookie: input.cookie } },
+    { name: 'payload-febbox_cookie', payload: { ...payload, febbox_cookie: input.cookie } },
+    { name: 'payload-febboxCookie', payload: { ...payload, febboxCookie: input.cookie } },
+  ];
+
+  for (const variant of variants) {
+    const raw = await callApi<{ sources?: NxshaSource[] }>('sources', variant.payload, referer, variant.cookieHeader, variant.extraHeaders);
+    const list = (raw?.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
+    if (list.length > 0) {
+      console.info('[nxsha]', input.provider, 'cookie variant worked:', variant.name, 'sources:', list.length);
+      cacheSet(key, list);
+      return list;
+    }
+  }
+  console.info('[nxsha]', input.provider, 'no cookie variant produced sources');
+  return [];
 }
