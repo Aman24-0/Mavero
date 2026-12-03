@@ -1237,7 +1237,7 @@ function pristineFile(relative: string): string | null {
   // touched — behaviorally proven by
   // scripts/livetv_phase7_migration_test.ts (35 PGlite checks).
   ok(
-    addedMigrations.length === 33
+    addedMigrations.length === 34
       && addedMigrations.includes('20261004000000_unified_downloader_global_order.sql')
       && addedMigrations.includes('20261102000000_adapter_build_lifecycle.sql')
       && addedMigrations.includes('20261103000000_live_tv_analytics_events.sql')
