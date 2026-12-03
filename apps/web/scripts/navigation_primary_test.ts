@@ -305,7 +305,8 @@ const accountSheet = read('../src/lib/components/AccountSheet.svelte');
 const sheetMenu = accountSheet.match(/<nav class="sheet-menu"[\s\S]*?<\/nav>/);
 assert.ok(sheetMenu, 'the Account sheet defines its menu block');
 const sheetRows = [...sheetMenu![0].matchAll(/href="(\/[^"]+)"/g)].map((m) => m[1]);
-assert.deepEqual(sheetRows, ['/upcoming', '/my-list', '/settings'], 'Account sheet entries: Upcoming, My List, Settings — exact order');
+// 2026-12-03 — Upcoming is a pill destination now, so the sheet is My List + Settings.
+assert.deepEqual(sheetRows, ['/my-list', '/settings'], 'Account sheet entries: My List, Settings — exact order');
 assert.match(accountSheet, /<strong>Upcoming<\/strong>/, 'the Upcoming entry renders its label');
 const upcomingRow = sheetMenu![0].match(/[\s\S]*?<\/a>/)![0];
 assert.match(upcomingRow, /href="\/upcoming"/, 'the first sheet row is the Upcoming entry (/upcoming)');
