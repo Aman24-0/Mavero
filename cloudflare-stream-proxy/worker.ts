@@ -84,9 +84,13 @@
 // the HLS signal rides the query (`?f=.m3u8`), so the host must be proxied for
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
+	// 2026-12-03 — Nxsha streams (per-scraper Cloudflare Workers).
+	'alessiorizzo0127.workers.dev', 'workers.dev'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
+	// 2026-12-03 — Nxsha CDN expects the Nxsha origin as referer.
+	{ suffix: 'workers.dev', referer: 'https://nxsha.space/' },
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
         { suffix: 'hotstar.com', referer: 'https://www.hotstar.com/' },
         // 2026-11 round 34 — the OFFICIAL provider site's Referer (with the

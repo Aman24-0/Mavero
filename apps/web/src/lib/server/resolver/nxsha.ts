@@ -13,13 +13,17 @@
  *   * `isEmbed` sources are SKIPPED — the web player cannot play an iframe,
  *   * Febbox (`showbox-online`) needs a per-user cookie, so it stays hidden until
  *     the cookie feature ships,
- *   * the scraper id is what the API needs; the display name is only a label.
+ *   * the scraper id is what the API needs; the display name is only a label,
+ *   * EVERY URL is wrapped through the Mavero stream proxy worker, exactly like
+ *     Vidsrc / VidMovies / VidFlix — the client never sees a raw third-party host
+ *     (the CSP only allows our worker in media-src).
  *
  * A scraper that returns nothing simply contributes no rows.
  */
 
 import { env } from '$env/dynamic/private';
 import { fetchServers, fetchSources, nxshaConfigured, type NxshaSource } from '$lib/server/nxsha/client';
+import { workerProxyUrl } from '$lib/server/stream/worker-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 
 /** scraper id → Mavero display name (the API only ever sees the id). */
@@ -64,10 +68,7 @@ function qualityOf(source: NxshaSource): string {
 }
 
 async function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
-  return Promise.race([
-    work,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
-  ]);
+  return Promise.race([work, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
 }
 
 export const nxshaAdapter: ProviderAdapter = {
@@ -75,7 +76,10 @@ export const nxshaAdapter: ProviderAdapter = {
   adapterId: 'nxsha',
 
   async resolve(context: ResolverContext): Promise<AdapterResult | null> {
-    if (!nxshaConfigured()) return null;
+    if (!nxshaConfigured()) {
+      console.info('[nxsha] skip: NXSHA_KEY not set (or NXSHA_ENABLED=0)');
+      return null;
+    }
 
     const tmdbId = context.identifiers?.tmdbId;
     if (!tmdbId) return null;
@@ -88,7 +92,11 @@ export const nxshaAdapter: ProviderAdapter = {
       fetchServers({ type, tmdbId, season: context.request.season, episode: context.request.episode }),
       4_000,
     );
-    if (!servers || servers.length === 0) return null;
+    if (!servers || servers.length === 0) {
+      console.info('[nxsha] no servers for', type, tmdbId);
+      return null;
+    }
+    console.info('[nxsha] servers:', servers.length, 'for', type, tmdbId);
 
     // Only web-capable scrapers, never cookie-gated ones (no cookie feature yet).
     const usable = servers
@@ -97,7 +105,10 @@ export const nxshaAdapter: ProviderAdapter = {
       .filter((entry) => NXSHA_NAMES[entry.provider] !== undefined)
       .slice(0, MAX_SCRAPERS);
 
-    if (usable.length === 0) return null;
+    if (usable.length === 0) {
+      console.info('[nxsha] no web-capable scrapers (after filters)');
+      return null;
+    }
 
     const results = await Promise.all(
       usable.map(async (entry) => {
@@ -105,6 +116,7 @@ export const nxshaAdapter: ProviderAdapter = {
           fetchSources({ type, tmdbId, imdbId, provider: entry.provider, season: context.request.season, episode: context.request.episode }),
           PER_SCRAPER_BUDGET_MS,
         );
+        console.info('[nxsha]', entry.provider, 'sources:', (sources ?? []).length);
         return { provider: entry.provider, sources: sources ?? [] };
       }),
     );
@@ -116,7 +128,7 @@ export const nxshaAdapter: ProviderAdapter = {
         // Embed sources are iframes — the web player cannot play them.
         if (source.isEmbed === true) continue;
         rows.push({
-          url: source.url,
+          url: workerProxyUrl(source.url),
           label: qualityOf(source),
           server: serverName,
           protocol: protocolFor(source),
@@ -124,7 +136,11 @@ export const nxshaAdapter: ProviderAdapter = {
       }
     }
 
-    if (rows.length === 0) return null;
+    if (rows.length === 0) {
+      console.info('[nxsha] no playable rows (embeds/empty) for', type, tmdbId);
+      return null;
+    }
+    console.info('[nxsha] rows:', rows.length, 'groups:', new Set(rows.map((row) => row.server)).size);
 
     return {
       type: 'direct',
