@@ -28,6 +28,7 @@
 //
 // NO network, browser, DRM or Shaka package is involved.
 
+import { __setAnalyticsSink } from '$lib/client/analytics/track';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
