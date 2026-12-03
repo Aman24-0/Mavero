@@ -118,7 +118,10 @@ export async function fetchAddonStreams(input: {
           accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
           'accept-language': 'en-US,en;q=0.9',
           'user-agent': 'Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
-          referer: 'https://m.nuvibox.workers.dev/',
+          // Last variation (Qwen audit): the addon call itself carries the
+          // Referer/Origin the CDN expects, not the addon's own host.
+          referer: 'https://123moviesfree.club/',
+          origin: 'https://123moviesfree.club/',
         },
         cache: 'no-store',
         signal: controller.signal,
@@ -153,10 +156,10 @@ export async function fetchAddonStreams(input: {
     }
   };
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     const rows = await attemptFetch(attempt);
     if (rows.length > 0) return rows;
-    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    if (attempt < 1) await new Promise((resolve) => setTimeout(resolve, 500));
   }
   return [];
 }
