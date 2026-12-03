@@ -166,8 +166,8 @@ assert.match(appShell, /aria-label="Account"/, 'the pill account control is anno
 const sidebarNav = appShell.match(/<nav class="sidebar-nav">([\s\S]*?)<\/nav>/);
 assert.ok(sidebarNav, 'sidebar-nav block captured');
 assert.doesNotMatch(sidebarNav![1], /\{#if IS_WGT_BUILD\}/, 'the account options render on EVERY build (the WGT-only wrapper is removed)');
-assert.match(sidebarNav![1], /href="\/search"[\s\S]{0,1000}href="\/upcoming"/, 'Upcoming renders as a nav link directly below Search');
-assert.match(sidebarNav![1], /href="\/upcoming"[\s\S]{0,600}href="\/my-list"[\s\S]{0,600}href="\/settings"/, 'account options order inside the nav: Upcoming → My List → Settings');
+assert.doesNotMatch(sidebarNav![1], /href="\/search"/, 'Part D: the hardcoded duplicate Search link is removed (Search is only in primaryLinks)');
+assert.match(sidebarNav![1], /href="\/my-list"[\s\S]{0,600}href="\/settings"/, 'Part D: My List → Settings remain as the last two sidebar links (Upcoming duplicate removed, only in primaryLinks)');
 assert.match(sidebarNav![1], /aria-current=\{isActive\('\/settings'\) \? 'page' : undefined\}/, 'the account option links keep the aria-current active state');
 // The sidebar BOTTOM: social row → tagline (expanded only) → USER CHIP
 // (the LAST element — an /account link so the account page stays
@@ -246,7 +246,7 @@ assert.match(appShell, /class="sidebar-bottom"/, 'sidebar bottom container prese
 // additions can never touch the mobile/tablet composition (the
 // desktop-only media contract).
 assert.doesNotMatch(appShell, /class="header-account"/, 'no floating top-right chip (removed from the desktop composition)');
-assert.match(appShell, /href="\/search"[\s\S]{0,400}sidebar-label">Search<\/span>/, 'Search is a sidebar link inside the nav (desktop)');
+assert.match(appShell, /\{ label: 'Search', href: '\/search'/, 'Search is a sidebar link in primaryLinks (desktop, rendered via each)');
 assert.match(appShell, /\.sidebar-user \{/, 'the user chip mirrors the sidebar-link styling');
 assert.match(appShell, /min-height: 44px/, 'sidebar links keep the 44px touch/keyboard target');
 assert.match(appShell, /\.sidebar-link:focus-visible/, 'sidebar links expose focus-visible outlines');

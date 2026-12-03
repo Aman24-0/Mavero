@@ -350,29 +350,17 @@
           {#if !sidebarCollapsed}<span class="sidebar-label">{link.label}</span>{/if}
         </a>
       {/each}
-      <!-- 2026-11 desktop-UX fix: Search belongs IN the sidebar (standard
-           desktop IA) — the former fixed top-right floating chip is removed
-           (see the removal note above). Same link styling + active state as
-           the Browse entries; collapses to the icon rail like them. -->
-      <a
-        class:active={isActive('/search')}
-        class="sidebar-link"
-        href="/search"
-        aria-current={isActive('/search') ? 'page' : undefined}
-        title={sidebarCollapsed ? 'Search' : undefined}
-      >
-        <span class="sidebar-icon"><Search size={19} strokeWidth={isActive('/search') ? 2.3 : 1.8} /></span>
-        {#if !sidebarCollapsed}<span class="sidebar-label">Search</span>{/if}
-      </a>
-      <!-- 2026-11 account-IA pass ("ACCOUNT OPTIONS BECOME SIDEBAR LINKS"): the
-           three account OPTIONS (Upcoming / My List / Settings) render on
-           EVERY build directly BELOW Search as regular .sidebar-link items
-           (same icon size, active state, collapsed title) — the WGT-only
-           wrapper is gone. aria-current="page" stays on the active one. -->
-      <a class:active={isActive('/upcoming')} class="sidebar-link" href="/upcoming" aria-current={isActive('/upcoming') ? 'page' : undefined} title={sidebarCollapsed ? 'Upcoming' : undefined}>
-        <span class="sidebar-icon"><CalendarClock size={19} strokeWidth={isActive('/upcoming') ? 2.3 : 1.8} /></span>
-        {#if !sidebarCollapsed}<span class="sidebar-label">Upcoming</span>{/if}
-      </a>
+      <!-- Part D: duplicate Search and Upcoming links REMOVED — both already
+           exist in primaryLinks above. Only My List and Settings remain. -->
+      <!-- Part D: content-type chips moved INTO the sidebar (desktop ≥1025px).
+           The floating chip row above the bottom pill stays for mobile only. -->
+      {#if !sidebarCollapsed}<div class="sidebar-section-label" aria-hidden="true">Content</div>{/if}
+      {#each discoverChips as chip}
+        <a class:active={isActive(chip.key)} class="sidebar-link" href={chip.href} aria-current={isActive(chip.key) ? 'page' : undefined} title={sidebarCollapsed ? chip.label : undefined}>
+          <span class="sidebar-icon">{#if chip.key === '/movies'}<Film size={19} strokeWidth={isActive(chip.key) ? 2.3 : 1.8} />{:else if chip.key === '/tv-shows'}<Tv size={19} strokeWidth={isActive(chip.key) ? 2.3 : 1.8} />{:else}<Sparkles size={19} strokeWidth={isActive(chip.key) ? 2.3 : 1.8} />{/if}</span>
+          {#if !sidebarCollapsed}<span class="sidebar-label">{chip.label}</span>{/if}
+        </a>
+      {/each}
       <a class:active={isActive('/my-list')} class="sidebar-link" href="/my-list" aria-current={isActive('/my-list') ? 'page' : undefined} title={sidebarCollapsed ? 'My List' : undefined}>
         <span class="sidebar-icon"><Bookmark size={19} strokeWidth={isActive('/my-list') ? 2.3 : 1.8} /></span>
         {#if !sidebarCollapsed}<span class="sidebar-label">My List</span>{/if}
@@ -395,6 +383,10 @@
               stays reachable on desktop (the sheet's desktop chip is gone —
               the pill keeps it below 1025px). -->
     <div class="sidebar-bottom">
+      <!-- Part D: notification bell directly ABOVE the Telegram/social row. -->
+      <div class="sidebar-bell">
+        <NotificationCenter authenticated={isAuthenticated} />
+      </div>
       {#if telegramUrl || discordUrl}
         <div class="sidebar-social">
           {#if telegramUrl}
@@ -545,6 +537,7 @@
   }
   button.brand-lockup:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
   .sidebar-nav { display: grid; gap: 2px; margin-top: 22px; }
+  .sidebar-bell { padding: 0 4px 8px; display: flex; align-items: flex-start; }
   /* Desktop hierarchy: a quiet section label above the six destinations.
      Hidden when collapsed (icon-only rail keeps no text chrome). */
   .sidebar-section-label {
