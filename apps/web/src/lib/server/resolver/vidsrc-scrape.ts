@@ -44,7 +44,6 @@
  */
 
 import { ResolverError } from './errors';
-import { vidboxAdapter } from './vidbox';
 import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
@@ -325,7 +324,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       });
     };
 
-    const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, vbxOut] = await Promise.allSettled([
+    const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut] = await Promise.allSettled([
       vidsrcEnabled
         ? timed('vidsrc', withBudget(scrapeVidsrc(
             tmdbId,
@@ -339,9 +338,6 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       vidvelvetEnabled ? timed('vidvelvet', withBudget(vidvelvetAdapter.resolve(context), 'vidvelvet')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
       moonflixEnabled ? timed('vidflix', withBudget(moonflixAdapter.resolve(context), 'vidflix')) : Promise.resolve(null),
-      // 2026-12-02 — VidBox (Stremio addon). Own adapter file; dark unless
-      // NUVIBOX_MANIFEST_URL is set, and a normal miss returns null.
-      timed('vidbox', withBudget(vidboxAdapter.resolve(context), 'vidbox')).catch(() => null),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
@@ -506,16 +502,6 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
-    // 2026-12-02 — VidBox (Stremio addon) merge. Same non-blocking policy: a
-    // rejected or empty result simply contributes no rows, so a slow addon can
-    // never fail a resolve.
-    const vidboxResult = vbxOut.status === 'fulfilled' ? vbxOut.value : null;
-    if (vidboxResult?.metadata?.servers) {
-      for (const srv of vidboxResult.metadata.servers) {
-        if (servers.length >= 48) break;
-        servers.push({ url: srv.url, label: srv.label, server: srv.server, protocol: srv.protocol });
-      }
-    }
 
     // Round 36 A4 / Round 41/42/45/50/51 — temporary diagnostic: log the server
     // count + group breakdown (six groups after round 51 — Vidsrc, Vidstream,
@@ -526,8 +512,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const vidvelvetCount = servers.filter((s) => s.server === 'VidVelvet').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
     const moonflixCount = servers.filter((s) => s.server === 'VidFlix').length;
-    const vidboxCount = servers.filter((s) => s.server === 'VidBox').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, 'VidBox:', vidboxCount, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', moonflixCount, ')');
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', moonflixCount, ')');
 
     // Round 36 — determine the primary URL. If Vidsrc is available, use its
     // first source. If only Vidstream is available, use the first Vidstream
