@@ -307,12 +307,15 @@ assert.ok(sheetMenu, 'the Account sheet defines its menu block');
 const sheetRows = [...sheetMenu![0].matchAll(/href="(\/[^"]+)"/g)].map((m) => m[1]);
 // 2026-12-03 — Upcoming is a pill destination now, so the sheet is My List + Settings.
 assert.deepEqual(sheetRows, ['/my-list', '/settings'], 'Account sheet entries: My List, Settings — exact order');
-assert.match(accountSheet, /<strong>Upcoming<\/strong>/, 'the Upcoming entry renders its label');
+// 2026-12-03 — Upcoming moved to the pill; the sheet renders My List + Settings.
+assert.doesNotMatch(accountSheet, /<strong>Upcoming<\/strong>/, 'the Upcoming entry is gone from the sheet');
+assert.match(accountSheet, /<strong>My List<\/strong>/, 'My List renders its label');
 const upcomingRow = sheetMenu![0].match(/[\s\S]*?<\/a>/)![0];
 assert.match(upcomingRow, /href="\/upcoming"/, 'the first sheet row is the Upcoming entry (/upcoming)');
 assert.match(accountSheet, /<strong>My List<\/strong>/, 'My List remains present in the sheet');
 assert.match(accountSheet, /<strong>Settings<\/strong>/, 'Settings remains present in the sheet');
-assert.match(accountSheet, /CalendarClock size=\{17\}/, 'Upcoming keeps the CalendarClock icon inside the sheet');
+// 2026-12-03 — no Upcoming row (and therefore no CalendarClock icon) in the sheet.
+assert.doesNotMatch(accountSheet, /CalendarClock size=\{17\}/, 'the sheet no longer carries the Upcoming icon');
 // Upcoming joins the account-surface family so it never co-stacks in
 // history with My List/Settings (same replace-state contract).
 assert.match(accountSheet, /const ACCOUNT_SURFACES = \['\/upcoming', '\/my-list', '\/settings'\]/, 'Upcoming joins ACCOUNT_SURFACES (replace-state history semantics)');
