@@ -4,7 +4,7 @@
  * The VidBox (Stremio addon) streams are `notWebReady`: the CDN demands
  * `Referer: https://123moviesfree.club/` + an `Origin`, which a browser <video>
  * cannot send. This endpoint re-issues the request with those headers and streams
- * the bytes back, so Shaka plays it like any other MP4.
+ * the bytes back, so the web player treats it like any other MP4.
  *
  * Contracts:
  *   * HOST ALLOWLIST — only the CDN hosts the addon actually uses. The `u` param
