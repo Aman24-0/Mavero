@@ -310,8 +310,9 @@ assert.deepEqual(sheetRows, ['/my-list', '/settings'], 'Account sheet entries: M
 // 2026-12-03 — Upcoming moved to the pill; the sheet renders My List + Settings.
 assert.doesNotMatch(accountSheet, /<strong>Upcoming<\/strong>/, 'the Upcoming entry is gone from the sheet');
 assert.match(accountSheet, /<strong>My List<\/strong>/, 'My List renders its label');
-const upcomingRow = sheetMenu![0].match(/[\s\S]*?<\/a>/)![0];
-assert.match(upcomingRow, /href="\/upcoming"/, 'the first sheet row is the Upcoming entry (/upcoming)');
+// 2026-12-03 — the FIRST sheet row is My List now.
+const firstRow = sheetMenu![0].match(/[\s\S]*?<\/a>/)![0];
+assert.match(firstRow, /href="\/my-list"/, 'the first sheet row is My List (/my-list)');
 assert.match(accountSheet, /<strong>My List<\/strong>/, 'My List remains present in the sheet');
 assert.match(accountSheet, /<strong>Settings<\/strong>/, 'Settings remains present in the sheet');
 // 2026-12-03 — no Upcoming row (and therefore no CalendarClock icon) in the sheet.
