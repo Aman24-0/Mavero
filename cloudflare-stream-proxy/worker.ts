@@ -86,11 +86,25 @@
 // in the path and the request's own `&r=` passthrough is correct here.
 const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
 	// 2026-12-03 — Nxsha streams (per-scraper Cloudflare Workers).
-	'alessiorizzo0127.workers.dev', 'workers.dev'];
+	'alessiorizzo0127.workers.dev', 'workers.dev',
+	// 2026-12-03 — every Nxsha scraper's CDN (read off the resolver's host log).
+	// Without these the Worker answered URL_NOT_ALLOWED and the source died
+	// right after 'loading'. Only VidCat/VidFly/VidVix worked because they live
+	// on *.workers.dev, which was already listed.
+	'itsnitrox.tech', 'hakunaymatata.com', 'contentpublishing.site',
+	'lizer123.site', 'quske451vub.com', 'finepulfe.xyz', 'kvp1202.com'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
 	// 2026-12-03 — Nxsha CDN expects the Nxsha origin as referer.
 	{ suffix: 'workers.dev', referer: 'https://nxsha.space/' },
+	// Same identity for the Nxsha CDNs that are not on workers.dev.
+	{ suffix: 'itsnitrox.tech', referer: 'https://nxsha.space/' },
+	{ suffix: 'hakunaymatata.com', referer: 'https://nxsha.space/' },
+	{ suffix: 'contentpublishing.site', referer: 'https://nxsha.space/' },
+	{ suffix: 'lizer123.site', referer: 'https://nxsha.space/' },
+	{ suffix: 'quske451vub.com', referer: 'https://nxsha.space/' },
+	{ suffix: 'finepulfe.xyz', referer: 'https://nxsha.space/' },
+	{ suffix: 'kvp1202.com', referer: 'https://nxsha.space/' },
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
         { suffix: 'hotstar.com', referer: 'https://www.hotstar.com/' },
         // 2026-11 round 34 — the OFFICIAL provider site's Referer (with the
