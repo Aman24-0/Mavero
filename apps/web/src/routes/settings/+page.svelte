@@ -881,6 +881,39 @@
       {/if}
     {/if}
 
+    <!-- Part C — Febbox cookie -->
+    <section class="settings-section" id="febbox" aria-labelledby="febbox-title">
+      <h2 id="febbox-title">Febbox</h2>
+      <p class="section-hint">Paste the cookie from a logged-in febbox.com session. It is stored only for your account and never logged.</p>
+      {#if isAuthenticated}
+        {#if data.febboxCookie?.saved}
+          <div class="febbox-saved">
+            <span class="febbox-preview"><Check size={13} /> Cookie saved: <code>{data.febboxCookie.preview}</code></span>
+            <form method="POST" action="?/clearFebboxCookie" use:enhance>
+              <button type="submit" class="febbox-clear-btn"><Trash2 size={13} /> Clear</button>
+            </form>
+          </div>
+        {:else}
+          <form method="POST" action="?/saveFebboxCookie" use:enhance class="febbox-form">
+            <input type="password" name="febbox_cookie" placeholder="Paste Febbox cookie…" class="febbox-input" autocomplete="off" />
+            <button type="submit" class="febbox-save-btn"><Check size={13} /> Save</button>
+          </form>
+        {/if}
+      {:else}
+        <p class="section-hint">Guests: the cookie is saved on this device only (localStorage key <code>mavero:febbox-cookie</code>).</p>
+        <form onsubmit={(e) => { e.preventDefault(); const input = (e.currentTarget as HTMLFormElement).querySelector('input') as HTMLInputElement; const val = input.value.trim(); if (val) { localStorage.setItem('mavero:febbox-cookie', val); input.value = ''; } }} class="febbox-form">
+          <input type="password" placeholder="Paste Febbox cookie…" class="febbox-input" autocomplete="off" />
+          <button type="submit" class="febbox-save-btn"><Check size={13} /> Save to this device</button>
+        </form>
+        {#if typeof localStorage !== 'undefined' && localStorage.getItem('mavero:febbox-cookie')}
+          <div class="febbox-saved">
+            <span class="febbox-preview"><Check size={13} /> Cookie saved on this device</span>
+            <button type="button" class="febbox-clear-btn" onclick={() => localStorage.removeItem('mavero:febbox-cookie')}><Trash2 size={13} /> Clear</button>
+          </div>
+        {/if}
+      {/if}
+    </section>
+
     <AppFooter telegramUrl={data.appConfig?.telegramUrl ?? null} discordUrl={data.appConfig?.discordUrl ?? null} />
   </div>
 </div>
@@ -1437,4 +1470,13 @@
   .login-tv-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
   .login-tv-btn:active { transform: scale(.98); }
   .login-tv-btn:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+
+  /* Part C — Febbox cookie section */
+  .febbox-form { display: flex; gap: 8px; margin-top: 12px; }
+  .febbox-input { flex: 1; padding: 8px 12px; border: 1px solid var(--color-border-strong); border-radius: 8px; font: inherit; font-size: .8rem; }
+  .febbox-save-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; border: 1px solid var(--color-primary-border); border-radius: 8px; background: var(--color-primary); color: #050708; font: inherit; font-size: .76rem; font-weight: 700; cursor: pointer; }
+  .febbox-clear-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: transparent; color: var(--color-danger, #ff4d6d); font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; }
+  .febbox-saved { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 10px 14px; background: var(--color-surface-elevated); border-radius: 8px; }
+  .febbox-preview { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; }
+  .febbox-preview code { font-family: monospace; font-size: .76rem; color: var(--color-text-muted); }
 </style>

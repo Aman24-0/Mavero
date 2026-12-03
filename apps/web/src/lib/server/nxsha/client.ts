@@ -89,7 +89,7 @@ function viaWorker(target: string, referer: string): string {
   return `${base}${base.includes('?') ? '&' : '?'}u=${encodeURIComponent(target)}&r=${encodeURIComponent(referer)}`;
 }
 
-async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, unknown>, referer: string): Promise<T | null> {
+async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, unknown>, referer: string, cookie?: string): Promise<T | null> {
   const key = (env.NXSHA_KEY ?? '').trim();
   if (!key) return null;
 
@@ -100,7 +100,7 @@ async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, u
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const response = await fetch(target, {
-        headers: { 'user-agent': UA, referer, accept: 'application/json, text/plain, */*' },
+        headers: { 'user-agent': UA, referer, accept: 'application/json, text/plain, */*', ...(cookie ? { cookie } : {}) },
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -193,6 +193,7 @@ export async function fetchSources(input: {
   provider: string;
   season?: number;
   episode?: number;
+  cookie?: string;
 }): Promise<NxshaSource[]> {
   const key = `sources:${input.type}:${input.tmdbId}:${input.season ?? ''}:${input.episode ?? ''}:${input.provider}`;
   const cached = cacheGet<NxshaSource[]>(key);
@@ -209,7 +210,7 @@ export async function fetchSources(input: {
     payload.season = Number(input.season ?? 1);
     payload.episode = Number(input.episode ?? 1);
   }
-  const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, refererFor(input.type, input.tmdbId, input.season, input.episode));
+  const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, refererFor(input.type, input.tmdbId, input.season, input.episode), input.cookie);
   const list = (raw?.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
   if (list.length > 0) cacheSet(key, list);
   return list;

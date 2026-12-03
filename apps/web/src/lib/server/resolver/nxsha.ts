@@ -51,8 +51,9 @@ export const NXSHA_NAMES: Record<string, string> = {
   'showbox-online': 'Febbox',
 };
 
-/** Scrapers that require a user-supplied cookie — hidden until it exists. */
-const COOKIE_GATED = new Set(['showbox-online']);
+/** Scrapers that require a user-supplied cookie. Part C: showbox-online is now
+ * handled dynamically — included when a cookie exists, skipped when not. */
+const COOKIE_GATED = new Set<string>();
 
 const PER_SCRAPER_BUDGET_MS = 3_000;
 /** All whitelisted scrapers, so no source is silently dropped. */
@@ -161,6 +162,24 @@ async function readNxshaMasterEnabled(): Promise<boolean> {
   }
 }
 
+/** Part C — read the Febbox cookie from the context (set by the resolver pipeline)
+ * or fall back to the most recent DB credential. NEVER log the value. */
+async function getFebboxCookie(context: ResolverContext): Promise<string | null> {
+  if (context.febboxCookie) return context.febboxCookie;
+  try {
+    const adminClient = createSupabaseAdminClient();
+    const { data } = await adminClient
+      .from('user_scraper_credentials')
+      .select('credential')
+      .eq('scraper_id', 'showbox-online')
+      .order('updated_at', { ascending: false })
+      .limit(1);
+    return data?.[0]?.credential ?? null;
+  } catch {
+    return null;
+  }
+}
+
 type Variant = { url: string; quality: string; height: number };
 
 export const nxshaAdapter: ProviderAdapter = {
@@ -214,16 +233,24 @@ export const nxshaAdapter: ProviderAdapter = {
       })
       .slice(0, MAX_SCRAPERS);
 
-    if (usable.length === 0) {
+    // Part C — Febbox cookie: showbox-online needs a per-user cookie.
+    // Skip it silently when none is available; pass the cookie when it is.
+    const febboxCookie = await getFebboxCookie(context);
+    console.info('[nxsha] febbox cookie', febboxCookie ? 'present' : 'absent');
+    const usableWithCookie = febboxCookie
+      ? usable
+      : usable.filter((entry) => scraperId(entry) !== 'showbox-online');
+
+    if (usableWithCookie.length === 0) {
       console.info('[nxsha] no web-capable scrapers (after filters)');
       return null;
     }
 
     const results = await Promise.all(
-      usable.map(async (entry) => {
+      usableWithCookie.map(async (entry) => {
         const id = scraperId(entry) as string;
         const sources = await withBudget(
-          fetchSources({ type, tmdbId, imdbId, provider: id, season: context.request.season, episode: context.request.episode }),
+          fetchSources({ type, tmdbId, imdbId, provider: id, season: context.request.season, episode: context.request.episode, cookie: id === 'showbox-online' ? (febboxCookie ?? undefined) : undefined }),
           PER_SCRAPER_BUDGET_MS,
         );
         console.info('[nxsha]', id, 'sources:', (sources ?? []).length);

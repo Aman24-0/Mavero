@@ -197,6 +197,8 @@ export type ResolverContext = {
   content: NormalizedMediaItem;
   identifiers: ContentIdentifiers;
   config: TrustedResolutionConfig;
+  /** Part C — per-request Febbox cookie (from the user's DB row or the x-febbox-cookie header). */
+  febboxCookie?: string;
 };
 
 export type AdapterResult = {

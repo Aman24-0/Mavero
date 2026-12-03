@@ -2125,6 +2125,28 @@ export type Database = {
         }
         Relationships: []
       }
+      // 2026-12-03 — User scraper credentials (Part C — Febbox cookie).
+      user_scraper_credentials: {
+        Row: {
+          user_id: string
+          scraper_id: string
+          credential: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          scraper_id: string
+          credential: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          scraper_id?: string
+          credential?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       app_config: {
         Row: {
           id: number

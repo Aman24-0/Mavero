@@ -60,7 +60,23 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       : null;
   }
 
-  return { connectedAccounts, sessions, adultMode };
+  // Part C — Febbox cookie state (masked preview, never the value).
+  let febboxCookie: { saved: boolean; preview: string | null } = { saved: false, preview: null };
+  if (locals.user) {
+    try {
+      const { data: cred } = await locals.supabase
+        .from('user_scraper_credentials')
+        .select('credential')
+        .eq('user_id', locals.user.id)
+        .eq('scraper_id', 'showbox-online')
+        .maybeSingle();
+      if (cred?.credential) {
+        febboxCookie = { saved: true, preview: cred.credential.slice(0, 6) + '•••' };
+      }
+    } catch { /* table may not exist yet */ }
+  }
+
+  return { connectedAccounts, sessions, adultMode, febboxCookie };
 };
 
 export const actions: Actions = {
@@ -92,5 +108,34 @@ export const actions: Actions = {
   // result is a normal success/failure form action result.
   unlinkGoogle: async (event) => {
     return unlinkGoogle({ locals: event.locals });
+  },
+
+  // Part C — Febbox cookie save/clear (authenticated users only).
+  saveFebboxCookie: async ({ request, locals }) => {
+    if (!locals.user) return { section: 'febbox', success: false, message: 'Sign in to save the cookie to your account.' };
+    const form = await request.formData();
+    const cookie = String(form.get('febbox_cookie') ?? '').trim();
+    if (!cookie) return { section: 'febbox', success: false, message: 'The cookie cannot be empty.' };
+    try {
+      await locals.supabase
+        .from('user_scraper_credentials')
+        .upsert({ user_id: locals.user.id, scraper_id: 'showbox-online', credential: cookie, updated_at: new Date().toISOString() });
+      return { section: 'febbox', success: true, message: 'Febbox cookie saved.' };
+    } catch {
+      return { section: 'febbox', success: false, message: 'Unable to save the cookie.' };
+    }
+  },
+  clearFebboxCookie: async ({ locals }) => {
+    if (!locals.user) return { section: 'febbox', success: false, message: 'Sign in to clear the cookie.' };
+    try {
+      await locals.supabase
+        .from('user_scraper_credentials')
+        .delete()
+        .eq('user_id', locals.user.id)
+        .eq('scraper_id', 'showbox-online');
+      return { section: 'febbox', success: true, message: 'Febbox cookie cleared.' };
+    } catch {
+      return { section: 'febbox', success: false, message: 'Unable to clear the cookie.' };
+    }
   },
 };
