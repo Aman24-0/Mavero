@@ -152,7 +152,11 @@ assert.match(accountSheet, /event\.key === 'Escape'/, 'Escape closes the sheet')
 assert.match(accountSheet, /event\.key !== 'Tab'/, 'Tab is trapped inside the sheet');
 assert.match(accountSheet, /previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/, 'focus is restored to the trigger on close');
 assert.match(accountSheet, /data-account-sheet-open/, 'the sheet toggles the scroll lock');
-assert.match(accountSheet, /href="\/upcoming"/, 'Upcoming entry present (LT-1 relocation)');
+// 2026-12-03 — Upcoming LEFT the account sheet: it is a primary navigation
+// destination now (Upcoming · Live TV · Discover · Search · Account).
+assert.doesNotMatch(accountSheet, /href="\/upcoming"/, 'Upcoming is NOT in the account sheet (it is a pill destination)');
+assert.match(accountSheet, /href="\/my-list"/, 'My List stays in the account sheet');
+assert.match(accountSheet, /href="\/settings"/, 'Settings stays in the account sheet');
 assert.match(accountSheet, /<strong>Upcoming<\/strong>[\s\S]*?<strong>My List<\/strong>[\s\S]*?<strong>Settings<\/strong>/, 'sheet order: Upcoming immediately above My List, then Settings');
 assert.match(accountSheet, /href="\/my-list"/, 'My List entry present');
 assert.match(accountSheet, /href="\/settings"/, 'Settings entry present');
