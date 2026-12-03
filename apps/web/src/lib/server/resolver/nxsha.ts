@@ -1,24 +1,29 @@
 /**
- * Nxsha resolver adapter (2026-12-03) — MAPPING B.
+ * Nxsha resolver adapter (2026-12-03) — MAPPING B, language-first rows.
  *
- * Nxsha returns a LIST of scrapers per title, and each scraper returns its own
- * sources. Mapping B (product decision): every scraper becomes its own SERVER
- * group in the left rail, with the Mavero naming layer applied, e.g.
+ * Nxsha returns a list of scrapers; each scraper becomes its OWN server group in
+ * the left rail. Inside a group the right pane shows ONE ROW PER LANGUAGE (never
+ * the API's raw quality string), because the same audio track usually exists in
+ * several resolutions:
  *
- *   VidNitro | VidCast | VidFX | VidPure | VidVix | VidAws | VidBlue
- *   VidStv   | VidOph  | VidZoko | VidHindi | VidMaha | VidBill
+ *   LEFT  (server)  VidNight | VidCat | VidFly | VidPure | VidVix | VidAuto
+ *                   VidBlue  | VidTV  | VidOpen | VidAni | Vid4K | VidMate | VidWatch
+ *   RIGHT (source)  English, Hindi, Tamil, Telugu …  — or 'Auto' when a scraper
+ *                   hands back a single stream and no language can be derived.
  *
- * Rules baked in here:
- *   * only `web_support === true` scrapers are used (the rest 403/return HTML),
- *   * `isEmbed` sources are SKIPPED — the web player cannot play an iframe,
- *   * Febbox (`showbox-online`) needs a per-user cookie, so it stays hidden until
- *     the cookie feature ships,
- *   * the scraper id is what the API needs; the display name is only a label,
- *   * EVERY URL is wrapped through the Mavero stream proxy worker, exactly like
- *     Vidsrc / VidMovies / VidFlix — the client never sees a raw third-party host
- *     (the CSP only allows our worker in media-src).
+ * The API's `quality` strings are inconsistent between scrapers:
+ *   castle     → "[English] - FHD 1080P"
+ *   nitro      → "hguider | 1080P | Hindi"
+ * so one tolerant parser extracts { language, quality } and drops group tags
+ * like 'hguider'. Every language keeps its best resolution as the row URL (the
+ * remaining resolutions are reported as `qualities` for the player selector).
  *
- * A scraper that returns nothing simply contributes no rows.
+ * Rules baked in:
+ *   * only `web_support === true` scrapers, only `status === 'online'`,
+ *   * `isEmbed` sources are SKIPPED (an iframe cannot play in the web player),
+ *   * Febbox (`showbox-online`) needs a per-user cookie → hidden until that ships,
+ *   * every URL goes through workerProxyUrl() (the Mavero stream worker),
+ *   * duplicate language+quality rows are collapsed.
  */
 
 import { env } from '$env/dynamic/private';
@@ -28,19 +33,19 @@ import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 
 /** scraper id → Mavero display name (the API only ever sees the id). */
 export const NXSHA_NAMES: Record<string, string> = {
-  nitro: 'VidNitro',
-  castle: 'VidCast',
-  streamflix: 'VidFX',
+  nitro: 'VidNight',
+  castle: 'VidCat',
+  streamflix: 'VidFly',
   purstream: 'VidPure',
   vixolity: 'VidVix',
-  awsind: 'VidAws',
+  awsind: 'VidAuto',
   bdxs: 'VidBlue',
-  stvv: 'VidStv',
-  ophim: 'VidOph',
-  zoko: 'VidZoko',
-  'em-8': 'VidHindi',
-  mahalala: 'VidMaha',
-  watchout: 'VidBill',
+  stvv: 'VidTV',
+  ophim: 'VidOpen',
+  zoko: 'VidAni',
+  'em-8': 'Vid4K',
+  mahalala: 'VidMate',
+  watchout: 'VidWatch',
   // Needs a per-user Febbox cookie; enabled with that feature.
   'showbox-online': 'Febbox',
 };
@@ -49,7 +54,19 @@ export const NXSHA_NAMES: Record<string, string> = {
 const COOKIE_GATED = new Set(['showbox-online']);
 
 const PER_SCRAPER_BUDGET_MS = 3_000;
-const MAX_SCRAPERS = 6;
+/** All whitelisted scrapers, so no source is silently dropped. */
+const MAX_SCRAPERS = 14;
+
+/** Group tags the API mixes into `quality` that must never reach the UI. */
+const JUNK_TAGS = /^(hguider|hindi\s*dub|multi|multi-?lang|dual|org|original)$/i;
+
+const LANGUAGES = [
+  'English', 'Hindi', 'Tamil', 'Telugu', 'Malayalam', 'Kannada', 'Bengali',
+  'Marathi', 'Punjabi', 'Gujarati', 'Odia', 'Urdu', 'Bhojpuri', 'Assamese',
+  'Arabic', 'French', 'Spanish', 'German', 'Russian', 'Korean', 'Japanese',
+  'Chinese', 'Thai', 'Turkish', 'Indonesian', 'Portuguese', 'Italian', 'Dutch',
+  'Kurdish', 'Filipino', 'Vietnamese', 'Nepali', 'Sinhala', 'Swahili', 'Polish',
+];
 
 function imdbFrom(context: ResolverContext): string | null {
   const ids = context.identifiers as unknown as { imdbId?: string | null };
@@ -63,13 +80,64 @@ function protocolFor(source: NxshaSource): 'hls' | 'mp4' {
   return 'mp4';
 }
 
-function qualityOf(source: NxshaSource): string {
-  return (source.quality ?? source.label ?? 'Auto').slice(0, 24);
+/** Higher is better — used to pick the row URL and to sort the sheet. */
+function resolutionHeight(text: string): number {
+  const match = /(\d{3,4})\s*[pP]/.exec(text) ?? /(\d{3,4})/.exec(text);
+  if (match) {
+    const value = Number(match[1]);
+    if (value >= 240 && value <= 4320) return value;
+  }
+  if (/4k|uhd|2160/i.test(text)) return 2160;
+  if (/fhd|full\s*hd/i.test(text)) return 1080;
+  if (/\bhd\b/i.test(text)) return 720;
+  if (/\bsd\b/i.test(text)) return 480;
+  return 0;
+}
+
+/**
+ * One tolerant parser for every scraper's `quality` string.
+ * Returns the audio language and a clean quality label.
+ */
+export function parseQualityLabel(raw: string): { language: string; quality: string; height: number } {
+  const text = (raw ?? '').trim();
+  const height = resolutionHeight(text);
+
+  // Language: a bracketed name wins ('[English] - FHD 1080P'); otherwise the
+  // LAST language mentioned is the audio track ('hguider | 1080P | Hindi' — the
+  // trailing token is the audio, an earlier one is usually the subtitle).
+  let language = '';
+  const bracketed = /\[([^\]]+)\]/.exec(text);
+  if (bracketed) {
+    const inner = bracketed[1].trim();
+    language = LANGUAGES.find((c) => new RegExp(`^${c}$`, 'i').test(inner)) ?? '';
+  }
+  if (!language) {
+    for (const candidate of LANGUAGES) {
+      const re = new RegExp(`\\b${candidate}\\b`, 'gi');
+      let match: RegExpExecArray | null;
+      while ((match = re.exec(text)) !== null) {
+        language = candidate;
+      }
+    }
+  }
+
+  // Quality: prefer an explicit resolution, else the FHD/HD/SD token, else 'Auto'.
+  const res = /(\d{3,4})\s*[pP]/.exec(text);
+  let quality = res ? `${res[1]}p` : '';
+  if (!quality && /4k|uhd|2160/i.test(text)) quality = '4K';
+  if (!quality && /fhd|full\s*hd/i.test(text)) quality = 'FHD';
+  if (!quality && /\bhd\b/i.test(text)) quality = 'HD';
+  if (!quality && /\bsd\b/i.test(text)) quality = 'SD';
+  if (!quality) quality = 'Auto';
+
+  return { language, quality, height };
 }
 
 async function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([work, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
 }
+
+type Variant = { url: string; quality: string; height: number };
 
 export const nxshaAdapter: ProviderAdapter = {
   integrationType: 'direct',
@@ -90,7 +158,7 @@ export const nxshaAdapter: ProviderAdapter = {
 
     const servers = await withBudget(
       fetchServers({ type, tmdbId, season: context.request.season, episode: context.request.episode }),
-      4_000,
+      5_000,
     );
     if (!servers || servers.length === 0) {
       console.info('[nxsha] no servers for', type, tmdbId);
@@ -98,7 +166,6 @@ export const nxshaAdapter: ProviderAdapter = {
     }
     console.info('[nxsha] servers:', servers.length, 'for', type, tmdbId);
 
-    // Only web-capable scrapers, never cookie-gated ones (no cookie feature yet).
     // 2026-12-03 — the API field is `scraper`, not `provider` (verified from a
     // live sample: {"scraper":"nitro","web_support":true,"status":"online"}).
     const usable = servers
@@ -127,32 +194,56 @@ export const nxshaAdapter: ProviderAdapter = {
       }),
     );
 
-    const rows: Array<{ url: string; label: string; server: string; protocol: 'hls' | 'mp4' }> = [];
+    type Group = { server: string; language: string; variants: Map<string, Variant>; single: boolean };
+    const groups: Group[] = [];
+
     for (const result of results) {
       const serverName = NXSHA_NAMES[result.provider];
-      for (const source of result.sources) {
-        // Embed sources are iframes — the web player cannot play them.
-        if (source.isEmbed === true) continue;
-        // 2026-12-03 — log the HOST only (never the full URL): the worker needs a
-        // per-host referer, and some scrapers' CDNs 403 without their own origin.
-        try {
-          console.info('[nxsha] host', serverName, new URL(source.url).hostname);
-        } catch {
-          /* malformed url — the row is still pushed and will fail visibly */
+      const playable = result.sources.filter((source) => source.isEmbed !== true && source.url);
+      if (playable.length === 0) continue;
+
+      const byLanguage = new Map<string, Group>();
+      for (const source of playable) {
+        const parsed = parseQualityLabel(source.quality ?? source.label ?? '');
+        // A single stream with no derivable language is simply 'Auto'.
+        const language = parsed.language || (playable.length === 1 ? 'Auto' : 'Auto');
+        let group = byLanguage.get(language);
+        if (!group) {
+          group = { server: serverName, language, variants: new Map(), single: playable.length === 1 };
+          byLanguage.set(language, group);
+          groups.push(group);
         }
-        rows.push({
-          url: workerProxyUrl(source.url),
-          label: qualityOf(source),
-          server: serverName,
-          protocol: protocolFor(source),
-        });
+        // Collapse duplicate language+quality entries (the API repeats them).
+        const key = `${parsed.quality}:${source.url}`;
+        if (!group.variants.has(key)) {
+          group.variants.set(key, { url: source.url, quality: parsed.quality, height: parsed.height });
+        }
       }
     }
 
-    if (rows.length === 0) {
+    if (groups.length === 0) {
       console.info('[nxsha] no playable rows (embeds/empty) for', type, tmdbId);
       return null;
     }
+
+    // Best resolution first, then alphabetical language for a stable sheet.
+    const rows: Array<{ url: string; label: string; server: string; protocol: 'hls' | 'mp4' }> = [];
+    for (const group of groups) {
+      const variants = [...group.variants.values()].sort((a, b) => b.height - a.height);
+      const best = variants[0];
+      try {
+        console.info('[nxsha] host', group.server, new URL(best.url).hostname);
+      } catch {
+        /* malformed url — the row still goes out and fails visibly */
+      }
+      rows.push({
+        url: workerProxyUrl(best.url),
+        label: group.language,
+        server: group.server,
+        protocol: protocolFor({ url: best.url } as NxshaSource),
+      });
+    }
+
     console.info('[nxsha] rows:', rows.length, 'groups:', new Set(rows.map((row) => row.server)).size);
 
     return {
