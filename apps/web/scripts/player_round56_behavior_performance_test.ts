@@ -138,14 +138,19 @@ console.log('\n§2 — H2: header title offset + width cap (PC collision dead)')
 // ===========================================================================
 // §3 — H3: the DirectStream scrape joins the adapter Promise.allSettled.
 // ===========================================================================
-console.log('\n§3 — H3: all five DirectStream resolves run concurrently');
+console.log('\n§3 — H3: all six DirectStream resolves run concurrently (nxsha added 2026-12-03, mapping B)');
 {
-  // Round 60 — VidBox was removed, so the merge destructures five members:
-  // vidsrc + Vidstream + VidVelvet + VidMovies + VidFlix.
-  ok(/const \[vidsrcOut, rivOut, vidOut, vmvOut, mnxOut\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the four adapter groups after VidBox removal)');
-  const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
-  ok(/vidsrcEnabled\s*\?\s*scrapeVidsrc\(\s*tmdbId,/.test(settleBlock), '3b. the Vidsrc scrape runs INSIDE the same allSettled (no serial await before it)');
-  ok(/vidstreamEnabled \? rivestreamAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidvelvetEnabled \? vidvelvetAdapter\.resolve\(context\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled, each still gated by its own toggle');
+  // Round 60 removed VidBox (five members). 2026-12-03 added nxsha as the sixth
+  // member (mapping B): vidsrc + Vidstream + VidVelvet + VidMovies + VidFlix + Nxsha.
+  // Pins 3a/3b/3c updated to reflect (a) the sixth destructuring slot nxOut and
+  // (b) the timed()/withBudget() per-adapter-budget wrapping (commit d37410b) that
+  // the old unwrapped regexes no longer matched. The contract they encode —
+  // one concurrent allSettled, no serial scrape await, each adapter gated by its
+  // own toggle — is unchanged; only the syntactic shape was updated.
+  ok(/const \[vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, nxOut\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the five adapter groups — Vidstream, VidVelvet, VidMovies, VidFlix, Nxsha)');
+  const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, nxOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
+  ok(/vidsrcEnabled\s*\?\s*timed\('vidsrc',\s*withBudget\(scrapeVidsrc\(\s*tmdbId,/.test(settleBlock), '3b. the Vidsrc scrape runs INSIDE the same allSettled (wrapped in timed/withBudget per the per-adapter budget, no serial await before it)');
+  ok(/vidstreamEnabled \? timed\('vidstream',\s*withBudget\(rivestreamAdapter\.resolve\(context\),\s*'vidstream'\)\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidvelvetEnabled \? timed\('vidvelvet',\s*withBudget\(vidvelvetAdapter\.resolve\(context\),\s*'vidvelvet'\)\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled (each wrapped in timed/withBudget per the per-adapter budget), each still gated by its own toggle');
   ok(!/result = await scrapeVidsrc\(/.test(vidsrcScrape), '3d. the old serial `await scrapeVidsrc(...)` (before the adapters) is GONE');
 
   // Behaviour preservation pins.

@@ -2,6 +2,13 @@ name = "mavero-stream-proxy"
 main = "worker.ts"
 compatibility_date = "2026-01-01"
 
+# Pin workers.dev OFF — the Worker is served only from the custom domain
+# stream.maveroweb.space. Modern wrangler (v3+) defaults workers_dev to ENABLED
+# when this key is absent, which would re-expose *.workers.dev on every deploy
+# (B2 regression). preview_urls off for the same reason.
+workers_dev = false
+preview_urls = false
+
 # No bindings required — this Worker is a pure HTTP proxy.
 # After `wrangler deploy` you get a URL like:
 #   https://mavero-stream-proxy.<your-subdomain>.workers.dev
