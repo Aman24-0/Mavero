@@ -677,7 +677,11 @@
        Hidden by default (they only exist on the Discover family), so the
        desktop rail is untouched. */
     .discover-chips {
-      position: fixed; z-index: 39; left: 50%; transform: translateX(-50%);
+      /* Centred the same way the pill is: edge anchoring + auto margins, NEVER a
+         transform (a transformed fixed layer is the documented Chrome-Android
+         re-anchor bug — the LT-19 rule forbids a centring translate here). */
+      position: fixed; z-index: 39; left: 0; right: 0; margin-inline: auto;
+      width: fit-content;
       bottom: calc(76px + env(safe-area-inset-bottom, 0px));
       display: flex; gap: 7px; padding: 5px;
       border: 1px solid var(--color-border); border-radius: 999px;
