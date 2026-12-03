@@ -44,6 +44,7 @@
  */
 
 import { ResolverError } from './errors';
+import { nxshaAdapter } from './nxsha';
 import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
@@ -324,7 +325,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       });
     };
 
-    const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut] = await Promise.allSettled([
+    const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, nxOut] = await Promise.allSettled([
       vidsrcEnabled
         ? timed('vidsrc', withBudget(scrapeVidsrc(
             tmdbId,
@@ -338,6 +339,9 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       vidvelvetEnabled ? timed('vidvelvet', withBudget(vidvelvetAdapter.resolve(context), 'vidvelvet')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
       moonflixEnabled ? timed('vidflix', withBudget(moonflixAdapter.resolve(context), 'vidflix')) : Promise.resolve(null),
+      // 2026-12-03 — Nxsha (multi-scraper API). Own adapter file; dark without
+      // NXSHA_KEY, and every scraper becomes its own server group (mapping B).
+      timed('nxsha', withBudget(nxshaAdapter.resolve(context), 'nxsha')).catch(() => null),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
@@ -502,6 +506,15 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
+
+    // 2026-12-03 — Nxsha rows: one server group per scraper (VidNitro, VidCast…).
+    const nxshaResult = nxOut.status === 'fulfilled' ? nxOut.value : null;
+    if (nxshaResult?.metadata?.servers) {
+      for (const srv of nxshaResult.metadata.servers) {
+        if (servers.length >= 48) break;
+        servers.push({ url: srv.url, label: srv.label, server: srv.server, protocol: srv.protocol });
+      }
+    }
 
     // Round 36 A4 / Round 41/42/45/50/51 — temporary diagnostic: log the server
     // count + group breakdown (six groups after round 51 — Vidsrc, Vidstream,

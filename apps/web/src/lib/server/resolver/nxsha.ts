@@ -1,0 +1,150 @@
+/**
+ * Nxsha resolver adapter (2026-12-03) — MAPPING B.
+ *
+ * Nxsha returns a LIST of scrapers per title, and each scraper returns its own
+ * sources. Mapping B (product decision): every scraper becomes its own SERVER
+ * group in the left rail, with the Mavero naming layer applied, e.g.
+ *
+ *   VidNitro | VidCast | VidFX | VidPure | VidVix | VidAws | VidBlue
+ *   VidStv   | VidOph  | VidZoko | VidHindi | VidMaha | VidBill
+ *
+ * Rules baked in here:
+ *   * only `web_support === true` scrapers are used (the rest 403/return HTML),
+ *   * `isEmbed` sources are SKIPPED — the web player cannot play an iframe,
+ *   * Febbox (`showbox-online`) needs a per-user cookie, so it stays hidden until
+ *     the cookie feature ships,
+ *   * the scraper id is what the API needs; the display name is only a label.
+ *
+ * A scraper that returns nothing simply contributes no rows.
+ */
+
+import { env } from '$env/dynamic/private';
+import { fetchServers, fetchSources, nxshaConfigured, type NxshaSource } from '$lib/server/nxsha/client';
+import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
+
+/** scraper id → Mavero display name (the API only ever sees the id). */
+export const NXSHA_NAMES: Record<string, string> = {
+  nitro: 'VidNitro',
+  castle: 'VidCast',
+  streamflix: 'VidFX',
+  purstream: 'VidPure',
+  vixolity: 'VidVix',
+  awsind: 'VidAws',
+  bdxs: 'VidBlue',
+  stvv: 'VidStv',
+  ophim: 'VidOph',
+  zoko: 'VidZoko',
+  'em-8': 'VidHindi',
+  mahalala: 'VidMaha',
+  watchout: 'VidBill',
+  // Needs a per-user Febbox cookie; enabled with that feature.
+  'showbox-online': 'Febbox',
+};
+
+/** Scrapers that require a user-supplied cookie — hidden until it exists. */
+const COOKIE_GATED = new Set(['showbox-online']);
+
+const PER_SCRAPER_BUDGET_MS = 3_000;
+const MAX_SCRAPERS = 6;
+
+function imdbFrom(context: ResolverContext): string | null {
+  const ids = context.identifiers as unknown as { imdbId?: string | null };
+  const id = ids?.imdbId ?? null;
+  return typeof id === 'string' && /^tt\d+$/.test(id) ? id : null;
+}
+
+function protocolFor(source: NxshaSource): 'hls' | 'mp4' {
+  const type = (source.type ?? '').toLowerCase();
+  if (type.includes('m3u8') || /\.m3u8(\?|$)/i.test(source.url)) return 'hls';
+  return 'mp4';
+}
+
+function qualityOf(source: NxshaSource): string {
+  return (source.quality ?? source.label ?? 'Auto').slice(0, 24);
+}
+
+async function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([
+    work,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+}
+
+export const nxshaAdapter: ProviderAdapter = {
+  integrationType: 'direct',
+  adapterId: 'nxsha',
+
+  async resolve(context: ResolverContext): Promise<AdapterResult | null> {
+    if (!nxshaConfigured()) return null;
+
+    const tmdbId = context.identifiers?.tmdbId;
+    if (!tmdbId) return null;
+
+    const isSeries = context.request.mediaType !== 'movie';
+    const type = isSeries ? 'tv' : 'movie';
+    const imdbId = imdbFrom(context);
+
+    const servers = await withBudget(
+      fetchServers({ type, tmdbId, season: context.request.season, episode: context.request.episode }),
+      4_000,
+    );
+    if (!servers || servers.length === 0) return null;
+
+    // Only web-capable scrapers, never cookie-gated ones (no cookie feature yet).
+    const usable = servers
+      .filter((entry) => entry.web_support !== false)
+      .filter((entry) => !COOKIE_GATED.has(entry.provider))
+      .filter((entry) => NXSHA_NAMES[entry.provider] !== undefined)
+      .slice(0, MAX_SCRAPERS);
+
+    if (usable.length === 0) return null;
+
+    const results = await Promise.all(
+      usable.map(async (entry) => {
+        const sources = await withBudget(
+          fetchSources({ type, tmdbId, imdbId, provider: entry.provider, season: context.request.season, episode: context.request.episode }),
+          PER_SCRAPER_BUDGET_MS,
+        );
+        return { provider: entry.provider, sources: sources ?? [] };
+      }),
+    );
+
+    const rows: Array<{ url: string; label: string; server: string; protocol: 'hls' | 'mp4' }> = [];
+    for (const result of results) {
+      const serverName = NXSHA_NAMES[result.provider];
+      for (const source of result.sources) {
+        // Embed sources are iframes — the web player cannot play them.
+        if (source.isEmbed === true) continue;
+        rows.push({
+          url: source.url,
+          label: qualityOf(source),
+          server: serverName,
+          protocol: protocolFor(source),
+        });
+      }
+    }
+
+    if (rows.length === 0) return null;
+
+    return {
+      type: 'direct',
+      url: rows[0].url,
+      protocol: rows[0].protocol,
+      metadata: {
+        providerName: context.config?.provider?.name ?? 'DirectStream',
+        sourceName: context.config?.source?.name ?? 'Nxsha',
+        protocol: rows[0].protocol,
+        servers: rows,
+      },
+    };
+  },
+};
+
+/** Kept for the settings UI that will ship with the Febbox cookie feature. */
+export function nxshaNeedsCookie(provider: string): boolean {
+  return COOKIE_GATED.has(provider);
+}
+
+export function nxshaEnvReady(): boolean {
+  return Boolean((env.NXSHA_KEY ?? '').trim());
+}

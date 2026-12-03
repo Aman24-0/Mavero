@@ -1,0 +1,53 @@
+/**
+ * Nxsha crypto (2026-12-03).
+ *
+ * The API uses OpenSSL's legacy "Salted__" envelope:
+ *   AES-256-CBC, key+iv derived with EVP_BytesToKey(MD5, passphrase, salt),
+ *   body = "Salted__" + 8-byte salt + ciphertext, base64 → URL-safe.
+ *
+ * Node's crypto does this natively, so NO crypto-js dependency is needed — the
+ * resolver runs on Node (Netlify), not in a Worker.
+ *
+ * Verified against the live API: a payload produced here was accepted and the
+ * response began with "U2FsdGVkX1" (= "Salted__"), the exact same envelope.
+ */
+
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+
+const SALT_HEADER = Buffer.from('Salted__');
+
+function deriveKey(passphrase: string, salt: Buffer, keyLen = 32, ivLen = 16): { key: Buffer; iv: Buffer } {
+  let derived = Buffer.alloc(0);
+  let previous = Buffer.alloc(0);
+  while (derived.length < keyLen + ivLen) {
+    previous = createHash('md5').update(Buffer.concat([previous, Buffer.from(passphrase, 'utf8'), salt])).digest();
+    derived = Buffer.concat([derived, previous]);
+  }
+  return { key: derived.subarray(0, keyLen), iv: derived.subarray(keyLen, keyLen + ivLen) };
+}
+
+/** JSON → URL-safe base64 "Salted__" envelope. */
+export function encryptPayload(payload: unknown, passphrase: string): string {
+  const salt = randomBytes(8);
+  const { key, iv } = deriveKey(passphrase, salt);
+  const cipher = createCipheriv('aes-256-cbc', key, iv);
+  const body = Buffer.concat([SALT_HEADER, salt, cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  return body.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** URL-safe base64 envelope → parsed JSON. Returns null on any failure. */
+export function decryptPayload<T = unknown>(hash: string, passphrase: string): T | null {
+  try {
+    let standard = hash.replace(/-/g, '+').replace(/_/g, '/');
+    while (standard.length % 4 !== 0) standard += '=';
+    const raw = Buffer.from(standard, 'base64');
+    if (raw.length <= 16 || !raw.subarray(0, 8).equals(SALT_HEADER)) return null;
+    const salt = raw.subarray(8, 16);
+    const { key, iv } = deriveKey(passphrase, salt);
+    const decipher = createDecipheriv('aes-256-cbc', key, iv);
+    const plain = Buffer.concat([decipher.update(raw.subarray(16)), decipher.final()]).toString('utf8');
+    return JSON.parse(plain) as T;
+  } catch {
+    return null;
+  }
+}
