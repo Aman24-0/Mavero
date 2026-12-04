@@ -10,6 +10,7 @@
   import { onDestroy, onMount } from 'svelte';
   import PlayerShell from '$lib/components/player/PlayerShell.svelte';
   import type { PlayerEpisode, PlayerEpisodeTarget, PlayerProgressEvent, PlayerSeasonOption, PlayerSeasonView, PlayerSource, PlayerSourceOption } from '$lib/shared/player';
+  import { normalizePlayerSource } from '$lib/shared/player-guards';
   import { resolveSandboxRuntime } from '$lib/shared/sandbox-policy';
   import { controlsPositionFromCapabilities } from '$lib/shared/player-controls-position';
   import { appendReturnTo, navigateBackOr, safeReturnTo } from '$lib/shared/navigation';
@@ -913,6 +914,21 @@
       await replaceProgressSource(resolved.sourceId);
       selectedSourceId = resolved.sourceId;
     }
+
+    // Part 4 — TWO-PHASE RESPONSE: after the fast resolve succeeds and
+    // playback starts, fire a background FULL resolve (without fast) to
+    // enrich the source sheet with slow adapters (Nxsha groups) that the
+    // fast path's 6.5s deadline cut off. The result updates
+    // resolvedSource.metadata.servers WITHOUT touching the active playback
+    // session (no reload, no toast, no re-resolve of the playing URL).
+    // A phase-2 failure is completely silent.
+    if (allowFallback && resolved) {
+      const enMediaType: 'movie' | 'series' = contentType === 'anime' ? 'series' : (contentType === 'series' ? 'series' : 'movie');
+      const enSeason = enMediaType === 'series' ? season : undefined;
+      const enEpisode = enMediaType === 'series' ? episode : undefined;
+      void enrichSourceSheet(sourceId, item.id, enMediaType, enSeason, enEpisode);
+    }
+
     if (resolved && !watchingSavedForSession) {
       watchingSavedForSession = true;
       const snapshot = buildSnapshot();
@@ -922,6 +938,48 @@
       } catch {
         // Playback remains available even if local list promotion is unavailable.
       }
+    }
+  }
+
+  // Part 4 — TWO-PHASE RESPONSE: enrich the source sheet after playback starts.
+  // Fires a background full resolve (without fast) and merges the resulting
+  // metadata.servers into resolvedSource WITHOUT touching the active playback
+  // session. A phase-2 failure is completely silent (no toast, no error UI).
+  // Uses a generation guard so a stale enrich cannot overwrite a newer episode.
+  let enrichGeneration = 0;
+  async function enrichSourceSheet(srcId: string, contentId: string, mediaType: 'movie' | 'series', season?: number, episode?: number) {
+    const generation = ++enrichGeneration;
+    try {
+      const body: Record<string, unknown> = {
+        sourceId: srcId,
+        contentId,
+        mediaType,
+        enableFallback: true,
+        // NO fast flag — this is the FULL resolve that includes slow adapters.
+      };
+      if (season !== undefined) body.season = season;
+      if (episode !== undefined) body.episode = episode;
+      if (defaultSourceIds.length) body.defaultSourceIds = defaultSourceIds;
+      else if (defaultSourceId) body.defaultSourceId = defaultSourceId;
+
+      const response = await fetch('/api/playback/resolve', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (generation !== enrichGeneration) return; // superseded by a newer episode
+      if (!response.ok) return; // silent — phase 2 failure stays invisible
+      const payload = await response.json() as { ok?: boolean; source?: unknown };
+      if (!payload.ok || !payload.source) return; // silent
+      const enriched = normalizePlayerSource(payload.source);
+      if (!enriched?.metadata?.servers) return;
+      // Only merge if we got MORE servers than phase 1 had — never shrink the sheet.
+      const currentServers = resolvedSource?.metadata?.servers ?? [];
+      if (enriched.metadata.servers.length > currentServers.length) {
+        resolvedSource = { ...resolvedSource!, metadata: { ...resolvedSource!.metadata!, servers: enriched.metadata.servers } };
+      }
+    } catch {
+      // Silent — phase 2 must never surface an error.
     }
   }
 
