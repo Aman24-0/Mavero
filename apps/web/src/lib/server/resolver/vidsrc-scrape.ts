@@ -323,8 +323,10 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // enabled scraper. With the shared 3.2s it was killed before it could emit
     // rows ('[nxsha] servers: 30' and every 'sources: N' appear in the log, but
     // never '[nxsha] rows:'), which is exactly why the FIRST play had no Nxsha
-    // groups. 5s still fits inside the 6.5s fast-path deadline.
-    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 5_000 };
+    // groups. 3.5s is enough now that the wasted 403 round trip is gone, and
+    // it stops nxsha being the slowest adapter in every timeout alert
+    // (nxsha 3961ms / 4539ms were the top entries).
+    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 3_500 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
       const budget = ADAPTER_BUDGET_BY_LABEL[label] ?? ADAPTER_BUDGET_MS;
       return Promise.race([

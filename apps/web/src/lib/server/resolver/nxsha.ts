@@ -63,7 +63,7 @@ const COOKIE_GATED = new Set<string>();
 // before producing rows, so the sheet was empty on the first play and populated
 // on the second (warm cache). servers 4s + scrapers 1.5s = 5.5s, inside the 6.5s
 // fast-path deadline.
-const PER_SCRAPER_BUDGET_MS = 1_500;
+const PER_SCRAPER_BUDGET_MS = 1_200;
 /** All whitelisted scrapers, so no source is silently dropped. */
 const MAX_SCRAPERS = 14;
 
