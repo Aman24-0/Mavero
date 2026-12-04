@@ -124,13 +124,16 @@ jobs:
           # site's build command by default, so it rebuilt the app a SECOND time
           # inside the deploy step — without the build env vars — and died with
           # "Error while running build". We already built above; ship that folder.
-          # Absolute paths: netlify-cli resolved the relative --dir against the
-          # repository root even though this step runs in apps/web, and failed
-          # with "The deploy directory /Mavero/build has not been found".
+          # 2026-12-04 — NO --dir / --functions. @sveltejs/adapter-netlify v6
+          # writes the SSR handler to .netlify/functions-internal/ and Netlify
+          # wires every non-static route to it. Passing --functions pointed the
+          # CLI at netlify/functions only, so the SSR function was never
+          # uploaded and EVERY route answered with Netlify's own "Page not
+          # found". Letting the CLI read netlify.toml (publish = "build",
+          # functions = "netlify/functions") uploads the adapter's internal
+          # functions AND the warm scheduler together.
           npx netlify-cli deploy --prod \
             --no-build \
-            --dir="$GITHUB_WORKSPACE/apps/web/build" \
-            --functions="$GITHUB_WORKSPACE/apps/web/netlify/functions" \
             --message "Deploy from GitHub Actions @ ${{ github.sha }}"
 
       - name: Job summary
