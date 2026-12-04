@@ -1,4 +1,28 @@
 <script lang="ts">
+  /**
+   * Part E — PLAYER STATE MACHINE
+   *
+   *   idle → preparing → loading → playing ⇄ paused → buffering → ended
+   *
+   * Error classes (Part A — never share a single string):
+   *   castHint    — transient, non-blocking (cast cancel, feature unavailable)
+   *   sourceError — recoverable, scoped to the current source
+   *   fatalError  — the player itself cannot work (media error, timeout, no source)
+   *
+   * Legal transitions:
+   *   preparing    → loading | embed-loading | error | source-unavailable
+   *   loading      → playing | paused | error | switching-source
+   *   playing      → paused | buffering | ended | error | switching-source
+   *   paused       → playing | buffering | error | switching-source
+   *   buffering    → playing | paused | error
+   *   ended        → playing (replay) | switching-source
+   *   error        → switching-source (retry) | preparing (new source)
+   *   switching-source → preparing | loading | embed-loading | error
+   *
+   * Only fatalError may render the full-screen overlay.
+   * castHint auto-hides in 3s and NEVER blocks playback.
+   * sourceError shows a compact banner; the player element stays alive.
+   */
   import { browser } from '$app/environment';
   import { onDestroy, onMount, tick } from 'svelte';
   import { AlertTriangle, ArrowLeft, Check, Loader2, LockOpen, Maximize2, Minimize2, RotateCcw, RotateCcwSquare, RotateCwSquare, Settings2, Sun, Volume2, X } from 'lucide-svelte';
@@ -208,7 +232,18 @@
   // state mutations (togglePlay fallback, resolutionKind, adapter errors), so
   // no error path is lost — only the mount-time flash of the error card is.
   let state: PlayerPlaybackState = 'preparing';
-  let errorMessage = '';
+  // Part A — THREE ERROR CLASSES (replaces the single errorMessage string):
+  //   castHint    — transient, non-blocking (cast cancel, feature unavailable).
+  //                Auto-hides in ~3s. The video keeps playing / stays paused.
+  //   sourceError — recoverable, scoped to the current source. Compact banner.
+  //   fatalError  — the player itself cannot work. Full-screen overlay only.
+  let castHint = '';
+  let sourceError = '';
+  let fatalError = '';
+  // Backward-compat alias: the overlay and resolutionError paths still check
+  // `errorMessage` — now it's a computed combination of fatalError only (cast
+  // and source errors have their own UI, never the full-screen overlay).
+  $: errorMessage = fatalError;
   let selectedQuality = '';
   // 2026-10 round 32 (VidCore Multi Stream): the selected SERVER URL (from
   // source.metadata.servers). '' = the resolver's primary stream (source.url)
@@ -234,6 +269,21 @@
   let serverFallbackNoticeHideTimer: ReturnType<typeof setTimeout> | undefined;
   const SERVER_FALLBACK_NOTICE_LINGER_MS = 3600;
   const SERVER_FALLBACK_NOTICE_FADE_MS = 400;
+
+  // Part A — castHint auto-hide (3s linger, then clear). Non-blocking.
+  let castHintTimer: ReturnType<typeof setTimeout> | undefined;
+  const CAST_HINT_LINGER_MS = 3_000;
+  function showCastHint() {
+    if (castHintTimer) clearTimeout(castHintTimer);
+    castHintTimer = setTimeout(() => {
+      castHintTimer = undefined;
+      castHint = '';
+    }, CAST_HINT_LINGER_MS);
+  }
+  function clearCastHint() {
+    if (castHintTimer) { clearTimeout(castHintTimer); castHintTimer = undefined; }
+    castHint = '';
+  }
 
   function showServerFallbackNotice(failedLabel: string, nextLabel: string) {
     serverFallbackNotice = `${failedLabel} unavailable — switched to ${nextLabel}`;
@@ -786,7 +836,7 @@
     // position-preserving switches keep working, and the new token makes
     // any older capture inapplicable.
     capturePendingSeek(pendingSeekState, currentTime, Date.now());
-    errorMessage = '';
+    castHint = ''; sourceError = ''; fatalError = '';
     playing = false;
     // Round 45 — a new source session has no established playback yet.
     playbackEstablished = false;
@@ -858,7 +908,7 @@
       // Phase 9: re-stamp the pending seek for the NEW surface — the old
       // capture can never land on the remounted iframe.
       capturePendingSeek(pendingSeekState, currentTime, Date.now());
-      errorMessage = '';
+      castHint = ''; sourceError = ''; fatalError = '';
       playing = false;
       state = 'embed-loading';
       embedPlaying = false;
@@ -1311,6 +1361,11 @@
       playing = false;
     }
     releaseWakeLock();
+    // Part B — save the pre-cast playing state so a CANCEL can restore it.
+    // The pause above is intentional (no duplicate local+remote playback), but
+    // a cancel must resume IF the video was playing, and stay paused IF it was
+    // already paused. Never leave the user on a dead screen.
+    const wasPlayingBeforeCast = playing;
     try {
       await controller.initialize();
       await controller.requestCast({
@@ -1320,11 +1375,20 @@
         currentTime,
       });
     } catch {
-      // Picker cancelled / no device / load failure — restore the idle UI.
-      // Local playback stays PAUSED at the pre-cast position (honest state).
+      // Part B — CANCEL IS NOT AN ERROR. The picker was dismissed or no device
+      // was chosen. This is a normal user action, NOT a playback failure.
+      // Restore the pre-cast state and show a transient non-blocking hint.
       castConnected = false;
-      if (state === 'playing') state = 'paused';
-      errorMessage = 'Casting did not start. The local player stays paused.';
+      // Restore the pre-cast paused/playing state (Part B2).
+      if (wasPlayingBeforeCast && videoElement) {
+        try { await videoElement.play(); playing = true; state = 'playing'; }
+        catch { /* autoplay policy — stay paused, user taps Play */ state = 'paused'; }
+      } else {
+        state = 'paused';
+      }
+      // Part B3 — NEVER set the fatal overlay for any cast outcome.
+      castHint = 'Casting cancelled.';
+      showCastHint();
     }
   }
 
@@ -1826,7 +1890,7 @@
       return;
     }
     if (!sourceReady || source?.type !== 'direct' || !videoElement) {
-      errorMessage = source?.type === 'embed' ? 'This source uses its own provider controls.' : 'Choose an available source to begin playback.';
+      sourceError = source?.type === 'embed' ? 'This source uses its own provider controls.' : 'Choose an available source to begin playback.';
       state = source?.type === 'embed' ? 'embed-loading' : 'source-unavailable';
       return;
     }
@@ -1851,7 +1915,8 @@
       // already handled by the early return at the top of togglePlay, so
       // this catch only fires for non-error play() rejections. The "Playback
       // is ready" message is safe here.
-      errorMessage = 'Playback is ready. Tap Play to start it.';
+      castHint = 'Playback is ready. Tap Play to start it.';
+      showCastHint();
     }
   }
 
@@ -1987,7 +2052,7 @@
     playing = true;
     state = 'playing';
     playbackEstablished = true;
-    errorMessage = '';
+    castHint = ''; sourceError = ''; fatalError = '';
     revealControls();
     // Phase 6: acquire wake lock when playback starts. Safe for both direct
     // and embed sources — for embeds, `state === 'playing'` is set by
@@ -2009,7 +2074,7 @@
   }
 
   function handleWaiting() { state = 'buffering'; }
-  function handlePlaying() { state = 'playing'; errorMessage = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; }
+  function handlePlaying() { state = 'playing'; castHint = ''; sourceError = ''; fatalError = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; }
   function handleSeeking() { state = 'seeking'; }
   function handleSeeked() { state = playing ? 'playing' : 'paused'; }
   function handleEnded() {
@@ -2071,7 +2136,7 @@
     console.warn(`[PlayerShell] playback failed on "${failedLabel}" — switching to server "${nextServer.label}" (${serverFallbackTried.length}/${servers.length} tried)`);
     showServerFallbackNotice(failedLabel, nextServer.label);
     state = playbackEstablished ? 'switching-source' : 'preparing';
-    errorMessage = '';
+    castHint = ''; sourceError = ''; fatalError = '';
     // Preserve the playhead only when one exists (a pre-establishment walk
     // keeps the session's initial pending seek — capturing 0 would drop it).
     if (currentTime > 0) capturePendingSeek(pendingSeekState, currentTime, Date.now());
@@ -2101,7 +2166,7 @@
       hlsAutoRetryCount = 0; // reset for the next manual retry
       playing = false;
       state = 'error';
-      errorMessage = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.';
+      fatalError = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.';
       viewportErrorDetailMessage = '';
       revealControls();
       releaseWakeLock();
@@ -2116,7 +2181,7 @@
       hlsAutoRetryCount += 1;
       console.warn(`[PlayerShell] HLS fatal error — auto-retry ${hlsAutoRetryCount}/${HLS_AUTO_RETRY_MAX} in ${HLS_AUTO_RETRY_DELAY_MS}ms (re-resolving source for a fresh token + CDN)`);
       state = 'switching-source';
-      errorMessage = '';
+      castHint = ''; sourceError = ''; fatalError = '';
       // Delay the re-resolve to give the upstream a moment to recover.
       setTimeout(() => {
         // Re-check the source is still the same (the user may have switched
@@ -2135,7 +2200,7 @@
     // Round 44 — prefer the viewport's detail message (DASH failures name
     // the failing request) over the generic copy; consume it either way so
     // a later unrelated failure never shows a stale one.
-    errorMessage = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.';
+    fatalError = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.';
     viewportErrorDetailMessage = '';
     revealControls();
     releaseWakeLock();
@@ -2169,7 +2234,7 @@
     clearEmbedPresentFailOpen();
     embedSurfacePresenting = true;
     state = 'playing';
-    errorMessage = '';
+    castHint = ''; sourceError = ''; fatalError = '';
     // The 5s auto-hide countdown arms at the PRESENTATION reveal (the same
     // gate lives inside revealControls) — provider activity inside the
     // cross-origin iframe remains unobservable (documented limitation) and
@@ -2196,7 +2261,7 @@
   }
 
   function handleEmbedLoad() {
-    errorMessage = '';
+    castHint = ''; sourceError = ''; fatalError = '';
     // MAVP-4 Issue 1: `load` no longer flips the shell to 'playing' — the
     // presentation gate decides when the loading card unmounts (see
     // revealEmbedSurface). The rest of the load bookkeeping is unchanged.
@@ -2439,7 +2504,8 @@
     } catch {
       landscapeMode = false;
       landscapePresentationIntent = false;
-      errorMessage = 'Landscape mode is not available in this browser.';
+      castHint = 'Landscape mode is not available in this browser.';
+      showCastHint();
     } finally {
       landscapeToggleInFlight = false;
     }
@@ -2455,7 +2521,8 @@
         try { orientationController()?.unlock?.(); } catch { /* unsupported */ }
       }
     } catch {
-      errorMessage = 'Fullscreen is not available in this browser.';
+      castHint = 'Fullscreen is not available in this browser.';
+      showCastHint();
     }
   }
 
@@ -2479,7 +2546,8 @@
       if (document.pictureInPictureElement) await document.exitPictureInPicture?.();
       else await viewport.requestPictureInPicture();
     } catch {
-      errorMessage = 'Picture-in-Picture is not available for this source.';
+      castHint = 'Picture-in-Picture is not available for this source.';
+      showCastHint();
     }
   }
 
@@ -2493,7 +2561,7 @@
     const variantChanged = variant !== undefined && variant !== source?.metadata?.selectedVariant;
     if (sourceChanged || variantChanged) {
       state = 'switching-source';
-      errorMessage = '';
+      castHint = ''; sourceError = ''; fatalError = '';
       // Round 45 — the next source's prepare session starts unestablished.
       playbackEstablished = false;
       onSourceChange(sourceId, variant);
@@ -2644,7 +2712,7 @@
   // trigger (openEpisodeSheet(event.currentTarget)).
 
   function retry() {
-    errorMessage = '';
+    castHint = ''; sourceError = ''; fatalError = '';
     hlsAutoRetryCount = 0; // reset auto-retry budget for the manual retry
     // Phase 8: clear any pending embed load timeout before retrying.
     clearEmbedLoadTimeout();
@@ -2716,7 +2784,7 @@
       // must NOT override it.
       if (state !== 'embed-loading') return;
       state = 'error';
-      errorMessage = 'This source is taking too long to load.';
+      fatalError = 'This source is taking too long to load.';
       revealControls();
     }, EMBED_LOAD_TIMEOUT_MS);
   }
@@ -2763,7 +2831,7 @@
       // keep the existing terminal behaviour.
       if (tryServerFallbackWalk()) return;
       state = 'error';
-      errorMessage = 'The video is taking too long to load. Try again or choose another source.';
+      fatalError = 'The video is taking too long to load. Try again or choose another source.';
       revealControls();
     }, DIRECT_LOAD_TIMEOUT_MS);
   }
@@ -3186,7 +3254,28 @@
       <div class="embed-veil" aria-hidden="true"></div>
     {/if}
 
-    {#if resolutionError || errorMessage || effectiveState === 'error' || effectiveState === 'provider-error' || effectiveState === 'source-unavailable' || effectiveState === 'unsupported-format' || effectiveState === 'embed-unavailable' || effectiveState === 'title-unavailable'}
+    <!-- Part A — castHint: transient, non-blocking banner. Auto-hides in 3s.
+         The video keeps playing / stays paused. NEVER the full-screen overlay. -->
+    {#if castHint}
+      <div class="cast-hint-banner" role="status" aria-live="polite">
+        <span>{castHint}</span>
+        <button type="button" class="cast-hint-dismiss" aria-label="Dismiss" onclick={clearCastHint}>&times;</button>
+      </div>
+    {/if}
+
+    <!-- Part A — sourceError: recoverable, scoped to the CURRENT source.
+         Compact banner over the video. Player element stays alive. -->
+    {#if sourceError && !fatalError && !resolutionError}
+      <div class="source-error-banner" role="alert">
+        <span>{sourceError}</span>
+        <div class="source-error-actions">
+          {#if source?.sourceId}<button type="button" class="small-button" onclick={() => { sourceError = ''; retry(); }}><RotateCcw size={13} /> Retry this source</button>{/if}
+          {#if sourceOptions.length}<button type="button" class="small-button secondary" onclick={(event) => openSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={13} /> Switch source</button>{/if}
+        </div>
+      </div>
+    {/if}
+
+    {#if resolutionError || fatalError || effectiveState === 'error' || effectiveState === 'provider-error' || effectiveState === 'source-unavailable' || effectiveState === 'unsupported-format' || effectiveState === 'embed-unavailable' || effectiveState === 'title-unavailable'}
       <div class="message-card" role="alert">
         <div class="message-icon"><AlertTriangle size={17} /></div>
         <div>
@@ -3198,10 +3287,10 @@
                  action is choosing another one. Retry stays available but
                  secondary — retry behavior is preserved, not removed. -->
             <strong>Title not available on {resolutionSourceName || 'this source'}.</strong>
-            <p>{resolutionError || errorMessage || 'Choose another source to keep watching.'}</p>
+            <p>{resolutionError || fatalError || 'Choose another source to keep watching.'}</p>
           {:else}
             <strong>This source isn't available.</strong>
-            <p>{resolutionError || errorMessage || 'Choose another source or try again.'}</p>
+            <p>{resolutionError || fatalError || 'Choose another source or try again.'}</p>
           {/if}
         </div>
         <div class="message-actions">
@@ -3725,6 +3814,13 @@
   .message-card, .completion-card { position: absolute; z-index: 7; right: 50%; bottom: 50%; display: flex; align-items: center; gap: 12px; max-width: min(590px, calc(100% - 36px)); transform: translate(50%, 50%); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 15px 16px; color: var(--ink); background: rgba(13,13,13,.92); box-shadow: var(--shadow-lg); backdrop-filter: blur(22px); }
   .message-card strong { display: block; font-size: .75rem; }
   .message-card p { margin: 5px 0 0; color: var(--muted); font-size: .66rem; line-height: 1.45; }
+  /* Part A — castHint banner: transient, non-blocking, auto-hides in 3s. */
+  .cast-hint-banner { position: absolute; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: min(360px, calc(100vw - 32px)); padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); font-size: .72rem; font-weight: 600; pointer-events: auto; }
+  .cast-hint-dismiss { background: none; border: none; color: var(--muted); font-size: 1rem; cursor: pointer; padding: 0 2px; line-height: 1; }
+  .cast-hint-dismiss:hover { color: var(--ink); }
+  /* Part A — sourceError banner: compact, recoverable, player stays alive. */
+  .source-error-banner { position: absolute; z-index: 7; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; max-width: min(420px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--ink); background: rgba(13,13,13,.92); box-shadow: var(--shadow-lg); backdrop-filter: blur(22px); font-size: .72rem; }
+  .source-error-actions { display: flex; gap: 8px; }
   .message-icon { display: grid; flex: 0 0 34px; place-items: center; width: 34px; height: 34px; border-radius: var(--radius-sm); color: var(--ink-soft); background: var(--accent-soft); }
   .message-actions { display: flex; gap: 6px; margin-left: auto; }
   .small-button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 12px; color: var(--ink); background: var(--accent-soft); cursor: pointer; font: inherit; font-size: .62rem; white-space: nowrap; }
