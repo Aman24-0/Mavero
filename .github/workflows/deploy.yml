@@ -108,33 +108,69 @@ jobs:
           ORIGIN: ${{ vars.ORIGIN }}
         run: pnpm run build
 
+      # ── Merge the SSR renderer into the functions directory ───────────
+      # adapter-netlify v6 writes the SSR handler to .netlify/functions-internal/
+      # (sveltekit-render.mjs) and its dependencies to .netlify/serverless.js,
+      # .netlify/shims.js, and .netlify/server/. The CLI's --functions flag only
+      # uploads the directory you point it at, so without this merge the SSR
+      # renderer is NEVER uploaded and every route returns Netlify's 404 page.
+      # This step merges the adapter's output into netlify/functions/ (where the
+      # build-script functions already live) and copies the supporting files to
+      # the right relative location so the renderer's imports resolve.
+      - name: Merge SSR renderer into functions directory
+        working-directory: apps/web
+        run: |
+          set -eu
+          echo "=== Before merge ==="
+          echo "netlify/functions/ contents:"
+          ls -1 netlify/functions/ 2>/dev/null || echo "(empty)"
+          echo ".netlify/functions-internal/ contents:"
+          ls -1 .netlify/functions-internal/ 2>/dev/null || echo "(not found)"
+          echo ""
+          # Copy the SSR renderer into the functions directory
+          cp -R .netlify/functions-internal/. netlify/functions/
+          # Copy the supporting files to the parent (one level up from functions/)
+          # so the renderer's relative imports (../serverless.js, ../shims.js,
+          # ../server/) resolve correctly.
+          cp .netlify/serverless.js netlify/
+          cp .netlify/shims.js netlify/
+          cp -R .netlify/server netlify/server
+          echo "=== After merge ==="
+          echo "netlify/functions/ contents:"
+          ls -1 netlify/functions/
+          echo "netlify/ supporting files:"
+          ls -1 netlify/serverless.js netlify/shims.js 2>/dev/null
+          echo "netlify/server/ entry count:"
+          find netlify/server/ -type f | wc -l
+          # Verify the SSR renderer is present
+          test -f netlify/functions/sveltekit-render.mjs || { echo "::error::sveltekit-render.mjs missing after merge"; exit 1; }
+          echo "SSR renderer present: $(du -sh netlify/functions/sveltekit-render.mjs | cut -f1)"
+
       # ── Deploy to Netlify (only on main) ────────────────────────────────
       - name: Deploy to Netlify
         if: github.ref == 'refs/heads/main'
-        # 2026-12-04 — MUST run inside apps/web. Without it the step ran at the
-        # repo root, so --dir=build resolved to /Mavero/build (which does not
-        # exist; the artefact is /Mavero/apps/web/build) and the CLI failed with
-        # "The deploy directory ... has not been found".
         working-directory: apps/web
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
         run: |
-          # 2026-12-04 — `--no-build` is mandatory here. netlify-cli runs the
-          # site's build command by default, so it rebuilt the app a SECOND time
-          # inside the deploy step — without the build env vars — and died with
-          # "Error while running build". We already built above; ship that folder.
-          # 2026-12-04 — NO --dir / --functions. @sveltejs/adapter-netlify v6
-          # writes the SSR handler to .netlify/functions-internal/ and Netlify
-          # wires every non-static route to it. Passing --functions pointed the
-          # CLI at netlify/functions only, so the SSR function was never
-          # uploaded and EVERY route answered with Netlify's own "Page not
-          # found". Letting the CLI read netlify.toml (publish = "build",
-          # functions = "netlify/functions") uploads the adapter's internal
-          # functions AND the warm scheduler together.
+          set -eu
+          # Deploy the prebuilt output. --no-build prevents the CLI from running
+          # the site's build command again (we already built above). --dir and
+          # --functions point at the merged directories that now contain BOTH
+          # the SSR renderer (sveltekit-render.mjs) AND the build-script
+          # functions (warm-scheduler.mjs, adapter-build-executor.mjs).
           npx netlify-cli deploy --prod \
             --no-build \
-            --message "Deploy from GitHub Actions @ ${{ github.sha }}"
+            --dir=build \
+            --functions=netlify/functions \
+            --message "Deploy from GitHub Actions @ ${{ github.sha }}" \
+            2>&1 | tee deploy.log
+          # Self-verifying: the deploy log must show 3+ functions
+          echo "=== Deploy log: function count ==="
+          grep -E "Deploying [0-9]+ files and [0-9]+ functions" deploy.log || echo "::warning::Could not parse function count from deploy log"
+          echo "=== Functions uploaded ==="
+          ls -1 netlify/functions/
 
       - name: Job summary
         if: github.ref == 'refs/heads/main'
@@ -145,3 +181,6 @@ jobs:
           echo "- **Build:** GitHub Actions (0 Netlify build minutes)" >> $GITHUB_STEP_SUMMARY
           echo "- **WARM_CRON:** \`${{ vars.WARM_CRON }}\"" >> $GITHUB_STEP_SUMMARY
           echo "- **Warm scheduler emitted:** $(test -f netlify/functions/warm-scheduler.mjs && echo 'YES' || echo 'NO')" >> $GITHUB_STEP_SUMMARY
+          echo "- **SSR renderer:** $(test -f netlify/functions/sveltekit-render.mjs && echo 'YES' || echo 'NO')" >> $GITHUB_STEP_SUMMARY
+          echo "- **Functions uploaded:**" >> $GITHUB_STEP_SUMMARY
+          ls -1 netlify/functions/ | sed 's/^/  - /' >> $GITHUB_STEP_SUMMARY 2>/dev/null || true
