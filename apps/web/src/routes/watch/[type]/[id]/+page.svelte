@@ -973,11 +973,31 @@
       if (!payload.ok || !payload.source) return; // silent
       const enriched = normalizePlayerSource(payload.source);
       if (!enriched?.metadata?.servers) return;
-      // Only merge if we got MORE servers than phase 1 had — never shrink the sheet.
+      // BUG 1 FIX — enrich MUST NEVER touch active playback. The previous code
+      // blindly REPLACED the servers array with the phase-2 result, which had
+      // FRESH tokens/URLs. The currently-playing URL disappeared from the list,
+      // PlayerShell's stale-server guard reset selectedServer, mediaUrl changed,
+      // and the <video> reloaded from 0 — the "frozen but shows PLAYING" bug.
+      //
+      // The fix: UNION the new servers into the existing list, deduping on
+      // server+label identity (NOT on url — urls carry fresh tokens). Never
+      // remove or reorder the currently-playing entry. If nothing new is added,
+      // do NOT reassign resolvedSource (no new object identity, no reactive churn).
       const currentServers = resolvedSource?.metadata?.servers ?? [];
-      if (enriched.metadata.servers.length > currentServers.length) {
-        resolvedSource = { ...resolvedSource!, metadata: { ...resolvedSource!.metadata!, servers: enriched.metadata.servers } };
+      const activeUrl = resolvedSource?.url ?? '';
+      // Identity key: server name + label (the human-visible identity), NOT url.
+      const identityKey = (s: { server?: string; label?: string; url: string }) =>
+        `${s.server ?? ''}:${s.label ?? ''}`;
+      const existingIds = new Set(currentServers.map(identityKey));
+      const additions = enriched.metadata.servers.filter(
+        (s) => !existingIds.has(identityKey(s)),
+      );
+      if (additions.length > 0) {
+        // Union: current servers first (preserves order + active entry), then new.
+        const union = [...currentServers, ...additions];
+        resolvedSource = { ...resolvedSource!, metadata: { ...resolvedSource!.metadata!, servers: union } };
       }
+      // If additions.length === 0, do nothing — no new object, no reactive churn.
     } catch {
       // Silent — phase 2 must never surface an error.
     }

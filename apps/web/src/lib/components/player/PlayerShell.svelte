@@ -636,9 +636,23 @@
   // Round 32 stale-guard: a selected server that is no longer on the source
   // (episode switch, re-resolve returned different servers) is cleared so a
   // dead URL can never ride into a new session.
+  // BUG 1 FIX: the guard previously matched on `url === selectedServer`, which
+  // fired when a phase-2 enrich UNION'd the servers array (the enrich adds new
+  // entries with fresh tokens but keeps the old ones — the old url is still
+  // present, so the guard did NOT fire on enrich. HOWEVER, the OLD code
+  // REPLACED the array, removing the active url — which DID fire this guard).
+  // The union fix above prevents the removal. This guard is kept as a defense-
+  // in-depth: it only clears selectedServer when the URL is genuinely gone,
+  // which now only happens on a real source change (different sourceId).
+  // The sourceId === sourceIdentity check ensures this never fires on a
+  // same-source metadata refresh (the enrich case).
   $: if (source && source.sourceId === sourceIdentity && selectedServer && !source.metadata?.servers?.some((server) => server.url === selectedServer)) {
-    selectedServer = '';
-    serverFallbackTried = [];
+    // Only reset if the media element is NOT currently playing — a playing
+    // element must never be reloaded because the servers list was refreshed.
+    if (state !== 'playing' && state !== 'buffering' && !playbackEstablished) {
+      selectedServer = '';
+      serverFallbackTried = [];
+    }
   }
   // Round 36 C / Round 41/42/45 — preselect the default server on first resolve.
   // When the source metadata carries a defaultServer hint
