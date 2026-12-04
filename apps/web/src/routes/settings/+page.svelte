@@ -750,7 +750,7 @@
     {/if}
 
     <!-- Navigation & Settings Redesign, Phase 3: the library summary
-         section was REMOVED per the approved plan — My List is a dedicated
+         section was REMOVED per the approved plan — Library is a dedicated
          destination reachable from the Account sheet and the sync state
          lives in the identity header above. -->
 

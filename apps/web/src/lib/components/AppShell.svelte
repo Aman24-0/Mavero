@@ -109,6 +109,29 @@
     { label: 'Search', href: '/search', key: '/search', icon: Search }
   ]);
 
+  /**
+   * 2026-12-04 — desktop sidebar IA (operator's spec):
+   *   BROWSE   Discover · Search · Upcoming
+   *   STREAM   Movies · TV Shows · Anime · Live TV
+   *   ACCOUNTS Library · Settings
+   * The mobile pill keeps using primaryLinks; these groups are sidebar-only.
+   */
+  const browseLinks = [
+    { label: 'Discover', href: '/discover', key: '/discover', icon: Compass },
+    { label: 'Search', href: '/search', key: '/search', icon: Search },
+    { label: 'Upcoming', href: '/upcoming', key: '/upcoming', icon: CalendarClock }
+  ];
+  const streamLinks = $derived([
+    { label: 'Movies', href: '/movies', key: '/movies', icon: Film },
+    { label: 'TV Shows', href: '/tv-shows', key: '/tv-shows', icon: Tv },
+    { label: 'Anime', href: '/anime', key: '/anime', icon: Sparkles },
+    ...((liveTvAvailable && (isAdmin || livetvNavVisible)) ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : [])
+  ]);
+  const accountLinks = [
+    { label: 'Library', href: '/library', key: '/library', icon: Bookmark },
+    { label: 'Settings', href: '/settings', key: '/settings', icon: Settings }
+  ];
+
   /** The Discover family: the chips row is shown on these routes only. */
   const discoverChips = [
     { label: 'Movie', href: '/movies', key: '/movies' },
@@ -343,32 +366,29 @@
     {/if}
     <nav class="sidebar-nav">
       {#if !sidebarCollapsed}<div class="sidebar-section-label" aria-hidden="true">Browse</div>{/if}
-      {#each primaryLinks as link}
+      {#each browseLinks as link}
         {@const Icon = link.icon}
         <a class:active={isActive(link.key)} class="sidebar-link" href={link.href} aria-current={isActive(link.key) ? 'page' : undefined} title={sidebarCollapsed ? link.label : undefined}>
           <span class="sidebar-icon"><Icon size={19} strokeWidth={isActive(link.key) ? 2.3 : 1.8} /></span>
           {#if !sidebarCollapsed}<span class="sidebar-label">{link.label}</span>{/if}
         </a>
       {/each}
-      <!-- Part D: duplicate Search and Upcoming links REMOVED — both already
-           exist in primaryLinks above. Only My List and Settings remain. -->
-      <!-- Part D: content-type chips moved INTO the sidebar (desktop ≥1025px).
-           The floating chip row above the bottom pill stays for mobile only. -->
-      {#if !sidebarCollapsed}<div class="sidebar-section-label" aria-hidden="true">Content</div>{/if}
-      {#each discoverChips as chip}
-        <a class:active={isActive(chip.key)} class="sidebar-link" href={chip.href} aria-current={isActive(chip.key) ? 'page' : undefined} title={sidebarCollapsed ? chip.label : undefined}>
-          <span class="sidebar-icon">{#if chip.key === '/movies'}<Film size={19} strokeWidth={isActive(chip.key) ? 2.3 : 1.8} />{:else if chip.key === '/tv-shows'}<Tv size={19} strokeWidth={isActive(chip.key) ? 2.3 : 1.8} />{:else}<Sparkles size={19} strokeWidth={isActive(chip.key) ? 2.3 : 1.8} />{/if}</span>
-          {#if !sidebarCollapsed}<span class="sidebar-label">{chip.label}</span>{/if}
+      {#if !sidebarCollapsed}<div class="sidebar-section-label" aria-hidden="true">Stream</div>{/if}
+      {#each streamLinks as link}
+        {@const Icon = link.icon}
+        <a class:active={isActive(link.key)} class="sidebar-link" href={link.href} aria-current={isActive(link.key) ? 'page' : undefined} title={sidebarCollapsed ? link.label : undefined}>
+          <span class="sidebar-icon"><Icon size={19} strokeWidth={isActive(link.key) ? 2.3 : 1.8} /></span>
+          {#if !sidebarCollapsed}<span class="sidebar-label">{link.label}</span>{/if}
         </a>
       {/each}
-      <a class:active={isActive('/my-list')} class="sidebar-link" href="/my-list" aria-current={isActive('/my-list') ? 'page' : undefined} title={sidebarCollapsed ? 'My List' : undefined}>
-        <span class="sidebar-icon"><Bookmark size={19} strokeWidth={isActive('/my-list') ? 2.3 : 1.8} /></span>
-        {#if !sidebarCollapsed}<span class="sidebar-label">My List</span>{/if}
-      </a>
-      <a class:active={isActive('/settings')} class="sidebar-link" href="/settings" aria-current={isActive('/settings') ? 'page' : undefined} title={sidebarCollapsed ? 'Settings' : undefined}>
-        <span class="sidebar-icon"><Settings size={19} strokeWidth={isActive('/settings') ? 2.3 : 1.8} /></span>
-        {#if !sidebarCollapsed}<span class="sidebar-label">Settings</span>{/if}
-      </a>
+      {#if !sidebarCollapsed}<div class="sidebar-section-label" aria-hidden="true">Accounts</div>{/if}
+      {#each accountLinks as link}
+        {@const Icon = link.icon}
+        <a class:active={isActive(link.key)} class="sidebar-link" href={link.href} aria-current={isActive(link.key) ? 'page' : undefined} title={sidebarCollapsed ? link.label : undefined}>
+          <span class="sidebar-icon"><Icon size={19} strokeWidth={isActive(link.key) ? 2.3 : 1.8} /></span>
+          {#if !sidebarCollapsed}<span class="sidebar-label">{link.label}</span>{/if}
+        </a>
+      {/each}
     </nav>
     <!-- 2026-11 account-IA pass ("SIDEBAR BOTTOM: SOCIAL ROW + USER CHIP"):
          the former bottom area (desktop Account chip / WGT name chip + rule +
@@ -383,15 +403,19 @@
               stays reachable on desktop (the sheet's desktop chip is gone —
               the pill keeps it below 1025px). -->
     <div class="sidebar-bottom">
-      <!-- Part D: notification bell directly ABOVE the Telegram/social row. -->
-      <div class="sidebar-bell">
-        <NotificationCenter authenticated={isAuthenticated} />
-      </div>
+      <!-- 2026-12-04 — collapsed keeps the bell above the social row; expanded
+           moves it beside the username (inside the user row below). -->
+      {#if sidebarCollapsed}
+        <div class="sidebar-bell">
+          <NotificationCenter authenticated={isAuthenticated} />
+        </div>
+      {/if}
       {#if telegramUrl || discordUrl}
         <div class="sidebar-social">
           {#if telegramUrl}
-            <a class="social-btn" href={telegramUrl} target="_blank" rel="noreferrer" aria-label="Join us on Telegram" title="Join us on Telegram">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
+            <a class="social-btn" class:social-btn-wide={!sidebarCollapsed} href={telegramUrl} target="_blank" rel="noreferrer" aria-label="Join us on Telegram" title="Join us on Telegram">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="#2AABEE" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
+              {#if !sidebarCollapsed}<span class="social-btn-label">Join Telegram</span>{/if}
             </a>
           {/if}
           {#if discordUrl}
@@ -401,7 +425,7 @@
           {/if}
         </div>
       {/if}
-      {#if !sidebarCollapsed}<span class="sidebar-caption">Your screen. Your story.</span>{/if}
+      <div class="sidebar-user-row">
       <a class="sidebar-user" href="/account" aria-label={`Account: ${accountDisplayName}`} title={accountDisplayName}>
         <span class="user-avatar">
           {#if user?.avatarUrl}
@@ -417,6 +441,13 @@
           </span>
         {/if}
       </a>
+      {#if !sidebarCollapsed}
+        <!-- 2026-12-04 — expanded: the bell sits to the RIGHT of the username. -->
+        <div class="sidebar-bell sidebar-bell-inline">
+          <NotificationCenter authenticated={isAuthenticated} />
+        </div>
+      {/if}
+      </div>
     </div>
   </aside>
 
@@ -540,6 +571,13 @@
   .sidebar-bell { padding: 0 4px 8px; display: flex; align-items: flex-start; }
   /* Desktop hierarchy: a quiet section label above the six destinations.
      Hidden when collapsed (icon-only rail keeps no text chrome). */
+  /* 2026-12-04 — user row hosts the bell on the right when expanded */
+  .sidebar-user-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+  .sidebar-user-row .sidebar-user { flex: 1 1 auto; min-width: 0; }
+  .sidebar-bell-inline { flex: 0 0 auto; margin: 0; }
+  .social-btn-wide { width: auto; padding: 0 12px; gap: 8px; }
+  .social-btn-label { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+
   .sidebar-section-label {
     padding: 0 12px; margin-bottom: 8px;
     color: var(--color-text-deep);
@@ -775,7 +813,7 @@
   /* 2026-11 desktop-UX fix: the former fixed top-right glass chip (a
      Search link mis-named as the account control) is REMOVED; desktop
      Search lives inside the sidebar, and the account surfaces are the
-     Upcoming / My List / Settings links + the user chip (2026-11
+     Upcoming / Library / Settings links + the user chip (2026-11
      account-IA pass). No desktop floating chrome remains. */
 
   @media (prefers-reduced-motion: reduce) {

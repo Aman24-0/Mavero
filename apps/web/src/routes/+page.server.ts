@@ -16,7 +16,7 @@ export const load: PageServerLoad = async ({ url, locals, setHeaders }) => {
   // /upcoming so the Netlify edge CDN serves the cached SSR HTML directly,
   // bypassing the function invocation entirely on repeated navigations.
   // This drops TTFB from ~1.5 s (SSR function call) to ~100 ms (edge cache).
-  // Authenticated surfaces (/account, /admin, /my-list) are separate routes
+  // Authenticated surfaces (/account, /admin, /library) are separate routes
   // and are NOT affected by this rule.
   setHeaders({ 'cache-control': PUBLIC_CATALOG_CACHE });
   return loadDiscoverData();

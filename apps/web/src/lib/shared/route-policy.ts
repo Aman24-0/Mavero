@@ -10,7 +10,7 @@
  * /search, /upcoming, /admin/*).
  *
  * Library state is shown on:
- *   - /my-list              (Continue Watching + My List cloud reconciliation)
+ *   - /library              (Continue Watching + My List cloud reconciliation)
  *   - /discover*            (Continue Watching rail uses cloud progress)
  *   - /watch/[type]/[id]    (cloud progress for resume position + history)
  *   - /settings             (the account-management page — identity
@@ -41,7 +41,7 @@
 
 /** Path prefixes whose routes display library state. */
 const LIBRARY_AWARE_PREFIXES: readonly string[] = [
-  '/my-list',
+  '/library',
   '/discover',
   '/watch/',
   '/settings',

@@ -68,6 +68,8 @@
         <img
           src={channel.logo}
           alt=""
+          width="44"
+          height="44"
           loading="lazy"
           decoding="async"
           referrerpolicy="no-referrer"

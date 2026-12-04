@@ -39,7 +39,7 @@
   //
   // Routes that still need sync (my-list, discover, watch, account,
   // movie/series/anime detail) still fire it. Library-aware sub-pages
-  // (e.g. /my-list, /discover, /watch/[id]) also call syncAuthenticatedState()
+  // (e.g. /library, /discover, /watch/[id]) also call syncAuthenticatedState()
   // from their OWN onMount, which is idempotent (de-duplicated by
   // `syncInFlight`) — so this layout-level gate doesn't break them.
   //
@@ -268,7 +268,7 @@
        that set their OWN canonical (DiscoverPage, DetailPage, ExplorerPage,
        search, live-tv) override this via SvelteKit's head deduplication
        (last write wins). This is a DEFENSIVE default for routes without
-       a per-page canonical (/upcoming, /settings, /my-list, etc.). -->
+       a per-page canonical (/upcoming, /settings, /library, etc.). -->
   <link rel="canonical" href={canonicalHref(page.url.pathname)} />
 </svelte:head>
 
@@ -296,7 +296,7 @@
   <!-- MAV-21 Workstream D — AppShell renders global navigation on
        EVERY consumer route (mobile bottom pill + topbar ≤1024px,
        desktop sidebar ≥1025px). The former /settings mobile-nav
-       opt-out is removed together with the Settings/My List
+       opt-out is removed together with the Settings/Library
        page-specific Back buttons: global navigation alone provides
        navigation on those pages, at every breakpoint. -->
   <AppShell currentPath={page.url.pathname} user={data.user} isAuthenticated={data.isAuthenticated} isAdmin={data.isAdmin} appConfig={data.appConfig ?? null}>

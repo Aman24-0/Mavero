@@ -50,11 +50,11 @@
   let watchingCount = $derived(records.filter((r) => normalizeWatchlistStatus(r.status) === 'watching').length);
   let plannedCount = $derived(records.filter((r) => normalizeWatchlistStatus(r.status) === 'planned').length);
   let completedCount = $derived(records.filter((r) => normalizeWatchlistStatus(r.status) === 'completed').length);
-  let visibleLabel = $derived(selectedStatus ? statusOptions.find((option) => option.value === selectedStatus)?.label ?? 'My List' : 'Everything saved');
+  let visibleLabel = $derived(selectedStatus ? statusOptions.find((option) => option.value === selectedStatus)?.label ?? 'Library' : 'Everything saved');
   let selectedCount = $derived(selectedKeys.size);
   let allVisibleSelected = $derived(visibleRecords.length > 0 && visibleRecords.every((record) => selectedKeys.has(record.key)));
 
-  function chipHref(status: WatchlistStatus) { const params = new URLSearchParams(page.url.searchParams); if (selectedStatus === status) params.delete('status'); else params.set('status', status); const query = params.toString(); return query ? `/my-list?${query}` : '/my-list'; }
+  function chipHref(status: WatchlistStatus) { const params = new URLSearchParams(page.url.searchParams); if (selectedStatus === status) params.delete('status'); else params.set('status', status); const query = params.toString(); return query ? `/library?${query}` : '/library'; }
   async function selectStatus(status: WatchlistStatus) { await goto(chipHref(status), { replaceState: true, keepFocus: true, noScroll: true }); }
   function syncStatusLabel(status: SyncStatus) { return ({ synced: 'Synced across devices', syncing: 'Syncing your library…', pending: 'Local-first library', offline: 'Offline · Local cache active', error: 'Cloud sync will retry later' } satisfies Record<SyncStatus, string>)[status]; }
 
@@ -130,7 +130,7 @@
       await refreshLocalState();
       if (data.user) void syncAuthenticatedState();
       haptic('success');
-      const label = statusOptions.find((opt) => opt.value === status)?.label ?? 'My List';
+      const label = statusOptions.find((opt) => opt.value === status)?.label ?? 'Library';
       const count = result.succeeded.length;
       if (count > 0) {
         showSuccessToast(`${count} ${count === 1 ? 'title' : 'titles'} moved to ${label}`);
@@ -215,7 +215,7 @@
         return;
       }
       if (removedCount > 0) {
-        showSuccessToast(`${removedCount} ${removedCount === 1 ? 'title' : 'titles'} removed from My List`);
+        showSuccessToast(`${removedCount} ${removedCount === 1 ? 'title' : 'titles'} removed from Library`);
         clearSelection();
         selectionMode = false;
         haptic('destructive');
@@ -270,7 +270,7 @@
 </script>
 
 <svelte:head>
-  <title>My List — Mavero</title>
+  <title>Library — Mavero</title>
   <meta name="description" content="Your MAVERO watchlist, organized by what you are watching, planning, and have completed." />
 </svelte:head>
 
@@ -283,10 +283,10 @@
            ≥1025px), so a page-local back affordance is redundant. The
            header keeps the eyebrow + sync status + Select toggle. -->
       <!-- Simplified header: only the eyebrow (promoted to the page
-           heading) and the sync status line. The previous H1 "My List"
+           heading) and the sync status line. The previous H1 "Library"
            and the marketing subtitle have been removed. -->
-      <div class="header-eyebrow" aria-label="MAVERO / My List">
-        <Bookmark size={13} /> MAVERO / My List
+      <div class="header-eyebrow" aria-label="MAVERO / Library">
+        <Bookmark size={13} /> MAVERO / Library
       </div>
       <div class="header-status-row">
         <div class="list-status" aria-live="polite">
@@ -320,8 +320,8 @@
     </div>
   {/if}
 
-  <nav class="status-nav" aria-label="Filter My List by status">
-    <a class:active={!selectedStatus} class="status-chip all-chip" href="/my-list" aria-current={!selectedStatus ? 'page' : undefined}>
+  <nav class="status-nav" aria-label="Filter Library by status">
+    <a class:active={!selectedStatus} class="status-chip all-chip" href="/library" aria-current={!selectedStatus ? 'page' : undefined}>
       <ListVideo size={15} /><span>All titles</span><b>{totalCount}</b>
     </a>
     {#each statusOptions as option}
@@ -373,7 +373,7 @@
               </button>
             {/if}
             {#if selectedStatus && !selectionMode}
-              <a class="quiet-link" href="/my-list">Show all <ArrowRight size={14} /></a>
+              <a class="quiet-link" href="/library">Show all <ArrowRight size={14} /></a>
             {/if}
           </div>
         </div>
@@ -393,7 +393,7 @@
       {@const current = statusOptions.find((option) => option.value === selectedStatus)}
       <section class="empty-state" aria-live="polite">
         <div class="empty-mark" aria-hidden="true">{#if selectedStatus === 'watching'}<Eye size={22} />{:else if selectedStatus === 'planned'}<Clock3 size={22} />{:else}<CheckCircle2 size={22} />{/if}</div>
-        <div class="empty-eyebrow">MAVERO / {current?.label ?? 'My List'}</div>
+        <div class="empty-eyebrow">MAVERO / {current?.label ?? 'Library'}</div>
         <h2>This shelf is ready.</h2>
         <p>{current?.description ?? 'Choose a title to begin building this part of your library.'}</p>
         <a class="empty-action" href="/discover">Browse Discover <ArrowRight size={14} /></a>
@@ -433,8 +433,8 @@
 
 <ConfirmDialog
   open={confirmOpen}
-  eyebrow="MAVERO / Remove from My List"
-  title={selectedCount === 1 ? 'Remove this title from My List?' : `Remove ${selectedCount} titles from My List?`}
+  eyebrow="MAVERO / Remove from Library"
+  title={selectedCount === 1 ? 'Remove this title from Library?' : `Remove ${selectedCount} titles from Library?`}
   description="Saved playback progress for {selectedCount === 1 ? 'this title' : 'these titles'} will also be removed. You can always add {selectedCount === 1 ? 'it' : 'them'} back from a detail page."
   primaryLabel={selectedCount === 1 ? 'Remove' : `Remove ${selectedCount}`}
   tone="danger"

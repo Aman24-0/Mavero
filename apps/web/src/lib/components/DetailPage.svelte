@@ -166,7 +166,7 @@
     { key: 'watching', label: 'Watching', icon: '▶', description: 'Keep this in your current rotation.' },
     { key: 'planned', label: 'Planned', icon: '＋', description: 'Save it for a future night.' },
     { key: 'completed', label: 'Completed', icon: '✓', description: 'Mark this story as finished.' },
-    { key: 'remove', label: 'Remove from My List', icon: '×', description: 'Take it out of your saved library.' },
+    { key: 'remove', label: 'Remove from Library', icon: '×', description: 'Take it out of your saved library.' },
   ];
   // STAGE 2 (TV plan) — the TV fetch takes priority (wgt build); on the web
   // the server-provided dataItem is used exactly as before; getMedia remains
@@ -598,11 +598,11 @@
             showErrorToast('Removed locally. Cloud sync will retry.');
           } else {
             saveError = '';
-            showSuccessToast('Removed from My List');
+            showSuccessToast('Removed from Library');
           }
         } else {
           saveError = '';
-          showSuccessToast('Removed from My List');
+          showSuccessToast('Removed from Library');
         }
         haptic('destructive');
       } else if (key === 'watching' || key === 'planned' || key === 'completed') {
@@ -616,7 +616,7 @@
         //   - If the title was NOT in My List before, this is an Add.
         //   - Otherwise it's a status change ("Moved to Watching").
         if (wasNew) {
-          showSuccessToast('Added to My List');
+          showSuccessToast('Added to Library');
         } else {
           const label = key.charAt(0).toUpperCase() + key.slice(1);
           showSuccessToast(`Moved to ${label}`);
@@ -625,12 +625,12 @@
       if (key !== 'remove') saveError = '';
     } catch {
       saveError = 'This device could not update your local list.';
-      showErrorToast('Could not update My List. Please try again.');
+      showErrorToast('Could not update Library. Please try again.');
     }
   }
 
   function statusLabel(status: WatchlistStatus | null) {
-    return status ? status.charAt(0).toUpperCase() + status.slice(1) : 'My List';
+    return status ? status.charAt(0).toUpperCase() + status.slice(1) : 'Library';
   }
 
   function goBack(event: MouseEvent) {
@@ -1578,7 +1578,7 @@
     {/if}
   </div>
 
-  <SelectionSheet open={statusSheetOpen} eyebrow="MAVERO / My List" title="Add to My List" options={statusSheetOptions} selected={watchlistStatus ?? ''} onClose={closeStatusSheet} onSelect={chooseStatus} />
+  <SelectionSheet open={statusSheetOpen} eyebrow="MAVERO / Library" title="Add to Library" options={statusSheetOptions} selected={watchlistStatus ?? ''} onClose={closeStatusSheet} onSelect={chooseStatus} />
 </div>
 
 <!-- MAV-23 Fix 5 — the download sheet receives the ACTIVE title palette
@@ -2547,7 +2547,7 @@
     .play-btn { flex: 1 1 62%; min-height: 52px; padding: 12px 16px; }
     /* MAV-24 Issue 2: the icon-only fullscreen control joins this row
        while the trailer plays — the 3px/side padding trim + 5px gap keep
-       ALL FOUR controls (My List · Share · Trailer Off · fs-icon) on ONE
+       ALL FOUR controls (Library · Share · Trailer Off · fs-icon) on ONE
        row at 360px (measured 337px needed vs 336px available before the
        trim; ~316-322px after). Heights are untouched (min 44px targets). */
     .secondary-actions { gap: 5px; }

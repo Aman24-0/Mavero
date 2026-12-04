@@ -44,7 +44,7 @@
   // HISTORY CONTRACT (Explorer redesign, Change 3): Upcoming, My List and
   // Settings are independent destinations — Back from any must land on
   // whatever preceded the account surfaces, never on another one. Opening
-  // the sheet while ALREADY on /upcoming, /my-list or /settings and
+  // the sheet while ALREADY on /upcoming, /library or /settings and
   // choosing another entry therefore navigates with replaceState (the
   // current account-surface entry is replaced, not stacked) — so
   //   Discover → Account → My List → Account → Settings → Back = Discover.
@@ -210,7 +210,7 @@
     }
   }
 
-  const ACCOUNT_SURFACES = ['/upcoming', '/my-list', '/settings'];
+  const ACCOUNT_SURFACES = ['/upcoming', '/library', '/settings'];
 
   function menuNavigate(event: MouseEvent, href: string) {
     haptic('light');
@@ -267,12 +267,12 @@
 
     <!-- 2026-12-02 — Upcoming left this sheet: it is a primary navigation
          destination now (Upcoming · Live TV · Discover · Search · Account).
-         The sheet keeps My List + Settings. -->
+         The sheet keeps Library + Settings. -->
     <nav class="sheet-menu" aria-label="Account menu">
-      <a class="menu-row" href="/my-list" onclick={(event) => menuNavigate(event, '/my-list')}>
+      <a class="menu-row" href="/library" onclick={(event) => menuNavigate(event, '/library')}>
         <span class="menu-icon"><Bookmark size={17} /></span>
         <span class="menu-copy">
-          <strong>My List</strong>
+          <strong>Library</strong>
           <small>Your saved titles and watch progress</small>
         </span>
       </a>

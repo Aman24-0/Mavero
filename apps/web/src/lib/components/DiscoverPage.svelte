@@ -837,7 +837,7 @@
                        entry — losing the origin page entirely. -->
                   <a class="hero-play" href={appendReturnTo(watchPath(slide.item.id, slide.item.type, slide.item.isAnime, slide.item.animeFormat), heroOrigin)}><Play size={15} fill="currentColor" strokeWidth={0} /> Play</a>
                   <a class="hero-btn" href={appendReturnTo(detailPath(slide.item.id, slide.item.type, slide.item.isAnime, slide.item.animeFormat), heroOrigin)} aria-label={`See More: ${slide.item.title}`}><Info size={14} /> See More</a>
-                  <button class="hero-btn icon-only" type="button" aria-label={isHeroFavorite ? `Remove ${slide.item.title} from My List` : `Add ${slide.item.title} to My List`} onclick={toggleHeroFavorite}>
+                  <button class="hero-btn icon-only" type="button" aria-label={isHeroFavorite ? `Remove ${slide.item.title} from Library` : `Add ${slide.item.title} to Library`} onclick={toggleHeroFavorite}>
                     <ListPlus size={14} />
                   </button>
                 </div>
@@ -872,7 +872,7 @@
   <div class="discover-body">
     {#if errorMessage}<div class="catalog-warning" role="alert">{errorMessage}</div>{/if}
     {#if hasCatalog}
-      {#if localContinue.length}<ContentRail title="Continue watching" items={localContinue} href="/my-list?status=watching" compact />{/if}
+      {#if localContinue.length}<ContentRail title="Continue watching" items={localContinue} href="/library?status=watching" compact />{/if}
 
       <!-- ============================================================
            Discover V2 — data-driven section list (MAV-20 Phase B:
