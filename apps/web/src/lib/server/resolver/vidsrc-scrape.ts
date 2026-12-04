@@ -313,7 +313,11 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // Each member now gets its own budget and resolves as REJECTED when it
     // exceeds it, so the fast sources win and the response lands in ~4.5s with
     // partial results instead of failing entirely.
-    const ADAPTER_BUDGET_MS = 4_500;
+    // 2026-12-04 — 4.5s -> 3.2s. The fast path has a 6.5s deadline, so a single
+    // adapter allowed to burn 4.5s (Vidsrc did exactly that: 4501ms in the
+    // timeout alert) left no room for the merge and the response died at 7629ms.
+    // At 3.2s a slow source is simply absent and the faster ones still answer.
+    const ADAPTER_BUDGET_MS = 3_200;
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> =>
       Promise.race([
         work,

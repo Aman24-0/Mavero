@@ -84,7 +84,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       const tmdbLabel = typeof tmdbRaw === 'number' || (typeof tmdbRaw === 'string' && tmdbRaw.length > 0) ? `tmdb ${tmdbRaw}` : 'tmdb ?';
       const nameRaw = (b as { title?: unknown })?.title;
       const titleName = typeof nameRaw === 'string' && nameRaw.trim().length > 0 ? nameRaw.trim().slice(0, 80) : null;
-      const titleLabel = titleName ? `“${titleName}” · ${tmdbLabel}` : tmdbLabel;
+      // contentId arrives as 'movie-1368337' — show the bare number.
+      const tmdbClean = tmdbLabel.replace(/^(movie|series|tv)-/, 'tmdb ');
+      const titleLabel = titleName ? `“${titleName}” · ${tmdbClean}` : tmdbClean;
       const epLabel = typeof b?.season === 'number' && typeof b?.episode === 'number' ? ` S${b.season}E${b.episode}` : '';
       const user = locals.user;
       // Guests get a stable, non-PII label: the same rate-limit identity the rest
