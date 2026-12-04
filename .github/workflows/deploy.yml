@@ -15,6 +15,30 @@ jobs:
     defaults:
       run:
         working-directory: apps/web
+    # ── Full build env at JOB level so every step sees it ──────────────
+    # The deploy step runs `netlify-cli deploy --build`, which re-runs the
+    # site's build command (pnpm run build). The build needs all these vars.
+    env:
+      WARM_CRON: ${{ vars.WARM_CRON }}
+      WARM_SECRET: ${{ secrets.WARM_SECRET }}
+      PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+      PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      PUBLIC_SUPABASE_AUTH_REDIRECT_URL: ${{ vars.PUBLIC_SUPABASE_AUTH_REDIRECT_URL }}
+      PUBLIC_STREAM_PROXY_URL: ${{ vars.PUBLIC_STREAM_PROXY_URL }}
+      PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+      PUBLIC_POSTHOG_HOST: ${{ vars.PUBLIC_POSTHOG_HOST }}
+      PUBLIC_POSTHOG_PROJECT_ID: ${{ vars.PUBLIC_POSTHOG_PROJECT_ID }}
+      PUBLIC_CLARITY_ID: ${{ vars.PUBLIC_CLARITY_ID }}
+      PRIVATE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRIVATE_SUPABASE_SERVICE_ROLE_KEY }}
+      NXSHA_KEY: ${{ secrets.NXSHA_KEY }}
+      UPSTASH_REDIS_REST_URL: ${{ vars.UPSTASH_REDIS_REST_URL }}
+      UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+      STREAM_TOKEN_SECRET: ${{ secrets.STREAM_TOKEN_SECRET }}
+      TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+      MAVERO_ADULT_COOKIE_SECRET: ${{ secrets.MAVERO_ADULT_COOKIE_SECRET }}
+      ORIGIN: ${{ vars.ORIGIN }}
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,10 +53,6 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
-          # 2026-12-04 — the workspace lockfile lives at the REPO ROOT, not in
-          # apps/web; the old path never resolved and setup-node failed the job
-          # with 'Some specified paths were not resolved, unable to cache
-          # dependencies.'
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
@@ -43,19 +63,6 @@ jobs:
       # A missing var means a broken bundle (e.g. WARM_CRON absent → the warm
       # scheduler silently disappears from the deploy). Fail HERE, not in prod.
       - name: Verify required build-time env
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-          WARM_CRON: ${{ vars.WARM_CRON }}
-          WARM_SECRET: ${{ secrets.WARM_SECRET }}
-          PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
-          PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          PRIVATE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRIVATE_SUPABASE_SERVICE_ROLE_KEY }}
-          PUBLIC_STREAM_PROXY_URL: ${{ vars.PUBLIC_STREAM_PROXY_URL }}
-          NXSHA_KEY: ${{ secrets.NXSHA_KEY }}
-          UPSTASH_REDIS_REST_URL: ${{ vars.UPSTASH_REDIS_REST_URL }}
-          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
-          STREAM_TOKEN_SECRET: ${{ secrets.STREAM_TOKEN_SECRET }}
         run: |
           set -eu
           missing=0
@@ -83,98 +90,33 @@ jobs:
           fi
           echo "All required env vars present."
 
-      - name: svelte-kit sync
-        run: pnpm exec svelte-kit sync
-
-      - name: Build
-        env:
-          WARM_CRON: ${{ vars.WARM_CRON }}
-          WARM_SECRET: ${{ secrets.WARM_SECRET }}
-          PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
-          PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          PUBLIC_SUPABASE_AUTH_REDIRECT_URL: ${{ vars.PUBLIC_SUPABASE_AUTH_REDIRECT_URL }}
-          PUBLIC_STREAM_PROXY_URL: ${{ vars.PUBLIC_STREAM_PROXY_URL }}
-          PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
-          PUBLIC_POSTHOG_HOST: ${{ vars.PUBLIC_POSTHOG_HOST }}
-          PUBLIC_POSTHOG_PROJECT_ID: ${{ vars.PUBLIC_POSTHOG_PROJECT_ID }}
-          PUBLIC_CLARITY_ID: ${{ vars.PUBLIC_CLARITY_ID }}
-          PRIVATE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRIVATE_SUPABASE_SERVICE_ROLE_KEY }}
-          NXSHA_KEY: ${{ secrets.NXSHA_KEY }}
-          UPSTASH_REDIS_REST_URL: ${{ vars.UPSTASH_REDIS_REST_URL }}
-          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
-          STREAM_TOKEN_SECRET: ${{ secrets.STREAM_TOKEN_SECRET }}
-          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
-          MAVERO_ADULT_COOKIE_SECRET: ${{ secrets.MAVERO_ADULT_COOKIE_SECRET }}
-          ORIGIN: ${{ vars.ORIGIN }}
-        run: pnpm run build
-
-      # ── Merge the SSR renderer into the functions directory ───────────
-      # adapter-netlify v6 writes the SSR handler to .netlify/functions-internal/
-      # (sveltekit-render.mjs) and its dependencies to .netlify/serverless.js,
-      # .netlify/shims.js, and .netlify/server/. The CLI's --functions flag only
-      # uploads the directory you point it at, so without this merge the SSR
-      # renderer is NEVER uploaded and every route returns Netlify's 404 page.
-      # This step merges the adapter's output into netlify/functions/ (where the
-      # build-script functions already live) and copies the supporting files to
-      # the right relative location so the renderer's imports resolve.
-      - name: Merge SSR renderer into functions directory
-        working-directory: apps/web
-        run: |
-          set -eu
-          echo "=== Before merge ==="
-          echo "netlify/functions/ contents:"
-          ls -1 netlify/functions/ 2>/dev/null || echo "(empty)"
-          echo ".netlify/functions-internal/ contents:"
-          ls -1 .netlify/functions-internal/ 2>/dev/null || echo "(not found)"
-          echo ""
-          # Copy the SSR renderer into the functions directory
-          cp -R .netlify/functions-internal/. netlify/functions/
-          # Copy the supporting files to the parent (one level up from functions/)
-          # so the renderer's relative imports (../serverless.js, ../shims.js,
-          # ../server/) resolve correctly.
-          cp .netlify/serverless.js netlify/
-          cp .netlify/shims.js netlify/
-          cp -R .netlify/server netlify/server
-          echo "=== After merge ==="
-          echo "netlify/functions/ contents:"
-          ls -1 netlify/functions/
-          echo "netlify/ supporting files:"
-          ls -1 netlify/serverless.js netlify/shims.js 2>/dev/null
-          echo "netlify/server/ entry count:"
-          find netlify/server/ -type f | wc -l
-          # Verify the SSR renderer is present
-          test -f netlify/functions/sveltekit-render.mjs || { echo "::error::sveltekit-render.mjs missing after merge"; exit 1; }
-          echo "SSR renderer present: $(du -sh netlify/functions/sveltekit-render.mjs | cut -f1)"
-
-      # ── Deploy to Netlify (only on main) ────────────────────────────────
+      # ── Deploy with --build (single source of truth) ───────────────────
+      # `netlify-cli deploy --prod --build` runs the site's build command
+      # (pnpm run build) AND bundles the functions (esbuild, from netlify.toml
+      # [functions] node_bundler = "esbuild"). This is the ONLY way the SSR
+      # renderer's imports (@supabase/ssr, etc.) get resolved and inlined.
+      #
+      # The previous approach (--no-build + manually copying the renderer)
+      # shipped an unbundled file that crashed with ERR_MODULE_NOT_FOUND.
+      #
+      # Do NOT pass --dir/--functions. netlify.toml drives it:
+      #   publish = "build", functions = "netlify/functions"
+      # The CLI reads netlify.toml, runs the build, bundles functions, and
+      # deploys everything in one shot.
       - name: Deploy to Netlify
         if: github.ref == 'refs/heads/main'
-        working-directory: apps/web
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
         run: |
           set -eu
-          # Deploy the prebuilt output. --no-build prevents the CLI from running
-          # the site's build command again (we already built above). --dir and
-          # --functions point at the merged directories that now contain BOTH
-          # the SSR renderer (sveltekit-render.mjs) AND the build-script
-          # functions (warm-scheduler.mjs, adapter-build-executor.mjs).
-          # 2026-12-05 — ABSOLUTE paths. With a relative --dir the CLI resolved
-          # the publish dir against the REPOSITORY ROOT again (deploy log:
-          # "Deploy path: /Mavero/build"), even though this step runs in
-          # apps/web. Absolute paths remove the ambiguity for good.
           npx netlify-cli deploy --prod \
-            --no-build \
-            --dir="$GITHUB_WORKSPACE/apps/web/build" \
-            --functions="$GITHUB_WORKSPACE/apps/web/netlify/functions" \
+            --build \
             --message "Deploy from GitHub Actions @ ${{ github.sha }}" \
             2>&1 | tee deploy.log
-          # Self-verifying: the deploy log must show 3+ functions
           echo "=== Deploy log: function count ==="
           grep -E "Deploying [0-9]+ files and [0-9]+ functions" deploy.log || echo "::warning::Could not parse function count from deploy log"
-          echo "=== Functions uploaded ==="
-          ls -1 netlify/functions/
+          echo "=== .netlify/functions-internal/ (adapter output) ==="
+          ls -1 .netlify/functions-internal/ 2>/dev/null || echo "(not found)"
+          echo "=== netlify/functions/ (build-script functions) ==="
+          ls -1 netlify/functions/ 2>/dev/null || echo "(empty)"
 
       - name: Job summary
         if: github.ref == 'refs/heads/main'
@@ -182,9 +124,7 @@ jobs:
           echo "## Deploy summary" >> $GITHUB_STEP_SUMMARY
           echo "- **Commit:** \`${{ github.sha }}\"" >> $GITHUB_STEP_SUMMARY
           echo "- **Branch:** main" >> $GITHUB_STEP_SUMMARY
-          echo "- **Build:** GitHub Actions (0 Netlify build minutes)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Build:** netlify-cli --build (esbuild bundles functions)" >> $GITHUB_STEP_SUMMARY
           echo "- **WARM_CRON:** \`${{ vars.WARM_CRON }}\"" >> $GITHUB_STEP_SUMMARY
           echo "- **Warm scheduler emitted:** $(test -f netlify/functions/warm-scheduler.mjs && echo 'YES' || echo 'NO')" >> $GITHUB_STEP_SUMMARY
-          echo "- **SSR renderer:** $(test -f netlify/functions/sveltekit-render.mjs && echo 'YES' || echo 'NO')" >> $GITHUB_STEP_SUMMARY
-          echo "- **Functions uploaded:**" >> $GITHUB_STEP_SUMMARY
-          ls -1 netlify/functions/ | sed 's/^/  - /' >> $GITHUB_STEP_SUMMARY 2>/dev/null || true
+          echo "- **SSR renderer (adapter output):** $(test -f .netlify/functions-internal/sveltekit-render.mjs && echo 'YES' || echo 'NO')" >> $GITHUB_STEP_SUMMARY

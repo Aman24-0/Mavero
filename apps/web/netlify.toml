@@ -1,14 +1,13 @@
 [build]
-  command = "pnpm run build"
+  # The command runs pnpm build (which generates .netlify/functions-internal/
+  # with the SSR renderer) and then merges the renderer + its dependencies
+  # into netlify/functions/ so the CLI's esbuild bundling step can find and
+  # bundle ALL functions (renderer + warm-scheduler + adapter-build-executor).
+  # Without the merge, the renderer is never bundled and crashes at runtime
+  # with ERR_MODULE_NOT_FOUND (@supabase/ssr etc. unresolved).
+  command = "pnpm run build && cp -R .netlify/functions-internal/. netlify/functions/ && cp .netlify/serverless.js .netlify/shims.js netlify/ && cp -R .netlify/server netlify/server"
   publish = "build"
   functions = "netlify/functions"
-  # 2026-12-05 — `ignore = "exit 0"` REMOVED. It skipped EVERY Netlify build
-  # (that is what it was for), but the owner has re-enabled Netlify builds while
-  # the Actions pipeline is being repaired, and `netlify build` also evaluates
-  # this ignore command — so any CLI/UI build was skipped too and the site could
-  # not be republished. Once the Actions deploy is confirmed working, builds can
-  # be stopped again from the Netlify UI (Site settings → Build & deploy) instead
-  # of here, which does not interfere with `netlify build`.
 
 [build.environment]
   NODE_VERSION = "22"
