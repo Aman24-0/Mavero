@@ -29,12 +29,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   try {
     // 2026-12-02 — PROGRESSIVE PLAYBACK hook. `fast: true` asks for the DEFAULT
-    // source only, on a 4.5s budget (Part 5: lowered from 6.5s; the overall
-    // deadline is 5.5s). The full list (all sources) is fetched in a second
-    // call via the two-phase enrich (Part 4). Opt-in: a request without the
-    // flag behaves exactly as before.
+    // source only, on a 5.5s budget (Bug 2: raised from 4.5s; a cold resolve at
+    // 6010ms timed out with 4.5s but was healthy). The full list (all sources)
+    // is fetched in a second call via the two-phase enrich (Part 4). Opt-in: a
+    // request without the flag behaves exactly as before.
     const wantsFast = typeof body === 'object' && body !== null && (body as { fast?: unknown }).fast === true;
-    const source = await resolveSource(locals.supabase, body, wantsFast ? { deadlineMs: 4_500 } : {});
+    const source = await resolveSource(locals.supabase, body, wantsFast ? { deadlineMs: 5_500 } : {});
 
     // Phase 9: Missing-media demand tracking. Fire-and-forget — must NOT
     // block or delay the playback response. Only fires when the resolved

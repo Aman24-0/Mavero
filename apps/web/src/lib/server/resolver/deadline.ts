@@ -38,14 +38,16 @@ import { ResolverError } from './errors';
  * another" instead of a dead page. Partial merges are already tolerated: a
  * group that has not settled by the deadline is simply absent.
  *
- * 2026-12-04 — Part 5: lowered from 8s to 5.5s. With the shared Redis cache
- * (Part 1), the negative scraper cache (Part 3), the warm endpoint (Part 2),
- * and the two-phase response (Part 4), the cold path no longer needs 8s.
- * The fast path (6.5s → 4.5s) handles the first-frame deadline; the overall
- * deadline bounds the full fallback walk. 5.5s leaves ~1s for cold start +
- * serialization above the 4.5s fast path.
+ * 2026-12-04 — Part 5: lowered from 8s to 5.5s.
+ * 2026-12-05 — Bug 2: raised from 5.5s to 7s. A cold resolve at 6010ms
+ * timed out and alerted, but the resolve was HEALTHY — it succeeded ~2s
+ * after the deadline fired. The parallel fan-out (vidsrc 2.5s + nxsha 2.5s +
+ * vidstream 1.8s) fits in 7s; 5.5s was too tight for a cold Lambda that
+ * also pays boot + DB + Redis connect on top of the adapter budgets.
+ * Netlify kills a function at ~10s; 7s leaves headroom and still returns
+ * before the client gives up (15s client-side timeout).
  */
-export const RESOLVER_OVERALL_DEADLINE_MS = 5_500;
+export const RESOLVER_OVERALL_DEADLINE_MS = 7_000;
 
 export type ResolutionDeadline = {
   /** True once the deadline has fired. */
