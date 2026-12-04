@@ -318,13 +318,22 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // timeout alert) left no room for the merge and the response died at 7629ms.
     // At 3.2s a slow source is simply absent and the faster ones still answer.
     const ADAPTER_BUDGET_MS = 3_200;
-    const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> =>
-      Promise.race([
+    // 2026-12-04 — Nxsha needs a bigger slice. It is not one CDN call: it fetches
+    // a 30-entry server list through the worker and THEN fans out to every
+    // enabled scraper. With the shared 3.2s it was killed before it could emit
+    // rows ('[nxsha] servers: 30' and every 'sources: N' appear in the log, but
+    // never '[nxsha] rows:'), which is exactly why the FIRST play had no Nxsha
+    // groups. 5s still fits inside the 6.5s fast-path deadline.
+    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 5_000 };
+    const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
+      const budget = ADAPTER_BUDGET_BY_LABEL[label] ?? ADAPTER_BUDGET_MS;
+      return Promise.race([
         work,
         new Promise<T>((_resolve, reject) =>
-          setTimeout(() => reject(new Error(`${label} exceeded ${ADAPTER_BUDGET_MS}ms`)), ADAPTER_BUDGET_MS),
+          setTimeout(() => reject(new Error(`${label} exceeded ${budget}ms`)), budget),
         ),
       ]);
+    };
 
     // 2026-12-02 — FUEL GAUGE. Measure every adapter so the slow one is
     // identifiable instead of guessed: the numbers land in one structured line

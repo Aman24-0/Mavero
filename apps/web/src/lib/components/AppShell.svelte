@@ -575,7 +575,16 @@
   .sidebar-user-row { display: flex; align-items: center; gap: 8px; width: 100%; }
   .sidebar-user-row .sidebar-user { flex: 1 1 auto; min-width: 0; }
   .sidebar-bell-inline { flex: 0 0 auto; margin: 0; display: flex; align-items: center; }
-  .social-btn-wide { display: flex; align-items: center; width: 100%; min-height: 36px; height: auto; padding: 0 12px; gap: 8px; white-space: nowrap; border-radius: 10px; }
+  /* 2026-12-04 — SPECIFICITY FIX. `.social-btn` is declared LATER in this file
+     with width:32px + display:grid, so it overrode `.social-btn-wide` and the
+     "Join Telegram" label spilled out of a 32px box and collided with the user
+     chip. A compound selector wins regardless of order. */
+  .social-btn.social-btn-wide {
+    display: flex; align-items: center; justify-content: flex-start;
+    width: 100%; height: 36px; min-height: 36px; padding: 0 12px; gap: 8px;
+    white-space: nowrap; border-radius: 10px; overflow: hidden;
+  }
+  .social-btn.social-btn-wide .social-btn-label { flex: 1 1 auto; text-align: left; }
   .social-btn-label { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
   .sidebar-section-label {
