@@ -525,7 +525,8 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     if (nxshaResult?.metadata?.servers) {
       for (const srv of nxshaResult.metadata.servers) {
         if (servers.length >= 48) break;
-        servers.push({ url: srv.url, label: srv.label, server: srv.server, protocol: srv.protocol });
+        const srvAny = srv as any;
+        servers.push({ url: srv.url, label: srv.label, server: srv.server, protocol: srv.protocol, ...(srvAny.qualities ? { qualities: srvAny.qualities } : {}) });
       }
     }
 

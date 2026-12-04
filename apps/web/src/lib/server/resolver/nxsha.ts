@@ -294,7 +294,7 @@ export const nxshaAdapter: ProviderAdapter = {
     }
 
     // Best resolution first, then alphabetical language for a stable sheet.
-    const rows: Array<{ url: string; label: string; server: string; protocol: 'hls' | 'mp4' }> = [];
+    const rows: Array<{ url: string; label: string; server: string; protocol: 'hls' | 'mp4'; qualities?: { url: string; label: string; height: number }[] }> = [];
     for (const group of groups) {
       const variants = [...group.variants.values()].sort((a, b) => b.height - a.height);
       const best = variants[0];
@@ -303,11 +303,21 @@ export const nxshaAdapter: ProviderAdapter = {
       } catch {
         /* malformed url — the row still goes out and fails visibly */
       }
+      // Part 5: carry ALL variants as qualities (best first), each wrapped
+      // through workerProxyUrl so the player's quality menu can switch.
+      // Only included when there are 2+ variants (single-quality rows behave
+      // exactly as before — no empty menu, no duplicates).
+      const allQualities = variants.map((v) => ({
+        url: workerProxyUrl(v.url),
+        label: v.quality,
+        height: v.height,
+      }));
       rows.push({
         url: workerProxyUrl(best.url),
         label: group.language,
         server: group.server,
         protocol: protocolFor({ url: best.url } as NxshaSource),
+        ...(allQualities.length > 1 ? { qualities: allQualities } : {}),
       });
     }
 
