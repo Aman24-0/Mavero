@@ -2,12 +2,13 @@
   command = "pnpm run build"
   publish = "build"
   functions = "netlify/functions"
-  # 2026-12-04 — STOP NETLIFY BUILDS. The build moved to GitHub Actions
-  # (.github/workflows/deploy.yml) which builds and deploys via the Netlify CLI.
-  # `ignore = "exit 0"` tells Netlify's webhook "nothing changed, skip the build"
-  # on every push. CLI deploys (from Actions) are unaffected — they do not run
-  # a build. This saves the 300 free build minutes that were burning in ~4 days.
-  ignore = "exit 0"
+  # 2026-12-05 — `ignore = "exit 0"` REMOVED. It skipped EVERY Netlify build
+  # (that is what it was for), but the owner has re-enabled Netlify builds while
+  # the Actions pipeline is being repaired, and `netlify build` also evaluates
+  # this ignore command — so any CLI/UI build was skipped too and the site could
+  # not be republished. Once the Actions deploy is confirmed working, builds can
+  # be stopped again from the Netlify UI (Site settings → Build & deploy) instead
+  # of here, which does not interfere with `netlify build`.
 
 [build.environment]
   NODE_VERSION = "22"
