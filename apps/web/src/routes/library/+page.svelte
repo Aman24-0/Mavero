@@ -316,7 +316,7 @@
         <strong>Log in to save and sync</strong>
         <span>Watch progress follows you across devices</span>
       </span>
-      <a class="guest-sync-cta" href="/auth/sign-in?next=%2Fmy-list">Log in</a>
+      <a class="guest-sync-cta" href="/auth/sign-in?next=%2Flibrary">Log in</a>
     </div>
   {/if}
 

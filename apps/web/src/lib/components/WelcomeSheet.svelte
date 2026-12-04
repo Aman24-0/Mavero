@@ -63,7 +63,7 @@
 
   function startSignup() {
     close();
-    void goto('/auth/sign-up?next=%2Fmy-list');
+    void goto('/auth/sign-up?next=%2Flibrary');
   }
 </script>
 
