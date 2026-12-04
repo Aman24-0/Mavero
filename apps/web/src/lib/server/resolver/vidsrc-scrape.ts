@@ -44,6 +44,14 @@
  */
 
 import { ResolverError } from './errors';
+
+/**
+ * 2026-12-04 — per-adapter timings of the resolve currently running (and of the
+ * last one that finished). A RESOLUTION_TIMEOUT used to name only
+ * "DirectStream", which never said WHICH source ate the seconds; the resolve
+ * route reads this snapshot and appends the three slowest adapters to the alert.
+ */
+export let lastAdapterTimings: Record<string, number> = {};
 import { nxshaAdapter } from './nxsha';
 import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';

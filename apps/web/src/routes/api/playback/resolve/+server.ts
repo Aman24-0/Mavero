@@ -62,7 +62,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // bare 'Request failed' is impossible to act on (the operator cannot tell a
     // real outage from one slow source for one guest).
     {
-      const b = body as { sourceId?: unknown; mediaType?: unknown; tmdbId?: unknown; season?: unknown; episode?: unknown };
+      const b = body as { sourceId?: unknown; mediaType?: unknown; tmdbId?: unknown; contentId?: unknown; season?: unknown; episode?: unknown };
       // The body carries the OPAQUE (encrypted) source id, which is useless in an
       // alert. Map it to the human name from the trusted config, falling back to
       // the raw id only when the lookup fails.
@@ -78,7 +78,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       const typeLabel = typeof b?.mediaType === 'string' ? b.mediaType : 'unknown';
       // tmdbId arrives as a NUMBER from the player, and the human title is a
       // separate field — the alert used to read "tmdb ? S2E8" with no name.
-      const tmdbRaw = b?.tmdbId as unknown;
+      // 2026-12-04 — the player sends the TMDB id as `contentId` (see
+      // ResolverRequest), so reading only `tmdbId` always produced "tmdb ?".
+      const tmdbRaw = (b?.tmdbId ?? b?.contentId) as unknown;
       const tmdbLabel = typeof tmdbRaw === 'number' || (typeof tmdbRaw === 'string' && tmdbRaw.length > 0) ? `tmdb ${tmdbRaw}` : 'tmdb ?';
       const nameRaw = (b as { title?: unknown })?.title;
       const titleName = typeof nameRaw === 'string' && nameRaw.trim().length > 0 ? nameRaw.trim().slice(0, 80) : null;
