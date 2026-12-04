@@ -29,7 +29,11 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
+          # 2026-12-04 — the workspace lockfile lives at the REPO ROOT, not in
+          # apps/web; the old path never resolved and setup-node failed the job
+          # with 'Some specified paths were not resolved, unable to cache
+          # dependencies.'
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
