@@ -74,8 +74,8 @@ assert.ok(linksBlock, 'AppShell defines a primaryLinks $derived array (R-2: reac
 const entries = [...linksBlock![1].matchAll(/\{\s*label: '([^']+)',\s*href: '([^']+)',\s*key: '([^']+)',\s*icon: (\w+)\s*\}/g)]
   .map((m) => ({ label: m[1], href: m[2], key: m[3], icon: m[4] }));
 const loopCount = (appShell.match(/\{#each primaryLinks as link\}/g) ?? []).length;
-assert.equal(loopCount, 2, 'exactly two render loops use primaryLinks (desktop rail + mobile pill)');
-ok('1. one primaryLinks source; desktop rail and mobile pill both render from it');
+assert.equal(loopCount, 1, 'primaryLinks feeds only the mobile pill (desktop sidebar uses browseLinks/streamLinks/accountLinks)');
+ok('1. one primaryLinks source for the mobile pill; desktop sidebar uses three separate arrays (Browse/Stream/Accounts)');
 
 // ============================================================
 // 2. ORDER — exact six destinations in the exact product order
@@ -167,8 +167,8 @@ const sidebarNav = appShell.match(/<nav class="sidebar-nav">([\s\S]*?)<\/nav>/);
 assert.ok(sidebarNav, 'sidebar-nav block captured');
 assert.doesNotMatch(sidebarNav![1], /\{#if IS_WGT_BUILD\}/, 'the account options render on EVERY build (the WGT-only wrapper is removed)');
 assert.doesNotMatch(sidebarNav![1], /href="\/search"/, 'Part D: the hardcoded duplicate Search link is removed (Search is only in primaryLinks)');
-assert.match(sidebarNav![1], /href="\/my-list"[\s\S]{0,600}href="\/settings"/, 'Part D: My List → Settings remain as the last two sidebar links (Upcoming duplicate removed, only in primaryLinks)');
-assert.match(sidebarNav![1], /aria-current=\{isActive\('\/settings'\) \? 'page' : undefined\}/, 'the account option links keep the aria-current active state');
+assert.match(sidebarNav![1], /\{#each accountLinks as link\}/, 'Part 2: accountLinks (Library, Settings) render as the last sidebar section');
+assert.match(sidebarNav![1], /aria-current=\{isActive\(link\.key\) \? 'page' : undefined\}/, 'Part 2: accountLinks keep the aria-current active state (via link.key expression)');
 // The sidebar BOTTOM: social row → tagline (expanded only) → USER CHIP
 // (the LAST element — an /account link so the account page stays
 // reachable on desktop):
@@ -179,11 +179,16 @@ assert.match(sidebarBottom![1], /class="social-btn"/, 'the sidebar bottom carrie
 assert.match(sidebarBottom![1], /aria-label="Join us on Telegram"/, 'the Telegram button is announced');
 assert.match(sidebarBottom![1], /aria-label="Join our Discord"/, 'the Discord button is announced');
 assert.match(sidebarBottom![1], /target="_blank" rel="noreferrer"/, 'the social buttons open in a new tab safely');
-assert.match(sidebarBottom![1], /\{#if !sidebarCollapsed\}<span class="sidebar-caption">Your screen\. Your story\.<\/span>\{\/if\}/, 'the tagline stays expanded-state only');
+assert.doesNotMatch(sidebarBottom![1], /Your screen\. Your story/, 'Part 2c: the caption "Your screen. Your story." is removed completely');
 assert.match(sidebarBottom![1], /href="\/account"/, 'the user chip links to /account (the account page stays reachable)');
 assert.match(sidebarBottom![1], /aria-label=\{`Account: \$\{accountDisplayName\}`\}/, 'the user chip announces the account name');
 assert.doesNotMatch(sidebarBottom![1], /sidebar-account/, 'the desktop Account chip is gone from the bottom (the user chip replaces it)');
-assert.match(appShell, /sidebar-section-label/, 'the desktop sidebar has a Browse hierarchy label (desktop-appropriate structure)');
+assert.match(sidebarNav![1], /Browse[\s\S]*Stream[\s\S]*Accounts/, 'Part 2: three section labels (Browse → Stream → Accounts) in order');
+assert.match(appShell, /social-btn-wide.*white-space: nowrap/, 'Part 2a: Telegram button label has white-space: nowrap (no wrapping)');
+assert.match(appShell, /fill="#2AABEE"/, 'Part 2a: Telegram glyph uses #2AABEE');
+assert.match(appShell, /social-btn-label.*white-space: nowrap/, 'Part 2a: social-btn-label CSS has white-space: nowrap');
+assert.doesNotMatch(appShell, /Your screen\. Your story/, 'Part 2c: caption string does not exist anywhere in AppShell');
+assert.doesNotMatch(appShell, /sidebar-caption/, 'Part 2c: sidebar-caption CSS class removed (no dead CSS)');
 ok('4. My List + Account removed from primary navigation; account options are sidebar links + the user chip on desktop; the pill keeps the sheet');
 
 // ============================================================
@@ -238,7 +243,7 @@ ok('7. mobile + tablet pill: 6 columns across the ≤1024px touch range, nowrap 
 assert.match(appShell, /aria-label="Primary navigation"/, 'desktop rail landmark preserved');
 assert.match(appShell, /class="brand-lockup"/, 'brand lockup preserved');
 assert.match(appShell, /class="sidebar-nav"/, 'sidebar nav container preserved');
-assert.match(appShell, /class="sidebar-caption"/, 'sidebar caption preserved');
+assert.doesNotMatch(appShell, /sidebar-caption/, 'Part 2c: sidebar-caption CSS class removed (no dead CSS)');
 assert.match(appShell, /class="sidebar-bottom"/, 'sidebar bottom container preserved');
 // 2026-11 desktop-UX fix: the floating top-right chip is GONE — Search
 // lives INSIDE the desktop sidebar and the account surfaces are the nav
@@ -306,20 +311,20 @@ const sheetMenu = accountSheet.match(/<nav class="sheet-menu"[\s\S]*?<\/nav>/);
 assert.ok(sheetMenu, 'the Account sheet defines its menu block');
 const sheetRows = [...sheetMenu![0].matchAll(/href="(\/[^"]+)"/g)].map((m) => m[1]);
 // 2026-12-03 — Upcoming is a pill destination now, so the sheet is My List + Settings.
-assert.deepEqual(sheetRows, ['/my-list', '/settings'], 'Account sheet entries: My List, Settings — exact order');
+assert.deepEqual(sheetRows, ['/library', '/settings'], 'Account sheet entries: Library, Settings — exact order');
 // 2026-12-03 — Upcoming moved to the pill; the sheet renders My List + Settings.
 assert.doesNotMatch(accountSheet, /<strong>Upcoming<\/strong>/, 'the Upcoming entry is gone from the sheet');
-assert.match(accountSheet, /<strong>My List<\/strong>/, 'My List renders its label');
+assert.match(accountSheet, /<strong>Library<\/strong>/, 'Library renders its label');
 // 2026-12-03 — the FIRST sheet row is My List now.
 const firstRow = sheetMenu![0].match(/[\s\S]*?<\/a>/)![0];
-assert.match(firstRow, /href="\/my-list"/, 'the first sheet row is My List (/my-list)');
-assert.match(accountSheet, /<strong>My List<\/strong>/, 'My List remains present in the sheet');
+assert.match(firstRow, /href="\/library"/, 'the first sheet row is Library (/library)');
+assert.match(accountSheet, /<strong>Library<\/strong>/, 'Library remains present in the sheet');
 assert.match(accountSheet, /<strong>Settings<\/strong>/, 'Settings remains present in the sheet');
 // 2026-12-03 — no Upcoming row (and therefore no CalendarClock icon) in the sheet.
 assert.doesNotMatch(accountSheet, /CalendarClock size=\{17\}/, 'the sheet no longer carries the Upcoming icon');
 // Upcoming joins the account-surface family so it never co-stacks in
 // history with My List/Settings (same replace-state contract).
-assert.match(accountSheet, /const ACCOUNT_SURFACES = \['\/upcoming', '\/my-list', '\/settings'\]/, 'Upcoming joins ACCOUNT_SURFACES (replace-state history semantics)');
+assert.match(accountSheet, /const ACCOUNT_SURFACES = \['\/upcoming', '\/library', '\/settings'\]/, 'Upcoming joins ACCOUNT_SURFACES (replace-state history semantics)');
 ok('12. Account sheet (LT-1): Upcoming above My List; My List + Settings unchanged; account-surface history semantics extended');
 
 console.log(`\nPrimary navigation architecture tests passed (${passed} check groups).`);

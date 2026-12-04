@@ -574,9 +574,9 @@
   /* 2026-12-04 — user row hosts the bell on the right when expanded */
   .sidebar-user-row { display: flex; align-items: center; gap: 8px; width: 100%; }
   .sidebar-user-row .sidebar-user { flex: 1 1 auto; min-width: 0; }
-  .sidebar-bell-inline { flex: 0 0 auto; margin: 0; }
-  .social-btn-wide { width: auto; padding: 0 12px; gap: 8px; }
-  .social-btn-label { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+  .sidebar-bell-inline { flex: 0 0 auto; margin: 0; display: flex; align-items: center; }
+  .social-btn-wide { display: flex; align-items: center; width: 100%; min-height: 36px; height: auto; padding: 0 12px; gap: 8px; white-space: nowrap; border-radius: 10px; }
+  .social-btn-label { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
   .sidebar-section-label {
     padding: 0 12px; margin-bottom: 8px;
@@ -605,7 +605,7 @@
   /* 2026-11 account-IA pass — the sidebar bottom. The desktop Account chip
      is REMOVED (the sheet stays a touch-composition surface); the bottom
      now reads: social row → tagline → USER CHIP (an /account link). */
-  .sidebar-social { display: flex; align-items: center; gap: 8px; }
+  .sidebar-social { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; }
   .social-btn {
     display: grid; place-items: center;
     width: 32px; height: 32px; border-radius: 10px;
@@ -642,10 +642,6 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .sidebar-bottom { display: grid; gap: 14px; margin-top: auto; }
-  .sidebar-caption {
-    padding: 0 12px; max-width: 150px;
-    color: var(--color-text-deep); font-size: .68rem; font-weight: 500; line-height: 1.4;
-  }
 
   /* Collapsed sidebar — icon only. TV-UX pass 5 (test pass 5, bug 5 —
      "Collapsed-state icons are not on one vertical axis"): the previous
@@ -662,7 +658,7 @@
     justify-content: center; padding: 0;
   }
   .sidebar-collapsed .sidebar-social {
-    justify-content: center;
+    flex-direction: row; justify-content: center; width: auto;
   }
   .sidebar-collapsed .sidebar-user {
     justify-content: center; padding: 3px 0;
