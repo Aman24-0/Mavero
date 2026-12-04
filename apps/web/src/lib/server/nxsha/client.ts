@@ -8,14 +8,15 @@
  *
  * Contracts:
  *   * DARK without NXSHA_KEY.
- *   * In-memory TTL cache (2h) per key — the URLs stay stable for hours and the
- *     API rate-limits. No Redis dependency on the hot path.
+ *   * Two-level TTL cache (2h): L1 in-memory Map (per-Lambda) + L2 Upstash Redis
+ *     (cross-Lambda). Empty results cached 60s; auth/decrypt failures not cached.
  *   * Retry with backoff on 429/5xx, capped at two retries.
  *   * Never throws: every failure is a typed null so a resolve cannot break.
  */
 
 import { env } from '$env/dynamic/private';
 import { decryptPayload, encryptPayload } from './crypto';
+import { redisConfigured, getJson, setJson } from '$lib/server/redis';
 
 const BASE = 'https://nxsha.space';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
@@ -49,21 +50,46 @@ export type NxshaSource = {
   headers?: Record<string, string>;
 };
 
-const cache = new Map<string, { at: number; value: unknown }>();
+// Part 1 — L1 in-memory (per-Lambda) + L2 Upstash Redis (cross-Lambda).
+// Redis is DARK by default: when unconfigured, only L1 is used.
+const EMPTY_CACHE_TTL_S = 60;
+const CACHE_TTL_S = 2 * 60 * 60;
 
-function cacheGet<T>(key: string): T | null {
-  const hit = cache.get(key);
-  if (!hit) return null;
-  if (Date.now() - hit.at > CACHE_TTL_MS) {
-    cache.delete(key);
-    return null;
+const memCache = new Map<string, { at: number; value: unknown }>();
+
+async function cacheGet<T>(redisKey: string): Promise<T | null> {
+  // L1: in-memory (instant, same-Lambda)
+  const hit = memCache.get(redisKey);
+  if (hit) {
+    if (Date.now() - hit.at > CACHE_TTL_MS) {
+      memCache.delete(redisKey);
+    } else {
+      return hit.value as T;
+    }
   }
-  return hit.value as T;
+  // L2: Redis (cross-Lambda, ~1ms) — fail-open: null = miss, caller proceeds
+  if (redisConfigured()) {
+    const redisValue = await getJson<T>(redisKey);
+    if (redisValue) {
+      // Backfill L1 so the next read is instant
+      memCache.set(redisKey, { at: Date.now(), value: redisValue });
+      return redisValue;
+    }
+  }
+  return null;
 }
 
-function cacheSet(key: string, value: unknown): void {
-  if (cache.size > 500) cache.clear();
-  cache.set(key, { at: Date.now(), value });
+function cacheSet(redisKey: string, value: unknown, isEmpty: boolean): void {
+  // Part 1d: empty results get 60s TTL; non-empty get 2h.
+  // Auth/decrypt failures are never cached (callers return early before reaching here).
+  const ttl = isEmpty ? EMPTY_CACHE_TTL_S : CACHE_TTL_S;
+  // L1: in-memory
+  if (memCache.size > 500) memCache.clear();
+  memCache.set(redisKey, { at: Date.now(), value });
+  // L2: Redis (fire-and-forget — a Redis write failure must never block a resolve)
+  if (redisConfigured()) {
+    setJson(redisKey, value, ttl).catch(() => {});
+  }
 }
 
 export function nxshaConfigured(): boolean {
@@ -184,8 +210,8 @@ export async function fetchServers(input: {
   season?: number;
   episode?: number;
 }): Promise<NxshaServer[]> {
-  const key = `servers:${input.type}:${input.tmdbId}:${input.season ?? ''}:${input.episode ?? ''}`;
-  const cached = cacheGet<NxshaServer[]>(key);
+  const key = `nxsha:servers:${input.type}:${input.tmdbId}:${input.season ?? ''}:${input.episode ?? ''}`;
+  const cached = await cacheGet<NxshaServer[]>(key);
   if (cached) return cached;
 
   const payload: Record<string, unknown> = { tmdbId: Number(input.tmdbId), type: input.type };
@@ -204,7 +230,7 @@ export async function fetchServers(input: {
     console.info('[nxsha] server sample:', JSON.stringify(list[0]).slice(0, 220));
   }
   const clean = list.filter((entry) => scraperId(entry) !== null);
-  if (clean.length > 0) cacheSet(key, clean);
+  cacheSet(key, clean, clean.length === 0);
   return clean;
 }
 
@@ -218,8 +244,8 @@ export async function fetchSources(input: {
   episode?: number;
   cookie?: string;
 }): Promise<NxshaSource[]> {
-  const key = `sources:${input.type}:${input.tmdbId}:${input.season ?? ''}:${input.episode ?? ''}:${input.provider}`;
-  const cached = cacheGet<NxshaSource[]>(key);
+  const key = `nxsha:sources:${input.type}:${input.tmdbId}:${input.season ?? ''}:${input.episode ?? ''}:${input.provider}`;
+  const cached = await cacheGet<NxshaSource[]>(key);
   if (cached) return cached;
 
   const payload: Record<string, unknown> = {
@@ -255,7 +281,8 @@ export async function fetchSources(input: {
   }
 
   const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, referer, input.cookie, postBody);
-  const list = (raw?.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
-  if (list.length > 0) cacheSet(key, list);
+  if (raw === null) return []; // Part 1d: never cache an auth/decrypt failure
+  const list = (raw.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
+  cacheSet(key, list, list.length === 0);
   return list;
 }
