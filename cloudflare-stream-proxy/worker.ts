@@ -92,7 +92,9 @@ const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocine
 	// right after 'loading'. Only VidCat/VidFly/VidVix worked because they live
 	// on *.workers.dev, which was already listed.
 	'itsnitrox.tech', 'hakunaymatata.com', 'contentpublishing.site',
-	'lizer123.site', 'quske451vub.com', 'finepulfe.xyz', 'kvp1202.com'];
+	'lizer123.site', 'quske451vub.com', 'finepulfe.xyz', 'kvp1202.com',
+	// 2026-12-04 — remaining Nxsha scraper CDNs (from the resolver host log).
+	's1q2105.com', 'phim1280.tv', 'kkphimplayer7.com', 'dramahot.top', 'futuretravelroute.space', 'homechefrecipes.sbs'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
 	// 2026-12-03 — Nxsha CDN expects the Nxsha origin as referer.
@@ -105,6 +107,12 @@ const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
 	{ suffix: 'quske451vub.com', referer: 'https://nxsha.space/' },
 	{ suffix: 'finepulfe.xyz', referer: 'https://nxsha.space/' },
 	{ suffix: 'kvp1202.com', referer: 'https://nxsha.space/' },
+	{ suffix: 's1q2105.com', referer: 'https://nxsha.space/' },
+	{ suffix: 'phim1280.tv', referer: 'https://nxsha.space/' },
+	{ suffix: 'kkphimplayer7.com', referer: 'https://nxsha.space/' },
+	{ suffix: 'dramahot.top', referer: 'https://nxsha.space/' },
+	{ suffix: 'futuretravelroute.space', referer: 'https://nxsha.space/' },
+	{ suffix: 'homechefrecipes.sbs', referer: 'https://nxsha.space/' },
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
         { suffix: 'hotstar.com', referer: 'https://www.hotstar.com/' },
         // 2026-11 round 34 — the OFFICIAL provider site's Referer (with the

@@ -58,7 +58,12 @@ const COOKIE_GATED = new Set<string>();
 // 2026-12-04 — the resolver's overall deadline is 8s. Servers (3s) + sources
 // (2s) keeps the worst case at 5s, so Nxsha can no longer be the reason a
 // resolve times out.
-const PER_SCRAPER_BUDGET_MS = 2_000;
+// 2026-12-04 — COLD PATH: the first resolve of a cold Lambda had to fetch the
+// server list through the worker and then 13 scraper lists; it ran out of budget
+// before producing rows, so the sheet was empty on the first play and populated
+// on the second (warm cache). servers 4s + scrapers 1.5s = 5.5s, inside the 6.5s
+// fast-path deadline.
+const PER_SCRAPER_BUDGET_MS = 1_500;
 /** All whitelisted scrapers, so no source is silently dropped. */
 const MAX_SCRAPERS = 14;
 
@@ -222,6 +227,10 @@ export const nxshaAdapter: ProviderAdapter = {
     // live sample: {"scraper":"nitro","web_support":true,"status":"online"}).
     // Part B — also filter by the admin scraper toggles (nxsha_scrapers table).
     const enabledScrapers = await readEnabledScrapers();
+    // Evidence for the admin toggles: 'null' means the DB read failed and the
+    // adapter fell back to "everything enabled" — the state that let the six
+    // disabled scrapers keep appearing.
+    console.info('[nxsha] enabled scrapers:', enabledScrapers ? enabledScrapers.size : 'null (DB read failed)');
     const usable = servers
       .filter((entry) => entry.web_support !== false)
       .filter((entry) => (entry.status ?? 'online') === 'online')
