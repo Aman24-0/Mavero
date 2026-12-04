@@ -2,6 +2,12 @@
   command = "pnpm run build"
   publish = "build"
   functions = "netlify/functions"
+  # 2026-12-04 — STOP NETLIFY BUILDS. The build moved to GitHub Actions
+  # (.github/workflows/deploy.yml) which builds and deploys via the Netlify CLI.
+  # `ignore = "exit 0"` tells Netlify's webhook "nothing changed, skip the build"
+  # on every push. CLI deploys (from Actions) are unaffected — they do not run
+  # a build. This saves the 300 free build minutes that were burning in ~4 days.
+  ignore = "exit 0"
 
 [build.environment]
   NODE_VERSION = "22"

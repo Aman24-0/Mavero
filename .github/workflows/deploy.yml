@@ -1,0 +1,128 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      # ── Guard: fail loudly if a required secret/var is missing ──────────
+      # A missing var means a broken bundle (e.g. WARM_CRON absent → the warm
+      # scheduler silently disappears from the deploy). Fail HERE, not in prod.
+      - name: Verify required build-time env
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          WARM_CRON: ${{ vars.WARM_CRON }}
+          WARM_SECRET: ${{ secrets.WARM_SECRET }}
+          PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+          PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          PRIVATE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRIVATE_SUPABASE_SERVICE_ROLE_KEY }}
+          PUBLIC_STREAM_PROXY_URL: ${{ vars.PUBLIC_STREAM_PROXY_URL }}
+          NXSHA_KEY: ${{ secrets.NXSHA_KEY }}
+          UPSTASH_REDIS_REST_URL: ${{ vars.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          STREAM_TOKEN_SECRET: ${{ secrets.STREAM_TOKEN_SECRET }}
+        run: |
+          set -eu
+          missing=0
+          check() {
+            local name="$1" val="$2"
+            if [ -z "$val" ]; then
+              echo "::error::Missing required $name — set it in GitHub Settings → Secrets/Variables → Actions"
+              missing=1
+            fi
+          }
+          check "NETLIFY_AUTH_TOKEN (secret)" "$NETLIFY_AUTH_TOKEN"
+          check "NETLIFY_SITE_ID (secret)" "$NETLIFY_SITE_ID"
+          check "WARM_CRON (variable)" "$WARM_CRON"
+          check "WARM_SECRET (secret)" "$WARM_SECRET"
+          check "PUBLIC_SUPABASE_URL (variable)" "$PUBLIC_SUPABASE_URL"
+          check "PUBLIC_SUPABASE_PUBLISHABLE_KEY (secret)" "$PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+          check "PRIVATE_SUPABASE_SERVICE_ROLE_KEY (secret)" "$PRIVATE_SUPABASE_SERVICE_ROLE_KEY"
+          check "PUBLIC_STREAM_PROXY_URL (variable)" "$PUBLIC_STREAM_PROXY_URL"
+          check "NXSHA_KEY (secret)" "$NXSHA_KEY"
+          check "UPSTASH_REDIS_REST_URL (variable)" "$UPSTASH_REDIS_REST_URL"
+          check "UPSTASH_REDIS_REST_TOKEN (secret)" "$UPSTASH_REDIS_REST_TOKEN"
+          check "STREAM_TOKEN_SECRET (secret)" "$STREAM_TOKEN_SECRET"
+          if [ "$missing" -eq 1 ]; then
+            exit 1
+          fi
+          echo "All required env vars present."
+
+      - name: svelte-kit sync
+        run: pnpm exec svelte-kit sync
+
+      - name: Build
+        env:
+          WARM_CRON: ${{ vars.WARM_CRON }}
+          WARM_SECRET: ${{ secrets.WARM_SECRET }}
+          PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+          PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          PUBLIC_SUPABASE_AUTH_REDIRECT_URL: ${{ vars.PUBLIC_SUPABASE_AUTH_REDIRECT_URL }}
+          PUBLIC_STREAM_PROXY_URL: ${{ vars.PUBLIC_STREAM_PROXY_URL }}
+          PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_HOST: ${{ vars.PUBLIC_POSTHOG_HOST }}
+          PUBLIC_POSTHOG_PROJECT_ID: ${{ vars.PUBLIC_POSTHOG_PROJECT_ID }}
+          PUBLIC_CLARITY_ID: ${{ vars.PUBLIC_CLARITY_ID }}
+          PUBLIC_UMAMI_WEBSITE_ID: ${{ vars.PUBLIC_UMAMI_WEBSITE_ID }}
+          PRIVATE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRIVATE_SUPABASE_SERVICE_ROLE_KEY }}
+          NXSHA_KEY: ${{ secrets.NXSHA_KEY }}
+          UPSTASH_REDIS_REST_URL: ${{ vars.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          STREAM_TOKEN_SECRET: ${{ secrets.STREAM_TOKEN_SECRET }}
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+          MAVERO_ADULT_COOKIE_SECRET: ${{ secrets.MAVERO_ADULT_COOKIE_SECRET }}
+          ORIGIN: ${{ vars.ORIGIN }}
+        run: pnpm run build
+
+      # ── Deploy to Netlify (only on main) ────────────────────────────────
+      - name: Deploy to Netlify
+        if: github.ref == 'refs/heads/main'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          npx netlify-cli deploy --prod \
+            --dir=build \
+            --functions=netlify/functions \
+            --message "Deploy from GitHub Actions @ ${{ github.sha }}"
+
+      - name: Job summary
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo "## Deploy summary" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit:** \`${{ github.sha }}\"" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch:** main" >> $GITHUB_STEP_SUMMARY
+          echo "- **Build:** GitHub Actions (0 Netlify build minutes)" >> $GITHUB_STEP_SUMMARY
+          echo "- **WARM_CRON:** \`${{ vars.WARM_CRON }}\"" >> $GITHUB_STEP_SUMMARY
+          echo "- **Warm scheduler emitted:** $(test -f netlify/functions/warm-scheduler.mjs && echo 'YES' || echo 'NO')" >> $GITHUB_STEP_SUMMARY
