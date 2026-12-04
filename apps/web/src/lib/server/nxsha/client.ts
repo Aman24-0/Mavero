@@ -89,7 +89,13 @@ function viaWorker(target: string, referer: string): string {
   return `${base}${base.includes('?') ? '&' : '?'}u=${encodeURIComponent(target)}&r=${encodeURIComponent(referer)}`;
 }
 
-async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, unknown>, referer: string, cookie?: string): Promise<T | null> {
+async function callApi<T>(
+  path: 'servers' | 'sources',
+  payload: Record<string, unknown>,
+  referer: string,
+  cookie?: string,
+  postBody?: unknown,
+): Promise<T | null> {
   const key = (env.NXSHA_KEY ?? '').trim();
   if (!key) return null;
 
@@ -105,8 +111,19 @@ async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, u
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
+      // 2026-12-04 — Febbox (showbox-online) is the ONE endpoint that wants a
+      // POST: the body carries {"data": <encrypted payload>, "cookie": <jwt>}.
+      // Every other scraper keeps the GET + ?q= form.
       const response = await fetch(target, {
-        headers: { 'user-agent': UA, referer, accept: 'application/json, text/plain, */*', ...(cookie ? { cookie } : {}) },
+        method: postBody ? 'POST' : 'GET',
+        headers: {
+          'user-agent': UA,
+          referer,
+          accept: 'application/json, text/plain, */*',
+          ...(cookie ? { cookie } : {}),
+          ...(postBody ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(postBody ? { body: JSON.stringify(postBody) } : {}),
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -216,7 +233,28 @@ export async function fetchSources(input: {
     payload.season = Number(input.season ?? 1);
     payload.episode = Number(input.episode ?? 1);
   }
-  const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, refererFor(input.type, input.tmdbId, input.season, input.episode), input.cookie);
+  const referer = refererFor(input.type, input.tmdbId, input.season, input.episode);
+  const cryptoKey = (env.NXSHA_KEY ?? '').trim();
+
+  /**
+   * 2026-12-04 — FEBBOX FLOW (audited by the operator).
+   *
+   * showbox-online is the ONE scraper that needs a POST: the body is
+   *   { "data": "<AES payload>", "cookie": "<febbox jwt>" }
+   * with Content-Type: application/json. The cookie travels OUTSIDE the encrypted
+   * payload, in plain text, as a sibling of `data`. Every other scraper keeps the
+   * GET + ?q= form. Putting the cookie in the payload or a Cookie header is what
+   * produced "febbox_cookie_required" every time before.
+   */
+  const isFebbox = input.provider === 'showbox-online';
+  const postBody = isFebbox && input.cookie && cryptoKey
+    ? { data: encryptPayload(payload, cryptoKey), cookie: input.cookie }
+    : undefined;
+  if (isFebbox) {
+    console.info('[nxsha] febbox', postBody ? 'POST with cookie' : 'no cookie — skipped');
+  }
+
+  const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, referer, input.cookie, postBody);
   const list = (raw?.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
   if (list.length > 0) cacheSet(key, list);
   return list;
