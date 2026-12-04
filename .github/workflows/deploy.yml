@@ -98,7 +98,6 @@ jobs:
           PUBLIC_POSTHOG_HOST: ${{ vars.PUBLIC_POSTHOG_HOST }}
           PUBLIC_POSTHOG_PROJECT_ID: ${{ vars.PUBLIC_POSTHOG_PROJECT_ID }}
           PUBLIC_CLARITY_ID: ${{ vars.PUBLIC_CLARITY_ID }}
-          PUBLIC_UMAMI_WEBSITE_ID: ${{ vars.PUBLIC_UMAMI_WEBSITE_ID }}
           PRIVATE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRIVATE_SUPABASE_SERVICE_ROLE_KEY }}
           NXSHA_KEY: ${{ secrets.NXSHA_KEY }}
           UPSTASH_REDIS_REST_URL: ${{ vars.UPSTASH_REDIS_REST_URL }}
@@ -112,6 +111,11 @@ jobs:
       # ── Deploy to Netlify (only on main) ────────────────────────────────
       - name: Deploy to Netlify
         if: github.ref == 'refs/heads/main'
+        # 2026-12-04 — MUST run inside apps/web. Without it the step ran at the
+        # repo root, so --dir=build resolved to /Mavero/build (which does not
+        # exist; the artefact is /Mavero/apps/web/build) and the CLI failed with
+        # "The deploy directory ... has not been found".
+        working-directory: apps/web
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
@@ -120,10 +124,13 @@ jobs:
           # site's build command by default, so it rebuilt the app a SECOND time
           # inside the deploy step — without the build env vars — and died with
           # "Error while running build". We already built above; ship that folder.
+          # Absolute paths: netlify-cli resolved the relative --dir against the
+          # repository root even though this step runs in apps/web, and failed
+          # with "The deploy directory /Mavero/build has not been found".
           npx netlify-cli deploy --prod \
             --no-build \
-            --dir=build \
-            --functions=netlify/functions \
+            --dir="$GITHUB_WORKSPACE/apps/web/build" \
+            --functions="$GITHUB_WORKSPACE/apps/web/netlify/functions" \
             --message "Deploy from GitHub Actions @ ${{ github.sha }}"
 
       - name: Job summary
