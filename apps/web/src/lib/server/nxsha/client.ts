@@ -95,7 +95,13 @@ async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, u
 
   const url = `${BASE}/api/${path}?q=${encryptPayload(payload, key)}`;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const target = attempt === 0 ? url : viaWorker(url, referer);
+    // 2026-12-04 — WORKER FIRST. Nxsha 403s Netlify's egress every single time,
+    // so a direct first attempt is a wasted round trip on EVERY call (50 of them
+    // in one log window) and it pushes the resolve toward its deadline.
+    // NXSHA_DIRECT_FIRST=1 restores the old order for debugging.
+    const directFirst = (env.NXSHA_DIRECT_FIRST ?? '0') === '1';
+    const useWorker = directFirst ? attempt > 0 : attempt < 2;
+    const target = useWorker ? viaWorker(url, referer) : url;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
@@ -114,7 +120,7 @@ async function callApi<T>(path: 'servers' | 'sources', payload: Record<string, u
       if (!response.ok) {
         // A 403 here is the IP block, NOT a dead end: the next attempt goes
         // through the worker, which egresses from Cloudflare instead.
-        console.info('[nxsha] api', path, 'HTTP', response.status, 'via', attempt === 0 ? 'direct' : 'worker');
+        console.info('[nxsha] api', path, 'HTTP', response.status, 'via', useWorker ? 'worker' : 'direct');
         if (attempt < 2) {
           await new Promise((resolve) => setTimeout(resolve, 300));
           continue;

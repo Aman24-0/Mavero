@@ -55,7 +55,10 @@ export const NXSHA_NAMES: Record<string, string> = {
  * handled dynamically — included when a cookie exists, skipped when not. */
 const COOKIE_GATED = new Set<string>();
 
-const PER_SCRAPER_BUDGET_MS = 3_000;
+// 2026-12-04 — the resolver's overall deadline is 8s. Servers (3s) + sources
+// (2s) keeps the worst case at 5s, so Nxsha can no longer be the reason a
+// resolve times out.
+const PER_SCRAPER_BUDGET_MS = 2_000;
 /** All whitelisted scrapers, so no source is silently dropped. */
 const MAX_SCRAPERS = 14;
 
@@ -207,7 +210,7 @@ export const nxshaAdapter: ProviderAdapter = {
 
     const servers = await withBudget(
       fetchServers({ type, tmdbId, season: context.request.season, episode: context.request.episode }),
-      5_000,
+      3_000,
     );
     if (!servers || servers.length === 0) {
       console.info('[nxsha] no servers for', type, tmdbId);

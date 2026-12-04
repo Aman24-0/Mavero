@@ -318,6 +318,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // identifiable instead of guessed: the numbers land in one structured line
     // (and in PostHog as `resolve_timing`).
     const adapterTimings: Record<string, number> = {};
+    lastAdapterTimings = adapterTimings;
     const timed = <T,>(label: string, work: Promise<T>): Promise<T> => {
       const startedAt = Date.now();
       return work.finally(() => {

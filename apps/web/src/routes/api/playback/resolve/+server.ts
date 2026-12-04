@@ -14,6 +14,7 @@ import { env } from '$env/dynamic/private';
 import { env as publicEnv } from '$env/dynamic/public';
 import { DemandService } from '$lib/server/hosting/demand/service';
 import type { ResolverRequest, SourceResult } from '$lib/server/resolver/types';
+import { lastAdapterTimings } from '$lib/server/resolver/vidsrc-scrape';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
   const parsed = await readJsonBody<unknown>(request);
@@ -88,13 +89,23 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       // of the backend uses (ip:<x-forwarded-for>), so repeat reports from one
       // visitor group together without naming anybody.
       const who = user ? `${user.email || user.id}` : `guest (${clientIdentity(request.headers, null)})`;
+      // 2026-12-04 — name the SLOW adapters. A timeout used to read only
+      // "source: DirectStream", which never said which of the nine sources ate
+      // the seconds. The fan-out publishes its per-adapter timings; the slowest
+      // three are appended here (they are the only ones worth reading).
+      const slow = Object.entries(lastAdapterTimings)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([name, ms]) => `${name} ${ms}ms`)
+        .join(' · ');
       const detail = [
         `source: \`${sourceLabel}\``,
         `title: ${typeLabel} · ${titleLabel}${epLabel}`,
         `user: ${who}`,
         `took: ${Date.now() - startedAt} ms`,
+        slow ? `slowest: ${slow}` : '',
         resolverError.message,
-      ].join('\n');
+      ].filter(Boolean).join('\n');
       if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, detail);
     }
     void recordResolveOutcome('fail').then(() => maybeAlertFailureRate());
