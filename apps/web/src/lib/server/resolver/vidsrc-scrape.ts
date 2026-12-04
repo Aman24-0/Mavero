@@ -313,20 +313,14 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // Each member now gets its own budget and resolves as REJECTED when it
     // exceeds it, so the fast sources win and the response lands in ~4.5s with
     // partial results instead of failing entirely.
-    // 2026-12-04 — 4.5s -> 3.2s. The fast path has a 6.5s deadline, so a single
-    // adapter allowed to burn 4.5s (Vidsrc did exactly that: 4501ms in the
-    // timeout alert) left no room for the merge and the response died at 7629ms.
-    // At 3.2s a slow source is simply absent and the faster ones still answer.
-    const ADAPTER_BUDGET_MS = 3_200;
-    // 2026-12-04 — Nxsha needs a bigger slice. It is not one CDN call: it fetches
-    // a 30-entry server list through the worker and THEN fans out to every
-    // enabled scraper. With the shared 3.2s it was killed before it could emit
-    // rows ('[nxsha] servers: 30' and every 'sources: N' appear in the log, but
-    // never '[nxsha] rows:'), which is exactly why the FIRST play had no Nxsha
-    // groups. 3.5s is enough now that the wasted 403 round trip is gone, and
-    // it stops nxsha being the slowest adapter in every timeout alert
-    // (nxsha 3961ms / 4539ms were the top entries).
-    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 3_500 };
+    // 2026-12-04 — Part 5: 3.2s -> 2.5s. With the shared Redis cache (Part 1),
+    // the negative scraper cache (Part 3), and the two-phase response (Part 4),
+    // the per-adapter budget can be tighter without losing sources — a slow
+    // source is simply absent from phase 1 and appears in phase 2.
+    const ADAPTER_BUDGET_MS = 2_500;
+    // 2026-12-04 — Part 5: 3.5s -> 2.5s. Same rationale: the shared cache +
+    // negative cache remove the wasted calls that needed the extra budget.
+    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 2_500 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
       const budget = ADAPTER_BUDGET_BY_LABEL[label] ?? ADAPTER_BUDGET_MS;
       return Promise.race([

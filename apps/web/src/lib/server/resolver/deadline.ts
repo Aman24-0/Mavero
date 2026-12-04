@@ -37,8 +37,15 @@ import { ResolverError } from './errors';
  * RESOLUTION_TIMEOUT, so the player shows "this source is taking too long, try
  * another" instead of a dead page. Partial merges are already tolerated: a
  * group that has not settled by the deadline is simply absent.
+ *
+ * 2026-12-04 — Part 5: lowered from 8s to 5.5s. With the shared Redis cache
+ * (Part 1), the negative scraper cache (Part 3), the warm endpoint (Part 2),
+ * and the two-phase response (Part 4), the cold path no longer needs 8s.
+ * The fast path (6.5s → 4.5s) handles the first-frame deadline; the overall
+ * deadline bounds the full fallback walk. 5.5s leaves ~1s for cold start +
+ * serialization above the 4.5s fast path.
  */
-export const RESOLVER_OVERALL_DEADLINE_MS = 8_000;
+export const RESOLVER_OVERALL_DEADLINE_MS = 5_500;
 
 export type ResolutionDeadline = {
   /** True once the deadline has fired. */
