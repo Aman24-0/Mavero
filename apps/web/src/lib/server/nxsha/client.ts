@@ -248,6 +248,16 @@ export async function fetchSources(input: {
   const cached = await cacheGet<NxshaSource[]>(key);
   if (cached) return cached;
 
+  // Part 3a — negative cache: skip scrapers that returned 0 sources recently (5 min TTL).
+  const deadKey = `nxsha:dead:${input.provider}:${input.tmdbId}`;
+  if (redisConfigured()) {
+    const dead = await getJson<number>(deadKey);
+    if (dead !== null) {
+      console.info('[nxsha]', input.provider, 'skipped (negative cache)');
+      return [];
+    }
+  }
+
   const payload: Record<string, unknown> = {
     lang: '',
     provider: input.provider,
@@ -283,6 +293,10 @@ export async function fetchSources(input: {
   const raw = await callApi<{ sources?: NxshaSource[] }>('sources', payload, referer, input.cookie, postBody);
   if (raw === null) return []; // Part 1d: never cache an auth/decrypt failure
   const list = (raw.sources ?? []).filter((entry) => typeof entry?.url === 'string' && entry.url.length > 0);
+  // Part 3a — mark dead for 5 min if a SUCCESSFUL call returned 0 sources.
+  if (list.length === 0 && redisConfigured()) {
+    setJson(deadKey, 1, 300).catch(() => {});
+  }
   cacheSet(key, list, list.length === 0);
   return list;
 }
