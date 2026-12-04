@@ -160,10 +160,14 @@ jobs:
           # --functions point at the merged directories that now contain BOTH
           # the SSR renderer (sveltekit-render.mjs) AND the build-script
           # functions (warm-scheduler.mjs, adapter-build-executor.mjs).
+          # 2026-12-05 — ABSOLUTE paths. With a relative --dir the CLI resolved
+          # the publish dir against the REPOSITORY ROOT again (deploy log:
+          # "Deploy path: /Mavero/build"), even though this step runs in
+          # apps/web. Absolute paths remove the ambiguity for good.
           npx netlify-cli deploy --prod \
             --no-build \
-            --dir=build \
-            --functions=netlify/functions \
+            --dir="$GITHUB_WORKSPACE/apps/web/build" \
+            --functions="$GITHUB_WORKSPACE/apps/web/netlify/functions" \
             --message "Deploy from GitHub Actions @ ${{ github.sha }}" \
             2>&1 | tee deploy.log
           # Self-verifying: the deploy log must show 3+ functions
