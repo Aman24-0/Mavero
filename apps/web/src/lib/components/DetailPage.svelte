@@ -554,6 +554,32 @@
     // /api/downloader/config endpoint (HTTP cache-control + in-process
     // server cache), so subsequent DetailPage visits reuse the response.
     void loadDownloadProviders();
+
+    // Part 2c — prefetch the resolve endpoint on mount so the work is already
+    // done (or in flight) when the user presses play. Silent: no toast, no
+    // error UI, cancelled on unmount via AbortController. The result feeds
+    // Part 1's Redis payload cache so the real play button reuses it.
+    const prefetchController = new AbortController();
+    const tmdbId = item.id.replace(/^(movie|tv|anime)[-_]/, '');
+    const routeType = type === 'movie' ? 'movie' : (type === 'anime' && item.animeFormat === 'movie' ? 'movie' : 'tv');
+    // Debounce: wait 300ms so a rapid back-forward doesn't fire a wasted resolve.
+    const prefetchTimer = setTimeout(() => {
+      fetch('/api/playback/resolve', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sourceId: '00000000-0000-4000-8000-000000000001',
+          contentId: tmdbId,
+          mediaType: routeType,
+          enableFallback: true,
+          fast: true,
+        }),
+        signal: prefetchController.signal,
+      }).catch(() => {
+        // Silent — prefetch failure must never surface an error.
+      });
+    }, 300);
+
     const autoplay = page.url.searchParams.get('autoplay') === '1';
     if (autoplay && typeof window !== 'undefined') {
       const params = new URLSearchParams(page.url.searchParams);
@@ -565,6 +591,9 @@
     }
     return () => {
       active = false;
+      // Part 2c — cancel the prefetch on unmount.
+      clearTimeout(prefetchTimer);
+      prefetchController.abort();
       // MAV-22 — palette teardown: no in-flight extraction may outlive
       // the page (nothing can mutate another route's state).
       paletteController.dispose();
