@@ -1557,21 +1557,21 @@
 <style>
   /* Part B — DirectStream tab styles */
   .a2-ds-sections { display: flex; flex-direction: column; gap: 2rem; }
-  .a2-ds-section { background: var(--a2-surface-3); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--a2-line, #1F2A36); color: var(--a2-text-bright, #E8EEF5); }
+  .a2-ds-section { background: var(--a2-surface-3); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--a2-green-border); color: var(--a2-text-bright); }
   .a2-ds-section-title { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; font-weight: 600; margin: 0 0 0.5rem; }
   .a2-ds-rows { display: flex; flex-direction: column; gap: 0.5rem; }
-  .a2-ds-row { display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-radius: 8px; background: var(--a2-surface-4); color: var(--a2-text-bright, #E8EEF5); }
+  .a2-ds-row { display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-radius: 8px; background: var(--a2-surface-4); color: var(--a2-text-bright); }
   .a2-ds-row-name { font-weight: 500; min-width: 100px; }
-  .a2-ds-row-key { font-size: 0.8rem; color: var(--a2-text-muted, #8B98A9); min-width: 120px; }
-  .a2-ds-row-host { font-size: 0.75rem; color: var(--a2-text-dim, #6C7A8A); flex: 1; }
-  .a2-ds-locked { display: flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; color: #F0B429; }
-  .a2-toggle-btn { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.75rem; border-radius: 6px; font-size: 0.8rem; font-weight: 500; cursor: pointer; border: none; background: var(--a2-success, #10b981); color: #fff; }
-  .a2-toggle-btn.off { background: var(--a2-muted, #9ca3af); }
+  .a2-ds-row-key { font-size: 0.8rem; color: var(--a2-text-muted); min-width: 120px; }
+  .a2-ds-row-host { font-size: 0.75rem; color: var(--a2-text-dim); flex: 1; }
+  .a2-ds-locked { display: flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; color: var(--a2-red); }
+  .a2-toggle-btn { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.75rem; border-radius: 6px; font-size: 0.8rem; font-weight: 500; cursor: pointer; border: 1px solid var(--a2-green-border); background: var(--a2-green-soft); color: var(--a2-green); }
+  .a2-toggle-btn.off { background: var(--a2-surface-4); color: var(--a2-text-dim); border-color: var(--a2-green-border); }
   .a2-ds-config-form { margin-bottom: 1rem; }
-  .a2-ds-toggle-label { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; border-radius: 8px; background: var(--a2-surface-2, #f9fafb); }
+  .a2-ds-toggle-label { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; border-radius: 8px; background: var(--a2-surface-2); }
   .a2-ds-hosts ul { list-style: disc; padding-left: 1.5rem; margin: 0.5rem 0; }
-  .a2-ds-hosts li { font-size: 0.8rem; color: var(--a2-muted, #6b7280); }
-  .a2-ds-link { display: inline-block; margin-top: 0.5rem; color: var(--a2-accent, #3b82f6); text-decoration: none; }
+  .a2-ds-hosts li { font-size: 0.8rem; color: var(--a2-text-dim); }
+  .a2-ds-link { display: inline-block; margin-top: 0.5rem; color: var(--a2-text-bright); text-decoration: none; }
   .a2-ds-link:hover { text-decoration: underline; }
   .a2-notice { display: inline-flex; align-items: center; gap: var(--a2-space-2); padding: var(--a2-space-2) var(--a2-space-3); background: var(--a2-green-soft); border: 1px solid var(--a2-green-border); border-radius: var(--a2-radius-sm); color: var(--a2-green); font-size: var(--a2-text-sm); }
   .a2-form-error { padding: var(--a2-space-2) var(--a2-space-3); background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: var(--a2-radius-sm); color: var(--a2-red); font-size: var(--a2-text-sm); }
