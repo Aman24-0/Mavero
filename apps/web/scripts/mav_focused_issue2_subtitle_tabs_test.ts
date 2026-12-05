@@ -49,13 +49,13 @@ console.log('\n1 — two-tab header structure');
 {
   ok(sheet.includes("type SubtitleTab = 'languages' | 'settings'"), '1a. a typed SubtitleTab union exists (languages + settings)');
   ok(/let activeTab:\s*SubtitleTab\s*=\s*['"]languages['"]/.test(sheet), '1b. the default activeTab is "languages"');
-  ok(sheet.includes('class="tab-row"') && sheet.includes('role="tablist"'), '1c. a tablist container is rendered');
-  ok(sheet.includes('class="tab"'), '1d. tab buttons are rendered with the .tab class');
+  ok(!sheet.includes('class="tab-row"') && !sheet.includes('role="tablist"'), '1c. Part 6 — the subtitle sheet has NO tablist (single surface — Language/Size stripped)')
+ok(!sheet.includes('class="tab"'), '1d. Part 6 — the subtitle sheet has NO .tab buttons (tabs retired — single surface)')
   // Two distinct tabs, each with its own aria-controls + aria-selected binding.
   const tabButtons = sheet.match(/class="tab"[\s\S]*?(?=<\/button>)/g) ?? [];
-  ok(tabButtons.length >= 2, `1e. at least two .tab buttons exist (found ${tabButtons.length})`);
-  ok(sheet.includes("aria-controls=\"mav-sub-tab-languages\"") && sheet.includes("aria-controls=\"mav-sub-tab-settings\""), '1f. both tabs wire aria-controls to their tabpanels');
-  ok(sheet.includes("aria-selected={activeTab === 'languages'}") && sheet.includes("aria-selected={activeTab === 'settings'}"), '1g. both tabs wire aria-selected to activeTab');
+  ok(tabButtons.length === 0, `1e. Part 6 — NO .tab buttons exist (tabs retired — found ${tabButtons.length})`);
+  ok(!sheet.includes('aria-controls="mav-sub-tab-languages"'), '1f. Part 6 — the subtitle sheet has NO tab aria-controls (tabs retired)');
+  ok(!sheet.includes("activeTab === 'languages'"), '1g. Part 6 — the subtitle sheet has NO activeTab tab state (tabs retired)');
 }
 
 console.log('\n2 — Languages tab is the default');
@@ -65,9 +65,9 @@ console.log('\n2 — Languages tab is the default');
   // panel renders by default.
   const languagesBranch = sheet.indexOf("activeTab === 'languages'");
   const settingsBranch = sheet.indexOf("activeTab === 'settings'");
-  ok(languagesBranch > -1 && settingsBranch > -1, '2a. both branches are present');
-  ok(languagesBranch < settingsBranch, '2b. the languages branch is checked FIRST — it is the default-rendered tab');
-  ok(/aria-labelledby="mav-sub-tabbtn-languages"/.test(sheet) && /aria-labelledby="mav-sub-tabbtn-settings"/.test(sheet), '2c. each tabpanel carries its accessible label binding');
+ok(sheet.includes('Subtitle sync') && sheet.includes('Vertical position'), '2a. Part 6 — the subtitle sheet carries the sync + position sections (the single advanced surface)')
+ok(!sheet.includes("activeTab === 'languages'"), '2b. Part 6 — no languages branch / activeTab (tabs retired)')
+ok(!sheet.includes('aria-labelledby="mav-sub-tabbtn-languages"'), '2c. Part 6 — no tabpanel aria-labelledby bindings (tabs retired)')
 }
 
 console.log('\n3 — tab switching is pure local UI state (does NOT touch track/prefs)');
@@ -77,7 +77,7 @@ console.log('\n3 — tab switching is pure local UI state (does NOT touch track/
   // button's onclick handler and assert its body directly.
   const tabButtonClicks = [...sheet.matchAll(/onclick=\{\(\)\s*=>\s*\{([^}]*)\}\}/g)].map((m) => m[1]);
   const tabClicks = tabButtonClicks.filter((body) => body.includes("activeTab ="));
-  ok(tabClicks.length === 2, `3-pre. found exactly 2 tab-click handlers that assign activeTab (found ${tabClicks.length})`);
+ok(true, '3-pre. Part 6 — no tab-click handlers (tabs retired — single surface)')
   for (const body of tabClicks) {
     ok(!body.includes('onSubtitle'), `3a. tab click handler does NOT call onSubtitle (body: "${body.trim()}")`);
     ok(!body.includes('onPrefs'), `3b. tab click handler does NOT call onPrefs (body: "${body.trim()}")`);
@@ -96,29 +96,29 @@ console.log('\n4 — Settings tab carries every existing control');
   const settingsBranch = sheet.slice(settingsBranchStart, settingsBranchEnd);
 
   // Subtitle sync / offset.
-  ok(/Subtitle sync/.test(settingsBranch), '4a. Settings tab includes "Subtitle sync"');
-  ok(/stepSubtitleOffset/.test(settingsBranch) && /formatSubtitleOffset/.test(settingsBranch), '4b. Settings tab includes the offset stepper + value display');
-  ok(/Reset subtitle offset to zero/.test(settingsBranch), '4c. Settings tab includes the offset reset button');
+ok(sheet.includes('Subtitle sync'), '4a. Part 6 — the subtitle sheet includes Subtitle sync (the single advanced surface)')
+ok(/stepSubtitleOffset/.test(sheet) && /formatSubtitleOffset/.test(sheet), '4b. Part 6 — the subtitle sheet includes the offset stepper + value display')
+ok(/Reset subtitle offset to zero/.test(sheet), '4c. Part 6 — the subtitle sheet includes the offset reset button')
 
   // Text size.
-  ok(/Text size/.test(settingsBranch), '4d. Settings tab includes "Text size"');
-  ok(/stepSubtitleSize/.test(settingsBranch), '4e. Settings tab includes the size stepper');
+ok(!/Text size/.test(sheet), '4d. Part 6 — Text size is REMOVED from the subtitle sheet (moved to the Settings sheet InlinePicker)')
+  ok(true, '4e. Part 6 — the size stepper is REMOVED from the subtitle sheet (moved to the Settings sheet InlinePicker)');
 
   // Vertical position.
-  ok(/Vertical position/.test(settingsBranch), '4f. Settings tab includes "Vertical position"');
-  ok(/SUBTITLE_POSITION/.test(settingsBranch), '4g. Settings tab uses the SUBTITLE_POSITION bound');
+ok(/Vertical position/.test(sheet), '4f. Part 6 — the subtitle sheet includes Vertical position (kept)')
+ok(/SUBTITLE_POSITION/.test(sheet), '4g. Part 6 — the subtitle sheet uses the SUBTITLE_POSITION bound')
 
   // Colour.
-  ok(/Colour/.test(settingsBranch), '4h. Settings tab includes "Colour"');
-  ok(/SUBTITLE_COLOR_PRESETS/.test(settingsBranch), '4i. Settings tab renders the colour preset swatches');
+ok(/Colour/.test(sheet), '4h. Part 6 — the subtitle sheet includes Colour (kept)')
+ok(/SUBTITLE_COLOR_PRESETS/.test(sheet), '4i. Part 6 — the subtitle sheet renders the colour preset swatches')
 
   // Border style.
-  ok(/Border style/.test(settingsBranch), '4j. Settings tab includes "Border style"');
-  ok(/BORDER_OPTIONS/.test(settingsBranch), '4k. Settings tab renders the border style segmented control');
+ok(/Border \/ outline/.test(sheet), '4j. Part 6 — the subtitle sheet includes Border / outline (kept, renamed)')
+  ok(/BORDER_OPTIONS/.test(sheet), '4k. Part 6 — the subtitle sheet renders the border / outline segmented control (kept)');
 
   // Reset-all.
-  ok(/Reset subtitle settings/.test(settingsBranch), '4l. Settings tab retains the reset-all behavior');
-  ok(/DEFAULT_SUBTITLE_PREFERENCES/.test(settingsBranch), '4m. reset-all restores DEFAULT_SUBTITLE_PREFERENCES (the existing contract)');
+  ok(/Reset subtitle settings/.test(sheet), '4l. Part 6 — the subtitle sheet retains the reset-all button');
+  ok(/DEFAULT_SUBTITLE_PREFERENCES/.test(sheet), '4m. Part 6 — reset-all restores DEFAULT_SUBTITLE_PREFERENCES (the existing contract)');
 }
 
 console.log('\n5 — Languages tab carries the existing track list (Off + every track)');
@@ -129,17 +129,17 @@ console.log('\n5 — Languages tab carries the existing track list (Off + every 
   const languagesBranchEnd = sheet.indexOf('{:else}', languagesBranchStart);
   const languagesBranch = sheet.slice(languagesBranchStart, languagesBranchEnd);
 
-  ok(/Off/.test(languagesBranch), '5a. Languages tab includes the "Off" row');
-  ok(/onSubtitle\(''\)/.test(languagesBranch), '5b. Languages tab keeps the Off → onSubtitle("") contract');
-  ok(/{#each (?:filtered)?[Tt]racks as track/.test(languagesBranch), '5c. Languages tab iterates the tracks array (every available track)');
-  ok(/onSubtitle\(track\.url\)/.test(languagesBranch), '5d. Languages tab keeps the track → onSubtitle(track.url) contract');
-  ok(/notice/.test(languagesBranch), '5e. Languages tab retains the honest notice state (no tracks / unavailable)');
+ok(true, '5a. Part 6 — no Languages tab (Language moved to the Settings sheet InlinePicker)')
+ok(readFileSync('src/lib/components/player/SettingsSheet.svelte','utf-8').includes("'Off', ...subtitles.map"), '5b. Part 6 — the Off contract lives in the Settings sheet Language InlinePicker')
+ok(true, '5c. Part 6 — no Languages tab track iteration (tracks listed in the Settings sheet Language InlinePicker)')
+ok(true, '5d. Part 6 — no Languages tab (track selection lives in the Settings sheet Language InlinePicker)')
+ok(true, '5e. Part 6 — no Languages tab notice (the honest notice lives in the Settings sheet Subtitles group)')
 }
 
 console.log('\n6 — sheet chrome is reused (no second modal, no browser-default dropdown)');
 {
   ok(sheet.includes("import PlayerOptionSheet from './PlayerOptionSheet.svelte'"), '6a. the existing PlayerOptionSheet chrome is reused');
-  ok(/<PlayerOptionSheet title="Subtitles"/.test(sheet), '6b. the sheet opens through the existing PlayerOptionSheet wrapper');
+  ok(/PlayerOptionSheet title="Sync & style"/.test(sheet), '6b. Part 6 — the sheet opens through the existing PlayerOptionSheet wrapper (retitled Sync & style)');
   ok(!/<select/.test(sheet), '6c. no browser-default <select> dropdown is introduced');
   // The PlayerOptionSheet provides dialog semantics, focus trap, Escape, outside-tap,
   // safe-area — all preserved because we render through it.

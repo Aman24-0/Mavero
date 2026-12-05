@@ -199,15 +199,21 @@ try {
     check('3d. hls: the audio row shows the REAL current track (English)', audio.sv === 'English', `sv="${audio.sv}"`);
     check('3e. hls: the audio row IS clickable (not disabled)', !audio.disabled);
     check('3f. hls: the note explains the multi-audio rule', audio.note.includes('multiple audio tracks'));
-    // Cycle the audio track by clicking the audio row (targeted by aria-label prefix — the Speed/Subtitles/Behaviour rows must not steal the click).
-    await page.click('.glass-sheet .srow[aria-label^="Audio track"]');
+    // Part 7 — the audio row is an InlinePicker: click to OPEN, step the
+    // highlight to the next track (click the faded next line), then commit it
+    // (click the centred cur line). The picker shows prev/cur/next.
+    await page.click('.glass-sheet .inline-picker .srow[aria-label^="Audio track"]');
+    await page.waitForTimeout(120);
+    await page.click('.glass-sheet .inline-picker .wheel .wheel-line.faded:last-of-type');
+    await page.waitForTimeout(80);
+    await page.click('.glass-sheet .inline-picker .wheel .wheel-line.cur');
     await page.waitForTimeout(120);
     audio = await page.evaluate(() => {
       const sheet = document.querySelector('.glass-sheet.right');
       const audioGroup = sheet ? [...sheet.querySelectorAll('.sgroup')].find((g) => g.querySelector('.sgroup-title')?.textContent?.includes('Audio')) : null;
       return { sv: audioGroup?.querySelector('.srow .sv')?.textContent?.trim() ?? '' };
     });
-    check('3g. hls: clicking the audio row CYCLES to the next track (Hindi)', audio.sv === 'Hindi', `sv="${audio.sv}"`);
+    check('3g. hls: selecting the next track via the InlinePicker wheel (Hindi)', audio.sv === 'Hindi', `sv="${audio.sv}"`);
     await page.close();
   }
 

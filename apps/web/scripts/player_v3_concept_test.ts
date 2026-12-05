@@ -94,15 +94,16 @@ console.log('\n§3 — audio row follows the server kind');
   ok(/let serverKind: 'split' \| 'hls';[\s\S]*?\$: serverKind = audioTracks\.length > 1 \? 'hls' : 'split';/.test(controls), '3a. serverKind derives from audioTracks.length > 1 (hls) else split — live engine data, never a server-name list');
   // 'split' → the audio row is STATIC ("Default (from source)") + NOT clickable.
   ok(settingsSheet.includes("'Default (from source)'"), '3b. split: the audio row reads "Default (from source)"');
-  ok(/audioKind === 'split'[\s\S]{0,120}disabled=\{audioKind === 'split'\}/.test(settingsSheet), '3c. split: the audio row is disabled (NOT clickable)');
+  // Part 7 — the audio row is an InlinePicker (hls) or a static disabled button (split).
+  ok(settingsSheet.includes('Default (from source)') && settingsSheet.includes('disabled'), '3c. split: the audio row is a static disabled button reading "Default (from source)" (NOT clickable — Part 7 InlinePicker only renders for hls)')
   ok(settingsSheet.includes('This server returns one URL per language — pick the language in Source.'), '3d. split: the note explains the rule');
-  // 'hls' → the audio row cycles the REAL engine tracks.
-  ok(/function cycleAudioTrack\(\): void \{[\s\S]*?if \(audioKind !== 'hls' \|\| audioTracks\.length === 0\) return;/.test(settingsSheet), '3e. hls: the audio row cycles only when the kind is hls AND tracks exist');
+  // 'hls' → the audio row is an InlinePicker that selects the REAL engine tracks.
+  ok(/function selectAudioTrack\(label: string\): void \{[\s\S]*?if \(audioKind !== 'hls'\) return;/.test(settingsSheet), '3e. hls: the audio InlinePicker selects only when the kind is hls (selectAudioTrack guards)');
   ok(settingsSheet.includes('Single HLS stream with multiple audio tracks — switch here.'), '3f. hls: the note explains the rule');
   // Switching servers updates the row immediately: the kind is reactive on
   // audioTracks (the engine re-reports after a server switch) and the row
   // label/note derive from audioKind reactively.
-  ok(/\$: audioRowLabel = audioKind === 'split' \? 'Default \(from source\)'/ .test(settingsSheet), '3g. the audio row label is reactive on audioKind (switching servers updates it immediately)');
+  ok(/\$: audioSelected = audioKind === 'hls' /.test(settingsSheet), '3g. the audio row selection is reactive on audioKind (switching servers updates it immediately)');
   ok(/audioKind=\{serverKind\}/.test(controls), '3h. the settings sheet receives the live serverKind (reactive — switches update the row)');
 }
 
@@ -120,7 +121,7 @@ console.log('\n§4 — settings sheet: NO quality row; server sheet: Quality col
   // The server sheet carries the Quality column (the concept\'s third column).
   ok((serverSheet.match(/col-title">Quality/g) ?? []).length === 1, '4d. the server sheet carries exactly ONE Quality column');
   ok(/qualityOptions\.length === 0[\s\S]{0,80}Source default\./.test(serverSheet), '4e. the Quality column shows the honest empty state ("Source default.") when no options');
-  ok(/cycleAspect\(\)/.test(settingsSheet) && /ASPECT_STEPS/.test(settingsSheet) && settingsSheet.includes('Aspect ratio'), '4f. the settings sheet Video group carries an Aspect ratio cycle (Original / 16:9 / 4:3 / 2.39:1 — letterboxes the direct video via a CSS class on the player root)');
+  ok(/selectAspect\(label: string\)/.test(settingsSheet) && /ASPECT_STEPS/.test(settingsSheet) && settingsSheet.includes('Aspect ratio'), '4f. the settings sheet Video group carries an Aspect ratio InlinePicker (Original / 16:9 / 4:3 / 2.39:1 — selectAspect drives onAspectOverride)')
   ok(/let aspectOverride: 'original' \| '16\/9' \| '4\/3' \| '2\.39\/1' = 'original';/.test(shell) && /class:aspect-169=\{aspectOverride === '16\/9'\}/.test(shell) && /\.player-shell\.aspect-169 \.stage-wrap :global\(\.viewport video\)/.test(shell), '4g. the shell owns the aspectOverride state + applies the letterbox CSS class (direct video only — embeds untouched)');
 }
 

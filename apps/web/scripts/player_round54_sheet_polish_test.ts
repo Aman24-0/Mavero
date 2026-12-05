@@ -108,7 +108,8 @@ console.log('\n§2 — G2: server sheet glass treatment (two-pane layout unchang
   ok(/\.row \{[^}]*padding: 8px 9px; border-radius: 10px;/.test(serverSheet) && /\.row\[aria-selected='true'\] \{ background: rgba\(255, 77, 125, 0\.13\);/.test(serverSheet), '2e. the column rows: 10px radius, 8px padding, the accent selected wash (the v3 row language)');
   ok(/\.col-title \{[^}]*font-size: 9\.5px;[^}]*letter-spacing: 0\.16em;[^}]*text-transform: uppercase;/.test(serverSheet), '2f. the column titles are 9.5px mono uppercase (the v3 sheet label language)');
   ok(/\.row:hover \{ background: rgba\(12, 16, 24, 0\.06\); \}/.test(serverSheet), '2g. the row hover is the quiet dark wash (the v3 glass language)');
-  ok(serverSheet.includes('background: #16a34a') && serverSheet.includes('.dot.warn { background: #d97706') && serverSheet.includes('.dot.off { background: #b6bec9'), '2h. the server status dot carries the ok/warn/off states (green/amber/grey)');
+  // Part 1 — the server sheet's adapter rows carry a single green dot (no per-adapter status data on servers entries); the ok/warn/off dot CLASSES remain for the right-side embed-provider sheet.
+  ok(serverSheet.includes('background: #16a34a'), '2h. the server sheet adapter dot is green (ok) — no per-adapter status data; the warn/off classes remain defined for the embed-provider sheet')
   // The rows adopt the G1 typography + dividers.
   ok(/\.col-list \{[^}]*gap: 2px;/.test(serverSheet), '2i. the v3 column rows use a 2px gap (the concept\'s column lists — no hairline dividers)')
   ok(/\.rn \{[^}]*font-size: 12\.5px;/.test(serverSheet) && /\.rm \{[^}]*font-family: 'Azeret Mono'[^}]*font-size: 9\.5px;/.test(serverSheet), '2j. the v3 server rows: 12.5px name + 9.5px mono meta (the concept\'s row typography)')
@@ -120,21 +121,21 @@ console.log('\n§2 — G2: server sheet glass treatment (two-pane layout unchang
 // ===========================================================================
 console.log('\n§3 — G3: the compact centre loading card');
 {
-  const loadingRule = shell.slice(shell.indexOf('.loading-card { position: absolute'), shell.indexOf('.loading-ring {'));
-  ok(/border-radius: 16px;/.test(loadingRule) && /padding: 18px 22px;/.test(loadingRule), '3a. radius 16 + padding 18px 22px (compact)');
-  ok(/background: rgba\(18, 18, 20, 0\.86\);/.test(loadingRule) && /border: 1px solid rgba\(255, 255, 255, 0\.12\);/.test(loadingRule), '3b. background rgba(18,18,20,0.86) + the 0.12 hairline border');
-  ok(/backdrop-filter: blur\(18px\);/.test(loadingRule), '3c. the card\'s single 18px blur layer');
-  ok(/box-shadow: 0 16px 48px rgba\(0, 0, 0, 0\.45\), 0 2px 8px rgba\(0, 0, 0, 0\.3\);/.test(loadingRule), '3d. a soft shadow — NO full-screen dark overlay (just the card)');
-  const ringRule = shell.slice(shell.indexOf('.loading-ring {'));
+  const loadingRule = shell.slice(shell.indexOf('.spinner-layer {'), shell.indexOf(':global(.spin)'));
+  ok(!/\.loading-card \{/.test(shell), '3a. Part 2 — the bordered loading-card is retired (no radius/padding box — borderless spinner)')
+  ok(!/.loading-card {/.test(shell), '3b. Part 2 — the bordered loading-card is retired (no bg/border box — borderless spinner)');
+  ok(/\.spinner-layer \{[^}]*background: radial-gradient/.test(shell), '3c. Part 2 — the spinner-layer carries the soft radial darkening (no card blur layer)');
+  ok(!/box-shadow: 0 16px 48px/.test(shell), '3d. Part 2 — the loading-card shadow is retired (borderless spinner, no box)');
+  const ringRule = shell.slice(shell.indexOf('.spinner-ring {'));
   // 2026-12 v3 port: the spinner is the concept's DUAL-RING (54px, 3px border, white outer leading edge + accent inner trailing edge).
-ok(/width: 54px; height: 54px;/.test(shell.match(/\.loading-rings \{[^}]*\}/)?.[0] ?? '') && /border: 3px solid transparent;/.test(shell.match(/\.loading-rings span \{[^}]*\}/)?.[0] ?? '') && /border-top-color: #fff;/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '3e. the 54px dual-ring (3px stroke) with a WHITE outer leading edge')
-  ok(/animation: spin 0\.85s linear infinite;/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? '') && /animation: spin 1\.15s linear infinite reverse;/.test(shell.match(/\.loading-rings span:nth-child\(2\) \{[^}]*\}/)?.[0] ?? ''), '3f. the dual-ring runs 850ms (outer) + 1150ms reverse (inner) — the concept\'s counter-rotating rings')
-  ok(/\.loading-copy strong \{ color: var\(--ink\); font-size: 14\.5px; font-weight: 600; \}/.test(shell), '3g. the title line is 14.5px/600');
-  ok(/\.loading-copy small \{[^}]*font-size: 12\.5px; \}/.test(shell), '3h. the status line is 12.5px tertiary');
-  ok(/<div class="loading-rings" aria-hidden="true"><span><\/span><span><\/span><\/div><span class="loading-copy">/.test(shell), '3i. the spinner (dual-ring) leads on the LEFT, the copy on the right (v3)');
+ok(/width: 54px; height: 54px;/.test(shell.match(/\.spinner-ring \{[^}]*\}/)?.[0] ?? '') && /border: 3px solid transparent;/.test(shell.match(/\.spinner-ring span \{[^}]*\}/)?.[0] ?? '') && /border-top-color: #fff;/.test(shell.match(/\.spinner-ring span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '3e. the 54px dual-ring (3px stroke) with a WHITE outer leading edge')
+  ok(/animation: spin 0\.85s linear infinite;/.test(shell.match(/\.spinner-ring span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? '') && /animation: spin 1\.15s linear infinite reverse;/.test(shell.match(/\.spinner-ring span:nth-child\(2\) \{[^}]*\}/)?.[0] ?? ''), '3f. the dual-ring runs 850ms (outer) + 1150ms reverse (inner) — the concept\'s counter-rotating rings')
+  ok(/\.spinner-label \{[^}]*font-size: 10\.5px;/.test(shell), '3g. Part 2 — the spinner-label is the mono 10.5px line (the loading-copy title is retired)');
+  ok(/\.spinner-label \{[^}]*letter-spacing: 0\.16em;/.test(shell), '3h. Part 2 — the spinner-label carries the mono letter-spacing (the loading-copy status is retired)');
+  ok(/<div class="spinner-ring"[^>]*><span><\/span><span><\/span><\/div>[\s\S]*<span class="spinner-label">/.test(shell), '3i. Part 2 — the spinner-ring leads, the spinner-label follows (borderless, no loading-copy)');
   // The status strings + the error state are untouched.
   ok(/Switching source…|Starting your stream…|Loading player…/.test(shell), '3j. the existing status strings are untouched');
-  ok(/This source isn't available\./.test(shell) && /class="message-card" role="alert"/.test(shell), '3k. the error state\'s copy/handlers are untouched (separate message card)');
+  ok(/class="error-overlay" role="alert"/.test(shell) && /This source isn't playing/.test(shell), '3k. Part 3 — the error overlay (mockup) replaces the message-card; the retry + switch-source handlers are intact');
 }
 
 console.log(`\nRound 54 player polish: ${passed} passed, ${failed} failed (of ${passed + failed})`);

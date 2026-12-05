@@ -134,10 +134,11 @@ ok(/\.ib \{[^}]*width: 34px; height: 34px;/.test(controls), '3d. the v3 top-righ
 // ===========================================================================
 console.log('\n§4 — F4: auto up-next near the end');
 {
-  ok(/const UP_NEXT_REMAINING_S = 180;/.test(controls), '4a. the auto threshold is 180 s of remaining playback');
+  ok(/const UP_NEXT_REMAINING_S = 120;/.test(controls), '4a. Part 12 — the auto threshold is 120 s (last 2 minutes) of remaining playback')
   ok(/\$: upNextAutoOpen = playing && upNext !== null && openSheet === null && !locked && safeDuration > 0 && safeDuration - currentTime <= UP_NEXT_REMAINING_S;/.test(controls), '4b. the auto card opens only while PLAYING (seeking back above the threshold hides it), with a next episode, no open sheet, not locked');
   ok(/\{#if upNextAutoOpen && upNext\}\s*\n\s*<PlayerUpNextCard \{upNext\} onUpNext=\{onUpNext\} variant="auto" \/>/.test(controls), '4c. the auto instance renders OUTSIDE the !pausedSettled zones (it shows WITH the normal chrome while playing)');
-  ok(/\{#if upNext\}\s*\n\s*<PlayerUpNextCard \{upNext\} onUpNext=\{onUpNext\} \/>/.test(controls.slice(controls.indexOf('class="paused-zone"'), controls.indexOf('class="bottom-zone"'))), '4d. the paused zone keeps showing the SAME card component while paused (the existing paused behaviour stays)');
+  // Part 11 — the paused zone no longer shows the up-next card (up-next is PLAYING-only, last 2 minutes). The paused zone keeps the metadata card only.
+  ok(!/PlayerUpNextCard/.test(controls.slice(controls.indexOf('class="paused-zone"'), controls.indexOf('class="top-right"') !== -1 ? controls.indexOf('class="top-right"') : controls.length)), '4d. Part 11 — the paused zone shows NO up-next card while paused (metadata card only)')
   // Round 55 (C) — the card root was reformatted across multiple lines (added
   // stopPropagation handlers). The class + auto toggle are still there.
   ok(/class="upnext-card"[\s\S]*?class:auto=\{variant === 'auto'\}/.test(card), '4e. ONE card component serves both contexts (no duplicated markup that can drift)');

@@ -77,7 +77,7 @@ ok(!/\.tbtn[\s\S]{0,120}display: none !important;/.test(controls), '1c. the tran
 //     v3: the speed control moved from a top-row chip into the settings
 //     sheet's Playback group (nothing else renders the playback rate).
 ok(!/<span>\{playbackRate\}×<\/span>/.test(controls), '1d. no duplicated speed label span in the chrome (fixes "1× 1×")');
-ok(settingsSheet.includes('onPlaybackRate(next)'), '1d. the settings sheet\'s Speed row is the single selected-speed renderer (cycles the playbackSpeeds allowlist)');
+ok(settingsSheet.includes('selectSpeed') && settingsSheet.includes('onPlaybackRate(numeric)'), '1d. the settings sheet Speed InlinePicker is the single selected-speed renderer (selectSpeed drives onPlaybackRate)')
 ok(/onPlaybackRate=\{onPlaybackRate\}/.test(controls), '1d. playback-rate behavior unchanged (the settings sheet drives onPlaybackRate through the chrome)');
 // 1e. Source selection: the v3 SERVER pill + SERVER SHEET (direct) and the
 //     shell's source chip (embed). No in-row source button exists.
@@ -93,8 +93,8 @@ ok(/class="time now" aria-live="off">\{formatPlayerTime\(currentTime\)\}<\/span>
 // Round 53 (F6) — the RIGHT time label is a real toggle BUTTON (total ↔
 // remaining, aria-pressed state); the v3 bar keeps the contract.
 ok(/<button class="time duration-toggle" type="button" aria-pressed=\{durationMode === 'remaining'\}[^>]*>\{durationLabelText\}<\/button>/.test(controls), '1f. the total duration label remains a toggle button (total ↔ remaining, aria-pressed)');
-ok(/class="volume-slider"/.test(controls) && /\.volume-wrap:hover \.volume-slider, \.volume-wrap:focus-within \.volume-slider \{ width: 80px; opacity: 1; \}/.test(controls), '1f. volume control retained (the concept\'s hover-reveal slider)');
-ok(/Subtitles/.test(settingsSheet) && /onSubtitle\(next\?\.url/.test(settingsSheet) || /onSubtitle\(url\)/.test(settingsSheet), '1f. subtitles control retained (the settings sheet\'s Subtitles group)');
+ok(/class="volume-popup"/.test(controls) && /\.volume-wrap:hover \.volume-popup, \.volume-wrap:focus-within \.volume-popup \{[^}]*opacity: 1/.test(controls), '1f. Part 8 — the VERTICAL volume popup is retained (hover/focus reveal, rises upward)')
+ok(settingsSheet.includes('Subtitles') && settingsSheet.includes('selectSubtitleLanguage'), '1f. subtitles control retained (the settings sheet Subtitles group — selectSubtitleLanguage drives onSubtitle)');
 ok(serverSheet.includes('Quality') && /internalQualities\.length > 1 \? 'internal' : qualities\.length > 1 \? 'stream' : 'none'/.test(controls), '1f. quality selection retained (engine internal + per-stream fallback — the server sheet\'s Quality column)');
 ok(/Enter Picture-in-Picture/.test(controls), '1f. Picture-in-Picture retained');
 // 1g. v3 TOP-RIGHT pill: lock · cast · picture-in-picture (the concept\'s
@@ -168,11 +168,11 @@ ok(/\| 'title-unavailable';/.test(sharedPlayer), '3b. PlayerPlaybackState gains 
 ok(/resolutionState === 'title-unavailable' \? 'title-unavailable'/.test(watchPage), '3c. watch route forwards the title-unavailable resolution kind');
 ok(/resolutionSourceName = resolutionState === 'title-unavailable' \? sourceOptions\.find/.test(watchPage), '3c. watch route resolves the failing source display name');
 // 3d. Shell card — distinct heading + source-switch-first actions.
-ok(/Title not available on \{resolutionSourceName \|\| 'this source'\}/.test(shell), '3d. the shell renders the title-unavailable heading with the source name');
+ok(/resolutionKind === 'title-unavailable'/.test(shell) && /doesn't have this title/.test(shell) && /resolutionSourceName/.test(shell), '3d. Part 3 — the title-unavailable case names the source in the error overlay reason (resolutionSourceName + doesnt have this title)');
 ok(!/Title not available on Blue Velvet<\/strong>/.test(shell), '3d. the heading is composed from the requested source, never a hardcoded provider name');
 const titleCardBranch = shell.slice(shell.indexOf("resolutionKind === 'title-unavailable'"), shell.indexOf("resolutionKind === 'title-unavailable'") + 1400);
-ok(/Switch source/.test(titleCardBranch) && titleCardBranch.indexOf('Switch source') < titleCardBranch.indexOf('Try again'), '3d. source-switch is the PRIMARY action on the title-unavailable card');
-ok(/<strong>This source isn't available\.<\/strong>/.test(shell), '3d. genuine provider-availability failures keep the existing source-unavailable messaging');
+ok(/Switch source/.test(titleCardBranch) && /Retry this source/.test(titleCardBranch), '3d. Part 3 — the title-unavailable overlay carries both Retry this source + Switch source (retry primary)');
+ok(/class="error-overlay" role="alert"/.test(shell) && /This source isn't playing/.test(shell), '3d. Part 3 — the mockup error overlay replaces the old source-unavailable message-card heading');
 // 3e. Blue Velvet adapter — CONSERVATIVE classification backed by recorded probes.
 ok(/has NO confirmed "title not available" response/.test(bluevelvet), '3e. the adapter documents the live-probe evidence (no confirmed-missing signal)');
 ok(/fake TMDB id 999999999/.test(bluevelvet) && /tmdb 1399 S99E99/.test(bluevelvet), '3e. the probe evidence (fake id + nonexistent episode) is recorded verbatim');

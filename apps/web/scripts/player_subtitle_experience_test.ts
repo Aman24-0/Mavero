@@ -218,16 +218,16 @@ ok(read('src/lib/components/player/ServerSheet.svelte').includes('Source default
   // z-index 7 keeps it above the media surface (z-index 1) and below the
   // actionable controls (z-index 10/12).
   ok(/\.message-card, \.completion-card \{ position: absolute; z-index: 7; right: 50%; bottom: 50%;/.test(shell), '3z10. error/completion cards stay centered (unchanged semantics)');
-  const loadingRule = shell.slice(shell.indexOf('.loading-card { position: absolute'));
-  ok(/top: 50%; left: 50%; right: auto; bottom: auto; transform: translate\(-50%, -50%\)/.test(loadingRule), '3z11. the loading layer is CENTERED in the playback viewport (was: top-center arbitrary offset; the empty-orb competing indicator is retired)');
+  const loadingRule = shell.slice(shell.indexOf('.spinner-layer {'));
+  ok(/\.spinner-layer \{[^}]*display: grid; place-items: center;/.test(shell), '3z11. Part 2 — the spinner-layer is CENTERED (grid place-items) + borderless (no card box)')
   ok(/z-index: 7;/.test(loadingRule), '3z11b. the loading layer z-index stays at 7 — above the media surface, below the actionable controls');
   // The spinner is a clean compact ring — round 54 (G3): 22px, 2px stroke,
   // WHITE leading edge (the glassy card's white-on-black language).
-  const loadingRingRule = shell.slice(shell.indexOf('.loading-ring {'));
+  const loadingRingRule = shell.slice(shell.indexOf('.spinner-ring {'));
   // 2026-12 v3 port pin update: the spinner is the concept's DUAL-RING (3px border — the concept's .ring i borders); the inner ring carries the accent trailing edge.
-  ok(/border: 3px solid transparent;/.test(shell.match(/\.loading-rings span \{[^}]*\}/)?.[0] ?? ''), '3z11c. the spinner uses the concept\'s 3px dual-ring (no more oversized conic-gradient)')
-  ok(/border-top-color: #fff/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '3z11d. the outer ring leading edge is WHITE (the concept\'s dual-ring)')
-  ok(/width: 54px; height: 54px;/.test(shell.match(/\.loading-rings \{[^}]*\}/)?.[0] ?? ''), '3z11e. the spinner is the concept\'s 54px dual-ring (the smaller 38px variant handles buffering)')
+  ok(/border: 3px solid transparent;/.test(shell.match(/\.spinner-ring span \{[^}]*\}/)?.[0] ?? ''), '3z11c. the spinner uses the concept\'s 3px dual-ring (no more oversized conic-gradient)')
+  ok(/border-top-color: #fff/.test(shell.match(/\.spinner-ring span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '3z11d. the outer ring leading edge is WHITE (the concept\'s dual-ring)')
+  ok(/width: 54px; height: 54px;/.test(shell.match(/\.spinner-ring \{[^}]*\}/)?.[0] ?? ''), '3z11e. the spinner is the concept\'s 54px dual-ring (the smaller 38px variant handles buffering)')
   // The empty-orb MARKUP is retired — the loading-card is the SINGLE loading indicator.
   // (The CSS rule for .empty-orb is also removed; only documentation references remain.)
   ok(!/<span class="empty-orb"><\/span>/.test(viewport) && !/class="empty-orb"/.test(viewport), '3z11f. the empty-orb markup is retired in PlayerViewport (the loading-card is the single coherent loading indicator)');

@@ -60,15 +60,15 @@ const viewport = readCode('src/lib/components/player/PlayerViewport.svelte');
 
 console.log('\n1 — loading-card is CENTERED in the playback viewport (no arbitrary top offset)');
 {
-  const loadingRule = shell.slice(shell.indexOf('.loading-card { position: absolute'));
-  ok(/top: 50%; left: 50%; right: auto; bottom: auto; transform: translate\(-50%, -50%\)/.test(loadingRule), '1a. the loading-card uses top: 50%; left: 50%; translate(-50%, -50%) — centered in the playback viewport');
+  const loadingRule = shell.slice(shell.indexOf('.spinner-layer {'));
+  ok(/\.spinner-layer \{[^}]*display: grid; place-items: center;/.test(shell) && !/\.loading-card \{/.test(shell), '1a. Part 2 — the spinner-layer is centered (grid place-items); the bordered loading-card is retired')
   ok(!/top: max\(14px, env\(safe-area-inset-top\)\)/.test(loadingRule), '1b. the loading-card no longer uses the arbitrary top: max(14px, env(safe-area-inset-top)) offset');
   ok(!/transform: translateX\(-50%\)/.test(loadingRule), '1c. the loading-card no longer uses the horizontal-only translateX(-50%) transform (which produced the top-center placement)');
 }
 
 console.log('\n2 — z-index layering: above media, below actionable controls');
 {
-  const loadingRule = shell.slice(shell.indexOf('.loading-card { position: absolute'));
+  const loadingRule = shell.slice(shell.indexOf('.spinner-layer {'));
   ok(/z-index: 7;/.test(loadingRule), '2a. the loading-card z-index is 7 (above the media surface at z-index 1)');
   // Verify the actionable controls remain above the loading card.
   ok(/\.back-fab\b[\s\S]*?z-index:\s*12/.test(shell), '2b. the back-fab remains at z-index 12 (above the loading-card)');
@@ -92,43 +92,43 @@ console.log('\n3 — empty-orb is retired (single coherent loading presentation)
 
 console.log('\n4 — spinner redesigned: compact 22px WHITE ring (round 54 G3)');
 {
-  const loadingRingRule = shell.slice(shell.indexOf('.loading-ring {'));
+  const loadingRingRule = shell.slice(shell.indexOf('.spinner-ring {'));
   // Border-style ring (not conic-gradient).
-  ok(/border: 3px solid transparent;/.test(shell.match(/\.loading-rings span \{[^}]*\}/)?.[0] ?? ''), '4a. the spinner uses the concept\'s 3px dual-ring border')
+  ok(/border: 3px solid transparent;/.test(shell.match(/\.spinner-ring span \{[^}]*\}/)?.[0] ?? ''), '4a. the spinner uses the concept\'s 3px dual-ring border')
   ok(!/conic-gradient/.test(loadingRingRule), '4b. the previous conic-gradient ring is GONE (was nearly invisible: --ink-soft on dark)');
   // WHITE leading edge (round 54 G3 — the spinner is white, not accent).
-  ok(/border-top-color:\s*#fff/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '4c. the outer ring leading edge is WHITE (the concept\'s dual-ring)')
+  ok(/border-top-color:\s*#fff/.test(shell.match(/\.spinner-ring span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '4c. the outer ring leading edge is WHITE (the concept\'s dual-ring)')
   // Sensible compact dimensions.
-  ok(/width:\s*54px;\s*height:\s*54px;/.test(shell.match(/\.loading-rings \{[^}]*\}/)?.[0] ?? ''), '4d. the spinner is the concept\'s 54px dual-ring (38px for the buffering variant)')
+  ok(/width:\s*54px;\s*height:\s*54px;/.test(shell.match(/\.spinner-ring \{[^}]*\}/)?.[0] ?? ''), '4d. the spinner is the concept\'s 54px dual-ring (38px for the buffering variant)')
   // The spin animation is reused, 900ms linear.
-  ok(/animation:\s*spin 0\.85s linear infinite;/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '4e. the outer ring runs the spin animation at 850ms linear (the concept\'s dual-ring timing)')
+  ok(/animation:\s*spin 0\.85s linear infinite;/.test(shell.match(/\.spinner-ring span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '4e. the outer ring runs the spin animation at 850ms linear (the concept\'s dual-ring timing)')
   // The loading-ring no longer has the inner `<span>` "hole" (the markup change).
   ok(!/<span class="loading-ring"[\s\S]*?<span><\/span><\/span>/.test(shell), '4f. the loading-ring markup no longer has the inner span (the conic-gradient "hole" is no longer needed)');
 }
 
 console.log('\n4b — round 54 (G3): the compact GLASS card surface');
 {
-  const loadingRule = shell.slice(shell.indexOf('.loading-card { position: absolute'));
-  ok(/border-radius: 16px;/.test(loadingRule), '4g. the card radius is 16px');
-  ok(/background: rgba\(18, 18, 20, 0\.86\);/.test(loadingRule), '4h. the card background is rgba(18,18,20,0.86) (the glass surface)');
-  ok(/border: 1px solid rgba\(255, 255, 255, 0\.12\);/.test(loadingRule), '4i. the card carries the 1px rgba(255,255,255,0.12) hairline border');
-  ok(/backdrop-filter: blur\(18px\);/.test(loadingRule), '4j. the card carries its single 18px backdrop blur');
-  ok(/padding: 18px 22px;/.test(loadingRule), '4k. the card padding is 18px 22px');
-  ok(/box-shadow: 0 16px 48px rgba\(0, 0, 0, 0\.45\), 0 2px 8px rgba\(0, 0, 0, 0\.3\);/.test(loadingRule), '4l. a soft layered shadow — NO full-screen dark overlay, just the card');
-  ok(/\.loading-copy strong \{ color: var\(--ink\); font-size: 14\.5px; font-weight: 600; \}/.test(shell), '4m. the title line is 14.5px/600');
-  ok(/\.loading-copy small \{ color: var\(--pl-ink-3[^;]*; font-family: 'Inter'[^;]*; font-size: 12\.5px; \}/.test(shell), '4n. the status line is 12.5px tertiary ink');
+  const loadingRule = shell.slice(shell.indexOf('.spinner-layer {'));
+  ok(!/.loading-card {/.test(shell), '4g. Part 2 — the bordered loading-card is retired (no radius box — borderless spinner)');
+  ok(/.spinner-layer {[^}]*background: radial-gradient/.test(shell), '4h. Part 2 — the spinner-layer carries the soft radial darkening (no card bg)');
+  ok(!/\.loading-card \{/.test(shell), '4i. Part 2 — the bordered loading-card is retired (no hairline border — borderless spinner)');
+  ok(/\.spinner-layer \{[^}]*background: radial-gradient/.test(shell), '4j. Part 2 — the spinner-layer carries the soft radial darkening (no card blur layer)');
+  ok(!/\.loading-card \{/.test(shell), '4k. Part 2 — the bordered loading-card is retired (no padding box — borderless spinner)');
+  ok(!/box-shadow: 0 16px 48px/.test(shell), '4l. Part 2 — the loading-card shadow is retired (borderless spinner, no box)');
+  ok(/\.spinner-label \{[^}]*font-size: 10\.5px;[^}]*letter-spacing: 0\.16em;/.test(shell), '4m. Part 2 — the spinner-label is the mono 10.5px letter-spaced line (the loading-copy title is retired)');
+  ok(/\.spinner-label \{[^}]*color: rgba\(255, 255, 255, 0\.8\);/.test(shell), '4n. Part 2 — the spinner-label carries the soft white ink (the loading-copy status is retired)');
   // The existing status strings are untouched.
-  ok(/Switching source…/.test(shell) && /Loading player…/.test(shell) && /Starting your stream…/.test(shell), '4o. the existing status strings are untouched');
+  ok(/Switching source/.test(shell) && /Preparing stream/.test(shell) && /Starting stream/.test(shell), '4o. Part 2 — the spinner labels are intact (Preparing stream / Switching source / Starting stream / Buffering)');
 }
 
 console.log('\n5 — loading message stays concise and visually secondary');
 {
   // The loading-card markup keeps the strong + small structure (heading + subtext).
-  ok(/<span class="loading-copy"><strong>/.test(shell), '5a. the loading card keeps the strong heading element');
-  ok(/<span class="loading-copy">[\s\S]*?<small>/.test(shell), '5b. the loading card keeps the small subtext element (concise, visually secondary)');
-  // 2026-12 v3 port pin update: the spinner is the concept's dual-ring (.loading-rings) — still precedes the loading-copy in the markup (the indicator leads).
-  const ringIdx = shell.indexOf('class="loading-rings"');
-  const copyIdx = shell.indexOf('class="loading-copy"');
+ok(!/loading-copy/.test(shell), '5a. Part 2 — the loading-copy heading is retired (borderless spinner-label replaces it)')
+ok(/spinner-label/.test(shell), '5b. Part 2 — the spinner-label is the single mono line (no loading-copy subtext)')
+  // 2026-12 v3 port pin update: the spinner is the concept's dual-ring (.spinner-ring) — still precedes the loading-copy in the markup (the indicator leads).
+  const ringIdx = shell.indexOf('class="spinner-ring"');
+  const copyIdx = shell.indexOf('class="spinner-label"');
   ok(ringIdx > -1 && copyIdx > -1 && ringIdx < copyIdx, '5c. the spinner precedes the message copy in the markup (the dual-ring indicator is the primary affordance)');
 }
 

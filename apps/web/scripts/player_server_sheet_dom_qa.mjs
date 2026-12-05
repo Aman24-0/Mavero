@@ -92,8 +92,8 @@ try {
     console.log('  DOM metrics:', JSON.stringify(m));
     check(`${label}: the glass-sheet opens from the server pill`, m.sheetPresent, `sheet=${m.sheetPresent}`);
     check(`${label}: three columns render (Server | Source | Quality)`, m.colCount === 3 && m.titles.join('|') === 'Server|Source|Quality', `cols=${m.colCount} titles=${m.titles.join('|')}`);
-    check(`${label}: SERVER column lists the sourceOptions`, m.serverRows === sourceOptions.length, `rows=${m.serverRows} expected=${sourceOptions.length}`);
-    check(`${label}: SOURCE column lists the active source's server entries`, m.sourceRows === servers.length, `rows=${m.sourceRows} expected=${servers.length}`);
+    check(`${label}: SERVER column lists the ADAPTERS (unique servers[].server)`, m.serverRows === 5, `rows=${m.serverRows} expected=5 adapters (Vidsrc/Vidstream/VidVelvet/VidFlix/VidMovies)`);
+    check(`${label}: SOURCE column lists the SELECTED adapter's entries (Vidsrc = 2)`, m.sourceRows === 2, `rows=${m.sourceRows} expected=2 (Vidsrc: Hindi + English)`);
     check(`${label}: QUALITY column lists the engine levels + Auto`, m.qualityRows === 4, `rows=${m.qualityRows} expected=4 (Auto+3)`);
     check(`${label}: the sheet fits the viewport`, m.sheetHeight <= height - 8 && m.sheetBottom <= height, `sheet=${m.sheetHeight}px bottom=${m.sheetBottom}px viewport=${height}px`);
     await page.close();
@@ -116,7 +116,7 @@ try {
     });
     console.log('  Empty-state metrics:', JSON.stringify(state));
     check('empty Source column: honest empty state renders', state.sourceEmpty === 'Single source — nothing to switch.', state.sourceEmpty);
-    check('empty Source column: SERVER column still lists the providers', state.serverRows === sourceOptions.length, `rows=${state.serverRows}`);
+    check('empty Source column: SERVER column shows the honest empty state (no adapters)', state.serverRows === 0, `rows=${state.serverRows}`);
     await page.close();
   }
 } catch (error) {

@@ -112,8 +112,9 @@ ok(/\.server-pill \{[^}]*max-width: min\(62vw, 420px\);[^}]*\}/.test(controls) &
   ok(bar.indexOf('volume-wrap') > bar.indexOf('Play') && bar.indexOf('volume-wrap') < bar.indexOf('progress-wrap'), '1h-pre5. the volume control sits in the bar between play and the progress (v3 map)');
   ok((bar.match(/'Exit fullscreen' : 'Enter fullscreen'/g) ?? []).length === 1, '1i. exactly one fullscreen button in the bottom bar');
   // Subtitle "Off" entry + honest notice preserved in the existing subtitle sheet.
-  ok(/class="track-row" class:selected=\{selectedSubtitle === ''\}[\s\S]{0,400}<strong>Off<\/strong>/.test(subtitleSheet) && subtitleSheet.indexOf("selectedSubtitle === ''") < subtitleSheet.indexOf('{#each filteredTracks'), '1j. Off remains the FIRST entry of the subtitle sheet; the notice is a separate status row');
-  ok(/\{#if !tracks\.length && notice\}[\s\S]{0,120}class="notice-row"/.test(subtitleSheet), '1j2. the honest notice renders ONLY when no tracks exist (never obscuring Off)');
+  // Part 6 — the subtitle sheet (Sync & style) no longer carries the track list / Off / notice row (Language moved to the Settings sheet's InlinePicker).
+  ok(!/class="track-row"/.test(subtitleSheet) && !/class="notice-row"/.test(subtitleSheet), '1j. Part 6 — the subtitle sheet MARKUP has no track-row / notice (Language moved to the Settings sheet InlinePicker — dead CSS rules may remain in <style>)')
+  ok(!/class="notice-row"/.test(subtitleSheet), '1j2. Part 6 — the subtitle sheet MARKUP has no notice-row (the honest notice lives in the Settings sheet Subtitles group)')
   // Hit targets: the v3 .ib icon buttons keep a 34px floor (the concept's size).
   ok(/\.ib \{[^}]*width: 34px; height: 34px;/.test(controls), '1k. control hit targets keep the 34px floor (the v3 .ib icon button)');
 }
