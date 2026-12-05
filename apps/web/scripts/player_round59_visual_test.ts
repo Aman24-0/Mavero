@@ -90,8 +90,8 @@ console.log('\n§2 — K2: source sheet right drawer + row dividers');
   ok(/width: min\(360px, calc\(100vw - 24px\)\)/.test(baseRule), '2d. the episode sheet\'s exact width: min(360px, calc(100vw - 24px))');
 
   // (b) The same glass surface + internal scroll + slide-in from the right.
-  ok(/border-radius: 20px/.test(baseRule) && /background: rgba\(16, 16, 18, 0\.92\)/.test(baseRule) && /border: 1px solid rgba\(255, 255, 255, 0\.12\)/.test(baseRule) && /backdrop-filter: blur\(24px\)/.test(baseRule), '2e. the identical glass surface (radius 20, rgba(16,16,18,0.92), 1px hairline, ONE 24px blur)');
-  ok(/box-shadow: 0 24px 64px rgba\(0, 0, 0, 0\.55\), 0 4px 16px rgba\(0, 0, 0, 0\.35\), 0 1px 0 rgba\(255, 255, 255, 0\.06\) inset/.test(baseRule), '2f. the identical layered shadow');
+ok(/border-radius: 20px/.test(baseRule) && /var\(--pg-glass-strong, rgba\(255, 255, 255, 0\.94\)\)/.test(baseRule) && /var\(--pg-line, rgba\(12, 16, 24, 0\.1\)\)/.test(baseRule) && /var\(--pg-blur, saturate\(1\.5\) blur\(26px\)\)/.test(baseRule), '2e. Fix 1/5 — the glass surface (radius 20, pg-glass-strong, pg-line hairline, pg-blur — migrated from dark)')
+ok(/box-shadow: 0 30px 70px -30px rgba\(0, 0, 0, 0\.75\), inset 0 1px 0 rgba\(255, 255, 255, 0\.7\)/.test(baseRule), '2f. Fix 1/5 — the glass layered shadow (inset top highlight + drop)')
   ok(/overflow: hidden/.test(baseRule) && /\.source-sheet \.sheet-list \{ flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto;/.test(shell), '2g. the internal list scrolls (flex column, overflow hidden panel)');
   ok(/animation: slide-right var\(--motion-normal\) var\(--ease-out\)/.test(baseRule), '2h. slide-in from the RIGHT at every viewport');
   ok(/@keyframes slide-right \{ from \{ transform: translateX\(100%\); \} to \{ transform: translateX\(0\); \} \}/.test(shell), '2i. the global slide-right keyframe (the sheet-left twin)');
@@ -101,7 +101,7 @@ console.log('\n§2 — K2: source sheet right drawer + row dividers');
   ok(!/left: max\(12px, env\(safe-area-inset-left\)\); right: max\(12px, env\(safe-area-inset-right\)\)/.test(baseRule), '2k. the old full-width base geometry (left+right anchored) is gone');
 
   // (d) ROW DIVIDERS — the episode sheet's hairline BETWEEN rows.
-  ok(/\.source-sheet \.sheet-list \.sheet-option-row \+ \.sheet-option-row \{ border-top: 1px solid rgba\(255, 255, 255, 0\.08\); \}/.test(shell), '2l. hairline dividers between consecutive source rows');
+ok(/var\(--pg-line-soft, rgba\(12, 16, 24, 0\.07\)\)/.test(shell), '2l. Fix 1/5 — hairline dividers use var(--pg-line-soft) (migrated from white .08)')
   const variantIndex = shell.indexOf('.variant-row { display: flex; gap: 6px; padding: 0 12px 6px; }');
   const rowRuleIndex = shell.indexOf('.sheet-option-row { display: flex; flex-direction: column; gap: 6px; }');
   ok(variantIndex > rowRuleIndex && rowRuleIndex > -1, '2m. the variant row stays INSIDE its parent .sheet-option-row (a divider never splits a source from its SUB/DUB buttons)');
@@ -109,8 +109,8 @@ console.log('\n§2 — K2: source sheet right drawer + row dividers');
   // (e) The per-row radius/box look is gone — the episode sheet's wash.
   const rowRule = shell.match(/\.sheet-option \{([^}]+)\}/)?.[1] ?? '';
   ok(/border: 0;/.test(rowRule) && /border-radius: 12px;/.test(rowRule), '2n. no per-row box (border 0); the radius stays for the wash shape');
-  ok(/\.sheet-option:hover, \.sheet-option:focus-visible \{ border-color: transparent; background: rgba\(255, 255, 255, 0\.05\); \}/.test(shell), '2o. hover = the quiet episode-sheet wash');
-  ok(/\.sheet-option\.active \{ border-color: transparent; background: rgba\(255, 255, 255, 0\.08\); \}/.test(shell), '2p. active = the stronger episode-sheet wash');
+ok(/rgba\(12, 16, 24, 0\.06\)/.test(shell.match(/\.sheet-option:hover[^}]+\}/)?.[0] ?? ''), '2o. Fix 5 — hover = rgba(12,16,24,0.06) (dark on light glass)')
+ok(/rgba\(255, 77, 125, 0\.13\)/.test(shell.match(/\.sheet-option\.active[^}]+\}/)?.[0] ?? ''), '2p. Fix 5 — active = rgba(255,77,125,0.13) (accent-tinted)')
 
   // (f) Header, group labels, variant buttons and handlers unchanged.
   const sheetMarkup = shell.slice(shell.indexOf('class="source-sheet"'), shell.indexOf('{#if episodeMenuOpen}'));

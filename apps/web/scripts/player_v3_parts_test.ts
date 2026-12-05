@@ -44,7 +44,7 @@ console.log('\n§1 — server sheet: adapters, not providers');
 // §2 — BORDERLESS SPINNER
 console.log('\n§2 — loading/buffering: borderless spinner');
 {
-  ok(/class="spinner-layer"/.test(shell) && /\.spinner-layer \{[^}]*display: grid; place-items: center;[^}]*background: radial-gradient/.test(shell), '2a. the borderless spinner-layer (no card box) renders for loading + buffering');
+  ok(/class="spinner-layer"/.test(shell) && /\.spinner-layer \{[^}]*display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px;[^}]*background: radial-gradient/.test(shell), '2a. Fix 3 — the borderless spinner-layer (one centred flex column with gap:13px — no card box) renders for loading + buffering');
   ok(!/class="loading-card"/.test(shell) && !/class="buffering-card"/.test(shell), '2b. the bordered loading-card + buffering-card are retired (no card box)');
   ok(/spinner-ring.*border-top-color: #fff/.test(shell) && /spinner-ring.*border-bottom-color: var\(--pg-accent/.test(shell), '2c. the two-arc spinner (white + pink) is present');
   ok(/class:small=\{state === 'buffering'\}/.test(shell), '2d. the buffering variant uses the smaller ring (class:small)');
@@ -80,7 +80,7 @@ console.log('\n§5 — episode sheet: image cards');
   ok(shell.includes("padStart(2, '0')}. {episode.title}"), '5c. the title format NN. Episode Title');
   ok(/episode\.airDate \? ` · \$\{formatAirDate/.test(shell), '5d. the meta row joins runtime · air date');
   ok(/episode-overview/.test(shell) && /-webkit-line-clamp: 2/.test(shell), '5e. the 2-line episode overview (ellipsis)');
-  ok(/episode-row.*active.*opacity: 1/.test(shell) && /episode-row.*opacity: 0\.55/.test(shell), '5f. the active episode is full opacity; the rest are faded');
+  ok(/episode-row.*active.*opacity: 1/.test(shell) && /episode-row.*opacity: 0\.7/.test(shell), '5f. Fix 1 — the active episode is full opacity; the rest are dimmed at 0.7 (readable on light glass — never dark-on-dark)');
 }
 
 // §6 — SYNC & STYLE SHEET (strip duplicates)

@@ -112,7 +112,7 @@ console.log('§5 — Source sheet icon tile dropped (scoped to .source-sheet)');
 
 // 9. The .source-sheet .option-mark override exists (no tile, no border).
 ok(/\.source-sheet \.option-mark \{ border: 0; background: transparent; border-radius: 0; \}/.test(shell), '§5.1 .source-sheet .option-mark drops the tile (border 0, transparent background, radius 0)');
-ok(/\.source-sheet \.option-mark\.selected \{ border: 0; background: transparent; color: var\(--accent\); \}/.test(shell), '§5.2 .source-sheet .option-mark.selected keeps the accent color but drops the tile');
+ok(/\.source-sheet \.option-mark\.selected \{ border: 0; background: transparent; color: var\(--pg-accent, #ff4d7d\); \}/.test(shell), '§5.2 .source-sheet .option-mark.selected keeps the accent color but drops the tile (Fix 5 — migrated from var(--accent) to var(--pg-accent))');
 
 // ============================================================
 console.log(`\n${passed} passed`);

@@ -72,7 +72,7 @@ console.log('\n§1 — F1: gesture HUD below the top row; wheel + mouse click ge
   // is now: one shared lift token, never a control-row measurement.
   ok(/bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ var\(--pl-toast-lift, 104px\)\)/.test(hudRule), '1a. the HUD sits above the bottom control bar via the shared --pl-toast-lift token');
   ok(/left: 50%; transform: translateX\(-50%\)/.test(hudRule), '1b. the HUD is horizontally CENTRED');
-  ok(/height: 40px;/.test(hudRule) && /max-width: 260px;/.test(hudRule) && /border-radius: 12px;/.test(hudRule), '1c. the HUD is 40px tall, ≤260px wide, radius 12 (its own pill, glass surface)');
+  ok(/height: 40px;/.test(hudRule) && /max-width: 260px;/.test(hudRule) && /border-radius: 999px;/.test(hudRule), '1c. Fix 4 — the HUD is 40px tall, ≤260px wide, radius 999 (the glass pill — migrated from radius 12 to the pill language)');
   ok(/class:fading=\{gestureIndicatorFading\} class="gesture-indicator" aria-hidden="true"/.test(shell), '1d. the HUD carries the fade class + stays aria-hidden');
   ok(/\.gesture-indicator\.fading \{ opacity: 0; \}/.test(shell) && /transition: opacity 180ms/.test(shell), '1e. the HUD FADES OUT (opacity transition), never blinks');
   ok(/const GESTURE_HUD_LINGER_MS = 600;/.test(shell), '1f. the fade begins ~600ms after the gesture ends');

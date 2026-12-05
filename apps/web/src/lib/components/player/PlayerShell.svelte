@@ -3908,17 +3908,21 @@
   /* round 60 — the transient pills sit ABOVE the bottom control bar, never over
      the title/metadata block (the reported portrait overlap). --pl-toast-lift is
      the control-bar clearance: bottom-zone padding + one control row. */
-  .gesture-indicator { position: absolute; z-index: 8; top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pl-toast-lift, 104px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 40px; max-width: 260px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); pointer-events: none; transition: opacity 180ms var(--pl-ease, var(--ease-out)); }
+  /* Fix 4 — the gesture HUD joins the player glass language: light
+     translucent pill, blurred, dark ink, thin track + solid thumb, mono
+     percentage. Same radius + shadow as the control bar. Behaviour/timing
+     unchanged. */
+  .gesture-indicator { position: absolute; z-index: 8; top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pl-toast-lift, 104px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 40px; max-width: 260px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 999px; color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); pointer-events: none; transition: opacity 180ms var(--pg-ease, ease-out); }
   .gesture-indicator.fading { opacity: 0; }
   /* Round 58 (J1) — the server-fallback notice: the SAME top-center pill
      language (below the top control row, glass surface, pointer-transparent),
      a quiet single line that lingers ~3.6s and fades out over ~400ms. */
-  .server-fallback-notice { position: absolute; z-index: 8; top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pl-toast-lift, 104px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; min-height: 34px; max-width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: 4px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); font-size: .72rem; font-weight: 600; line-height: 1.3; text-align: center; pointer-events: none; transition: opacity 400ms var(--pl-ease, var(--ease-out)); }
+  .server-fallback-notice { position: absolute; z-index: 8; top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pl-toast-lift, 104px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; min-height: 34px; max-width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: 4px 14px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 999px; color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); font-size: .72rem; font-weight: 600; line-height: 1.3; text-align: center; pointer-events: none; transition: opacity 400ms var(--pg-ease, ease-out); }
   .server-fallback-notice.fading { opacity: 0; }
   /* Player V2 corrections: double-tap seek feedback — a transient direction
      pill on the tapped half of the video surface (left = rewind, right =
      forward), vertically clear of the center cluster and the bottom zone. */
-  .seek-feedback { position: absolute; z-index: 8; top: 38%; display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .seek-feedback { position: absolute; z-index: 8; top: 38%; display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 999px; color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
   .seek-feedback.backward { left: max(20px, env(safe-area-inset-left)); }
   .seek-feedback.forward { right: max(20px, env(safe-area-inset-right)); }
   .seek-feedback :global(svg) { color: var(--accent); }
@@ -3934,7 +3938,7 @@
   /* Player UI V2 (Part 1, Phase 3B): compact Skip Intro action — bottom-right,
      above the control row, visually quiet. Rendered only while the playhead
      is inside a verified intro segment. */
-  .skip-intro-button { position: absolute; z-index: 11; right: max(18px, env(safe-area-inset-right)); bottom: 92px; min-height: 38px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--ink); background: rgba(13,13,13,.85); cursor: pointer; font: inherit; font-size: .66rem; font-weight: 600; letter-spacing: .02em; box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
+  .skip-intro-button { position: absolute; z-index: 11; right: max(18px, env(safe-area-inset-right)); bottom: 92px; min-height: 38px; padding: 0 16px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 999px; color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); cursor: pointer; font: inherit; font-size: .66rem; font-weight: 600; letter-spacing: .02em; box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
   .skip-intro-button:hover, .skip-intro-button:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
   .skip-intro-button:active { transform: scale(.97); }
 
@@ -3977,15 +3981,15 @@
      (z-index 10/12 — back/lock/subtitle/quality/fullscreen). The
      loading card therefore never covers those controls — it sits
      beneath them in the cascade. */
-  .message-card, .completion-card { position: absolute; z-index: 7; right: 50%; bottom: 50%; display: flex; align-items: center; gap: 12px; max-width: min(590px, calc(100% - 36px)); transform: translate(50%, 50%); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 15px 16px; color: var(--ink); background: rgba(13,13,13,.92); box-shadow: var(--shadow-lg); backdrop-filter: blur(22px); }
+  .message-card, .completion-card { position: absolute; z-index: 7; right: 50%; bottom: 50%; display: flex; align-items: center; gap: 12px; max-width: min(590px, calc(100% - 36px)); transform: translate(50%, 50%); border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: var(--radius-md); padding: 15px 16px; color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); }
   .message-card strong { display: block; font-size: .75rem; }
   .message-card p { margin: 5px 0 0; color: var(--muted); font-size: .66rem; line-height: 1.45; }
   /* Part A — castHint banner: transient, non-blocking, auto-hides in 3s. */
-  .cast-hint-banner { position: absolute; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: min(360px, calc(100vw - 32px)); padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: rgba(13,13,13,.88); box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); font-size: .72rem; font-weight: 600; pointer-events: auto; }
+  .cast-hint-banner { position: absolute; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: min(360px, calc(100vw - 32px)); padding: 6px 14px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 999px; color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); font-size: .72rem; font-weight: 600; pointer-events: auto; }
   .cast-hint-dismiss { background: none; border: none; color: var(--muted); font-size: 1rem; cursor: pointer; padding: 0 2px; line-height: 1; }
   .cast-hint-dismiss:hover { color: var(--ink); }
   /* Part A — sourceError banner: compact, recoverable, player stays alive. */
-  .source-error-banner { position: absolute; z-index: 7; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; max-width: min(420px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--ink); background: rgba(13,13,13,.92); box-shadow: var(--shadow-lg); backdrop-filter: blur(22px); font-size: .72rem; }
+  .source-error-banner { position: absolute; z-index: 7; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; max-width: min(420px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: var(--radius-md); color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); font-size: .72rem; }
   .source-error-actions { display: flex; gap: 8px; }
   .message-icon { display: grid; flex: 0 0 34px; place-items: center; width: 34px; height: 34px; border-radius: var(--radius-sm); color: var(--ink-soft); background: var(--accent-soft); }
   .message-actions { display: flex; gap: 6px; margin-left: auto; }
@@ -4017,14 +4021,17 @@
      buffering) with a small mono, letter-spaced label underneath, over a soft
      radial darkening of the video. The old bordered loading-card + buffering-
      card styles are retired. */
-  .spinner-layer { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; pointer-events: none; background: radial-gradient(60% 60% at 50% 50%, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.08)); }
+  /* Part 2/Fix 3 — the borderless spinner layer: ONE centred flex column
+     (ring + fixed 13px gap + label), dead-centre in every viewport. No
+     absolute offsets, no percentage tweaks. */
+  .spinner-layer { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px; pointer-events: none; background: radial-gradient(60% 60% at 50% 50%, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.08)); }
   .spinner-ring { position: relative; width: 54px; height: 54px; }
   .spinner-ring span { position: absolute; inset: 0; border-radius: 50%; border: 3px solid transparent; }
   .spinner-ring span:nth-child(1) { border-top-color: #fff; animation: spin 0.85s linear infinite; }
   .spinner-ring span:nth-child(2) { inset: 8px; border-bottom-color: var(--pg-accent, #ff4d7d); animation: spin 1.15s linear infinite reverse; }
   .spinner-ring.small { width: 38px; height: 38px; }
   .spinner-ring.small span:nth-child(2) { inset: 6px; }
-  .spinner-label { margin-top: 14px; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.8); }
+  .spinner-label { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.8); }
   /* Part 3 — the mockup's error overlay: a small circular mark (pink tint,
      warning glyph), "This source isn't playing", a one-line reason, two
      buttons (primary pink Retry + outline Switch source). Centred, over a
@@ -4057,7 +4064,7 @@
      (rgba(16,16,18,0.92), 1px rgba(255,255,255,0.12) border, ONE 24px
      blur, layered shadow), internal list scroll, slide-in from the RIGHT
      (the slide-right keyframe below — the episode sheet's sheet-left twin). */
-  .source-sheet { position: absolute; z-index: 21; top: max(12px, env(safe-area-inset-top)); bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); left: auto; width: min(360px, calc(100vw - 24px)); max-height: none; overflow: hidden; display: flex; flex-direction: column; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 20px; background: rgba(16, 16, 18, 0.92); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.06) inset; backdrop-filter: blur(24px); padding-bottom: 0; transform: none; animation: slide-right var(--motion-normal) var(--ease-out); }
+  .source-sheet { position: absolute; z-index: 21; top: max(12px, env(safe-area-inset-top)); bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); left: auto; width: min(360px, calc(100vw - 24px)); max-height: none; overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 20px; background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94)); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.7); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); color: var(--pg-ink, #0e1218); padding-bottom: 0; transform: none; animation: slide-right var(--motion-normal) var(--ease-out); }
   /* Round 57 (I5) — the head holds its size; the list takes the rest and
      scrolls INSIDE the floating panel (same contract as the episode sheet). */
   .source-sheet .sheet-head { flex: 0 0 auto; }
@@ -4115,10 +4122,10 @@
        active chip used the accent fill whose text vanished against the
        glassy sheet); the INACTIVE chip is a translucent white square with
        72% white text. Both 36px tall, radius 12, 13px/600 label. */
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1));
+    border-radius: 999px;
+    background: rgba(12, 16, 24, 0.04);
+    color: var(--pg-ink-dim, #5b6573);
     font-size: 13px;
     font-weight: 600;
     line-height: 1;
@@ -4126,9 +4133,9 @@
     white-space: nowrap;
     transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
   }
-  .season-chip:hover { border-color: rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.1); color: #fff; }
-  .season-chip.active { background: #fff; border-color: transparent; color: #0b0c0d; }
-  .season-chip:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .season-chip:hover { border-color: rgba(12, 16, 24, 0.18); background: rgba(12, 16, 24, 0.08); color: var(--pg-ink, #0e1218); }
+  .season-chip.active { background: var(--pg-accent, #ff4d7d); border-color: var(--pg-accent, #ff4d7d); color: #fff; }
+  .season-chip:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
   .sheet-season-state {
     display: flex;
     flex-direction: column;
@@ -4156,7 +4163,7 @@
   }
   .season-retry:hover { border-color: var(--accent); }
   .season-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .sheet-group-label { color: var(--muted); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: .54rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 10px 0 4px; border-top: 1px solid var(--line); margin-top: 6px; }
+  .sheet-group-label { color: var(--pg-ink-deep, #8b95a3); font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; padding: 10px 0 4px; border-top: 1px solid var(--pg-line-soft, rgba(12, 16, 24, 0.07)); margin-top: 6px; }
   .sheet-group-label:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
   /* Round 57 (I6) — the source rows join the episode rows' sizing: ≥64px
      tall, 14px gap, 10px 14px padding. Round 59 (K2) — the per-row radius/box
@@ -4164,33 +4171,33 @@
      hover wash, the active row's stronger wash) — the hairline dividers
      above separate rows instead. The episode sheet's own overrides below
      keep their exact values. */
-  .sheet-option { display: flex; align-items: center; gap: 14px; min-height: 64px; border: 0; border-radius: 12px; padding: 10px 14px; color: var(--ink-soft); background: transparent; cursor: pointer; text-align: left; }
-  .sheet-option:hover, .sheet-option:focus-visible { border-color: transparent; background: rgba(255, 255, 255, 0.05); }
-  .sheet-option.active { border-color: transparent; background: rgba(255, 255, 255, 0.08); }
+  .sheet-option { display: flex; align-items: center; gap: 14px; min-height: 64px; border: 0; border-radius: 12px; padding: 10px 14px; color: var(--pg-ink-dim, #5b6573); background: transparent; cursor: pointer; text-align: left; }
+  .sheet-option:hover, .sheet-option:focus-visible { border-color: transparent; background: rgba(12, 16, 24, 0.06); }
+  .sheet-option.active { border-color: transparent; background: rgba(255, 77, 125, 0.13); }
   .sheet-option strong, .sheet-option small { display: block; }
-  .sheet-option strong { color: var(--ink); font-size: .72rem; }
-  .sheet-option small { margin-top: 4px; color: var(--muted); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: .55rem; }
+  .sheet-option strong { color: var(--pg-ink, #0e1218); font-size: .72rem; }
+  .sheet-option small { margin-top: 4px; color: var(--pg-ink-dim, #5b6573); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: .55rem; }
   .sheet-option-row { display: flex; flex-direction: column; gap: 6px; }
   /* Round 59 (K2) — ROW DIVIDERS: the episode sheet's hairline BETWEEN rows
      (a divider never splits a source row from its SUB/DUB variant buttons —
      the variant row lives INSIDE its parent .sheet-option-row). */
-  .source-sheet .sheet-list .sheet-option-row + .sheet-option-row { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .source-sheet .sheet-list .sheet-option-row + .sheet-option-row { border-top: 1px solid var(--pg-line-soft, rgba(12, 16, 24, 0.07)); }
   .variant-row { display: flex; gap: 6px; padding: 0 12px 6px; }
-  .variant-button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; min-width: 56px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--ink-soft); background: rgba(255,255,255,.02); cursor: pointer; font: inherit; font-size: .58rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
-  .variant-button:hover, .variant-button:focus-visible { border-color: var(--line-strong); background: var(--accent-soft); color: var(--ink); }
-  .variant-button.active { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+  .variant-button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; min-width: 56px; padding: 0 10px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 999px; color: var(--pg-ink-dim, #5b6573); background: rgba(12, 16, 24, 0.04); cursor: pointer; font: inherit; font-size: .58rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+  .variant-button:hover, .variant-button:focus-visible { border-color: rgba(12, 16, 24, 0.18); background: rgba(12, 16, 24, 0.08); color: var(--pg-ink, #0e1218); }
+  .variant-button.active { border-color: var(--pg-accent, #ff4d7d); background: rgba(255, 77, 125, 0.13); color: var(--pg-accent-ink, #c81f52); }
   /* Round 57 (I6) — the source icon tile: a 40×40 rounded square (radius 12)
      on the translucent white surface, so the 64×64 source masters render at a
      clearly visible 30px inside it; the selected state keeps the check icon
      (18px) on the same tile. */
-  .option-mark { display: grid; flex: 0 0 40px; place-items: center; width: 40px; height: 40px; border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 12px; background: rgba(255, 255, 255, 0.06); color: var(--muted); }
-  .option-mark.selected { border: 1px solid var(--line-strong); border-radius: 12px; color: var(--accent); }
+  .option-mark { display: grid; flex: 0 0 40px; place-items: center; width: 40px; height: 40px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 12px; background: rgba(12, 16, 24, 0.04); color: var(--pg-ink-dim, #5b6573); }
+  .option-mark.selected { border: 1px solid var(--pg-accent-ink, #c81f52); border-radius: 12px; color: var(--pg-accent, #ff4d7d); }
   /* Round 54 (C) — Source sheet: icon only — no tile, no border. The 40px
      footprint stays so rows never shift. Scoped to .source-sheet so the other
      sheets (quality/subtitle rows, which use .option-mark for the Check glyph)
      are untouched. */
   .source-sheet .option-mark { border: 0; background: transparent; border-radius: 0; }
-  .source-sheet .option-mark.selected { border: 0; background: transparent; color: var(--accent); }
+  .source-sheet .option-mark.selected { border: 0; background: transparent; color: var(--pg-accent, #ff4d7d); }
   .option-copy { min-width: 0; flex: 1; }
   /* Round 57 (I6) — one line per row at every width: the title row never
      wraps (flex-wrap: nowrap) and the name ellipsizes; the badges keep their
@@ -4200,16 +4207,16 @@
   /* Task 13: user-facing source badge — visually small and secondary to the
      source name. Existing design tokens only; the amber tint re-uses the
      sheet's existing failed-state tone. */
-  .source-badge { flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 7px; color: var(--muted); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: .48rem; font-weight: 700; letter-spacing: .08em; line-height: 1.5; text-transform: uppercase; }
-  .source-badge[data-badge='ads'] { color: #ffb020; border-color: rgba(255, 176, 32, .35); }
-  .source-badge[data-badge='ad-free'] { color: var(--accent); border-color: var(--accent-soft); }
+  .source-badge { flex: 0 0 auto; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.14)); border-radius: 999px; padding: 1px 7px; color: var(--pg-ink-dim, #5b6573); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: .48rem; font-weight: 700; letter-spacing: .08em; line-height: 1.5; text-transform: uppercase; }
+  .source-badge[data-badge='ads'] { color: #d97706; border-color: rgba(217, 119, 6, .35); background: rgba(217, 119, 6, .08); }
+  .source-badge[data-badge='ad-free'] { color: var(--pg-accent-ink, #c81f52); border-color: rgba(255, 77, 125, .35); background: rgba(255, 77, 125, .08); }
   /* MAVP-4 Issue 4: extensible badge VARIANTS — theme tokens only (accent
      renders on the secondary accent so 4K/Ad-Free/Ads stay visually distinct;
      the legacy single-badge rules above are kept for backward compatibility). */
-  .source-badge[data-variant='accent'] { color: var(--accent-2); border-color: var(--accent-2-soft); }
-  .source-badge[data-variant='positive'] { color: var(--success); border-color: var(--accent-soft); }
-  .source-badge[data-variant='warning'] { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
-  .source-badge[data-variant='neutral'] { color: var(--muted); border-color: var(--line-strong); }
+  .source-badge[data-variant='accent'] { color: var(--pg-accent-ink, #c81f52); border-color: rgba(255, 77, 125, .35); background: rgba(255, 77, 125, .08); }
+  .source-badge[data-variant='positive'] { color: var(--success, #16a34a); border-color: rgba(22, 163, 74, .35); background: rgba(22, 163, 74, .08); }
+  .source-badge[data-variant='warning'] { color: var(--warning, #d97706); border-color: color-mix(in srgb, var(--warning, #d97706) 35%, transparent); background: rgba(217, 119, 6, .08); }
+  .source-badge[data-variant='neutral'] { color: var(--pg-ink-deep, #8b95a3); border-color: var(--pg-line, rgba(12, 16, 24, 0.1)); }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 
@@ -4236,40 +4243,46 @@
      12px-inset drawer (safe-area aware), radius 20, background
      rgba(16,16,18,0.92), ONE backdrop blur (24px — the sheet's single blur
      layer), 1px rgba(255,255,255,0.12) border, layered shadow. */
-  .episode-sheet { position: absolute; z-index: 21; top: max(12px, env(safe-area-inset-top)); bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: auto; width: min(360px, calc(100vw - 24px)); max-height: none; overflow: hidden; display: flex; flex-direction: column; border-top: 0; border-right: 1px solid rgba(255, 255, 255, 0.12); border-radius: 20px; background: rgba(16, 16, 18, 0.92); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.06) inset; backdrop-filter: blur(24px); padding-bottom: 0; animation: sheet-left var(--motion-normal) var(--ease-out); }
+  /* Fix 1 — the episode sheet joins the player glass language: light
+     translucent surface, blurred, dark ink, hairline border. Same tokens
+     as the settings/server sheets. */
+  .episode-sheet { position: absolute; z-index: 21; top: max(12px, env(safe-area-inset-top)); bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: auto; width: min(360px, calc(100vw - 24px)); max-height: none; overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 20px; background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94)); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.7); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); color: var(--pg-ink, #0e1218); padding-bottom: 0; animation: sheet-left var(--motion-normal) var(--ease-out); }
   .episode-sheet .sheet-head { flex: 0 0 auto; padding: 8px 10px 10px 18px; }
   /* Round 54 (G1) — the EPISODES · <n> eyebrow: small-caps 10.5px/700 with
      1.6px tracking at 45% white (the same eyebrow typography the popover
      sheets carry — one visual language). */
-  .episode-sheet .sheet-head .eyebrow { color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
+  .episode-sheet .sheet-head .eyebrow { color: var(--pg-ink-deep, #8b95a3); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   /* Round 54 (G1) — the close button styled like the popover close (a 30px
      rounded square on the translucent white surface). */
-  .episode-sheet .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.06); cursor: pointer; }
-  .episode-sheet .close-button:hover, .episode-sheet .close-button:focus-visible { background: rgba(255, 255, 255, 0.12); color: #fff; }
-  .episode-sheet .close-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .episode-sheet .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: var(--pg-ink, #0e1218); background: rgba(12, 16, 24, 0.06); cursor: pointer; }
+  .episode-sheet .close-button:hover, .episode-sheet .close-button:focus-visible { background: rgba(12, 16, 24, 0.12); }
+  .episode-sheet .close-button:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
   .episode-sheet .sheet-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; padding-bottom: max(14px, env(safe-area-inset-bottom)); gap: 0; }
   /* Round 54 (G1) — the episode rows: ≥64px tall, 24px number badge in a
      rounded square, 15px/600 white title + 12.5px tertiary meta, hover =
      a quiet white wash, hairline dividers BETWEEN rows (not boxes). */
-  .episode-sheet .sheet-list .sheet-option { position: relative; display: flex; align-items: center; gap: 12px; min-height: 64px; border: 0; border-radius: 12px; padding: 10px 12px; color: var(--ink-soft); background: transparent; }
-  .episode-sheet .sheet-list .sheet-option + .sheet-option { box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.08); }
-  .episode-sheet .sheet-list .sheet-option:hover, .episode-sheet .sheet-list .sheet-option:focus-visible { border-color: transparent; background: rgba(255, 255, 255, 0.05); }
-  .episode-sheet .sheet-list .sheet-option.active { background: rgba(255, 255, 255, 0.08); }
-  .episode-sheet .sheet-list .sheet-option.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: #fff; }
-  .episode-sheet .sheet-list .sheet-option strong { display: block; color: #fff; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .episode-sheet .sheet-list .sheet-option small { display: block; margin-top: 2px; color: var(--pl-ink-3, rgba(255, 255, 255, 0.58)); font-size: 12.5px; }
-  .episode-number { flex: 0 0 24px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--pl-ink-3, rgba(255, 255, 255, 0.58)); background: rgba(255, 255, 255, 0.06); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12px; font-weight: 600; }
+  .episode-sheet .sheet-list .sheet-option { position: relative; display: flex; align-items: center; gap: 12px; min-height: 64px; border: 0; border-radius: 12px; padding: 10px 12px; color: var(--pg-ink, #0e1218); background: transparent; }
+  .episode-sheet .sheet-list .sheet-option + .sheet-option { box-shadow: 0 -1px 0 var(--pg-line-soft, rgba(12, 16, 24, 0.07)); }
+  .episode-sheet .sheet-list .sheet-option:hover, .episode-sheet .sheet-list .sheet-option:focus-visible { border-color: transparent; background: rgba(12, 16, 24, 0.06); }
+  .episode-sheet .sheet-list .sheet-option.active { background: rgba(255, 77, 125, 0.13); }
+  .episode-sheet .sheet-list .sheet-option.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: var(--pg-accent, #ff4d7d); }
+  .episode-sheet .sheet-list .sheet-option strong { display: block; color: var(--pg-ink, #0e1218); font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .episode-sheet .sheet-list .sheet-option small { display: block; margin-top: 2px; color: var(--pg-ink-dim, #5b6573); font-size: 12.5px; }
+  .episode-number { flex: 0 0 24px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--pg-ink-dim, #5b6573); background: rgba(12, 16, 24, 0.06); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12px; font-weight: 600; }
   .episode-copy { min-width: 0; flex: 1; }
-  .now-playing-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px rgba(255, 255, 255, 0.65); }
-  /* Part 5 — the mockup's image-card episode row: still image (16:9) on the
-     left, title + meta + 2-line overview on the right. The ACTIVE episode is
-     full opacity with a light border; the rest are faded/dimmed. */
-  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px; border-radius: 12px; opacity: 0.55; transition: opacity 0.18s var(--ease-out, ease-out); }
-  .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06); }
-  .episode-sheet .sheet-option.episode-row:hover { opacity: 0.9; }
-  .episode-still { flex: 0 0 auto; width: clamp(96px, 26%, 160px); aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, 0.05); }
+  .now-playing-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--pg-accent, #ff4d7d); box-shadow: 0 0 8px rgba(255, 77, 125, 0.65); }
+  /* Fix 1 — the image-card episode row: fixed geometry (no overlap). The
+     still is a FIXED 96×54 box (16:9, flex:0 0 auto, never grows). The copy
+     column has min-width:0 so the text ellipsises. Title = 1 line ellipsis;
+     meta = 1 line; overview = 2 lines clamped. Active = full opacity +
+     accent border; inactive = dimmed but readable (opacity:0.7, never
+     dark-on-dark). */
+  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; }
+  .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 77, 125, 0.35); background: rgba(255, 77, 125, 0.06); }
+  .episode-sheet .sheet-option.episode-row:hover { opacity: 0.95; }
+  .episode-still { flex: 0 0 96px; width: 96px; height: 54px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 24, 0.06); }
   .episode-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 4px; font-size: 12px; line-height: 1.45; color: rgba(255, 255, 255, 0.55); }
+  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--pg-ink-dim, #5b6573); }
   @keyframes sheet-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
   /* Round 59 (K2) — the source sheet's RIGHT-side entry (the episode sheet's
      sheet-left twin) — global, because the source sheet is the right drawer

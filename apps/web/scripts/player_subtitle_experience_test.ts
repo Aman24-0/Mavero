@@ -219,7 +219,7 @@ ok(read('src/lib/components/player/ServerSheet.svelte').includes('Source default
   // actionable controls (z-index 10/12).
   ok(/\.message-card, \.completion-card \{ position: absolute; z-index: 7; right: 50%; bottom: 50%;/.test(shell), '3z10. error/completion cards stay centered (unchanged semantics)');
   const loadingRule = shell.slice(shell.indexOf('.spinner-layer {'));
-  ok(/\.spinner-layer \{[^}]*display: grid; place-items: center;/.test(shell), '3z11. Part 2 — the spinner-layer is CENTERED (grid place-items) + borderless (no card box)')
+  ok(/\.spinner-layer \{[^}]*display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px;/.test(shell), '3z11. Fix 3 — the spinner-layer is ONE centred flex column (ring + fixed 13px gap + label) + borderless (no card box)')
   ok(/z-index: 7;/.test(loadingRule), '3z11b. the loading layer z-index stays at 7 — above the media surface, below the actionable controls');
   // The spinner is a clean compact ring — round 54 (G3): 22px, 2px stroke,
   // WHITE leading edge (the glassy card's white-on-black language).

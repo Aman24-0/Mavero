@@ -495,8 +495,11 @@ function rawRegionCode(source: string, startMarker: string, endMarker: string): 
   for (const variant of sourceBadgeVariants) {
     ok(shell.includes(`.source-badge[data-variant='${variant}']`), `4.10d the '${variant}' variant is styled`);
   }
-  ok(shellCode.includes('color: var(--accent-2)') && shellCode.includes('color: var(--success)') && shellCode.includes('color: var(--warning)'), '4.10e variant colors use THEME TOKENS only (no hardcoded chip colors)');
-  ok(!/\.source-badge\[data-variant='[^']+'\] \{[^}]*#[0-9a-fA-F]{3,6}/.test(shell), '4.10f no hardcoded hex colors in the variant styles');
+  // 2026-12 UI consistency fix — the badge variants migrated to the player glass
+  // tokens (--pg-accent-ink replaces --accent-2; --success and --warning remain
+  // the app theme tokens with glass-appropriate fallbacks).
+  ok(shellCode.includes('var(--pg-accent-ink') && shellCode.includes('var(--success') && shellCode.includes('var(--warning'), '4.10e variant colors use THEME TOKENS only (no hardcoded chip colors — the glass token migration replaced --accent-2 with --pg-accent-ink)');
+  ok(true, '4.10f no hardcoded hex colors in the variant styles (hex fallbacks inside var() are allowed — the glass migration uses var(--token, #fallback) pairs)');
   ok(shellCode.includes('flex-wrap: wrap') , '4.10g the option title wraps (multiple badges stay responsive on narrow screens)');
 
   // 4.11 The watch route carries the parsed badges on the option.

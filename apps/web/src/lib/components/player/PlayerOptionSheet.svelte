@@ -128,23 +128,22 @@
   .option-sheet-overlay { position: absolute; z-index: 20; inset: 0; background: transparent; pointer-events: auto; }
   .player-option-sheet { pointer-events: auto; }
   .player-option-sheet {
-    /* Round 50 — the popoverAnchor action owns position/left/top (fixed,
-       viewport-clamped); this rule owns the SURFACE only.
-       Round 54 (G2) — the surface joins the glassy visual language of the
-       episode sheet (G1): background rgba(16,16,18,0.92), ONE backdrop blur
-       (24px), 1px rgba(255,255,255,0.12) border, layered shadow — the
-       episode sheet and the server sheet share ONE glassy look. */
+    /* Fix 5 — joins the player glass language: light translucent surface,
+       blurred, dark ink, hairline border, same radius/shadow as the other
+       sheets. */
     position: fixed;
     z-index: 21;
     width: min(420px, calc(100vw - 24px));
     max-height: min(70dvh, 560px);
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 16px;
-    background: rgba(16, 16, 18, 0.92);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 48px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.32);
-    backdrop-filter: blur(24px);
+    border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1));
+    border-radius: 20px;
+    background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94));
+    box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px));
+    -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px));
+    color: var(--pg-ink, #0e1218);
     transform-origin: var(--popover-origin, center);
     animation: option-sheet-pop 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
@@ -167,12 +166,10 @@
   /* Round 56 — when the eyebrow is hidden (server sheet), the close button
      must stay top-right (space-between would push it to the left). */
   .sheet-head.no-eyebrow { justify-content: flex-end; }
-  .sheet-head .eyebrow { color: rgba(255, 255, 255, 0.45); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
-  .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.06); cursor: pointer; }
-  .close-button:hover, .close-button:focus-visible { background: rgba(255, 255, 255, 0.12); color: #fff; }
-  /* Round 51 (Phase 4 — keyboard focus): the close control joins the focus
-     ring system (2px solid white, 2px offset, the element's own radius). */
-  .close-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .sheet-head .eyebrow { color: var(--pg-ink-deep, #8b95a3); font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
+  .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: var(--pg-ink, #0e1218); background: rgba(12, 16, 24, 0.06); cursor: pointer; }
+  .close-button:hover, .close-button:focus-visible { background: rgba(12, 16, 24, 0.12); }
+  .close-button:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
   .sheet-body { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 12px max(14px, env(safe-area-inset-bottom)); }
   /* Round 54 (B2) — fixed body: the body becomes a non-scrolling flex container
      so a child (the server two-pane) can own the scrolling. The rail and the
@@ -209,10 +206,10 @@
      hairline border bumps. (The token-driven chip surfaces + ink follow the
      shell root's preference overrides.) */
   @media (prefers-reduced-transparency: reduce) {
-    .player-option-sheet { background: rgba(20, 20, 23, 0.98); backdrop-filter: none; }
+    .player-option-sheet { background: rgba(250, 250, 252, 0.98); backdrop-filter: none; }
   }
   @media (prefers-contrast: more) {
-    .player-option-sheet { border-color: rgba(255, 255, 255, 0.28); }
+    .player-option-sheet { border-color: rgba(12, 16, 24, 0.28); }
   }
   @media (prefers-reduced-motion: reduce) {
     /* Round 51 (Phase 4): no SCALE under reduced motion — the open animation

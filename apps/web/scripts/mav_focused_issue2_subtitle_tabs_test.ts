@@ -154,7 +154,7 @@ console.log('\n7 — tab styling respects Mavero dark/cinematic surface + safe-a
   ok(sheet.includes('.tab {') && sheet.includes('.tab-row {'), '7a. tab + tab-row styles are defined');
   ok(sheet.includes('.tab-panel {'), '7b. tab-panel container style is defined');
   // The tab styling uses the existing accent + muted colors (no new palette introduced).
-  ok(sheet.includes('var(--accent)') && sheet.includes('var(--accent-soft)'), '7c. tab styling uses the existing accent vars');
+  ok(sheet.includes('var(--pg-accent') || sheet.includes('var(--pg-accent-ink'), '7c. Fix 2 — the subtitle sheet uses the player glass accent tokens (replacing the old --accent/--accent-soft)');
   // The sheet's body keeps its existing safe-area + scroll behavior (provided by PlayerOptionSheet).
   const optionSheet = readCode('src/lib/components/player/PlayerOptionSheet.svelte');
   ok(optionSheet.includes('env(safe-area-inset-bottom)'), '7d. PlayerOptionSheet retains safe-area-inset-bottom');

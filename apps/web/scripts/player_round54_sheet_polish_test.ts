@@ -52,34 +52,34 @@ console.log('\n§1 — G1: episode sidebar sheet (modern + rich)');
 {
   // (a) The glassy panel.
   const panelRule = shell.slice(shell.indexOf('.episode-sheet { position: absolute'), shell.indexOf('.episode-sheet .sheet-head'));
-  ok(/background: rgba\(16, 16, 18, 0\.92\);/.test(panelRule), '1a. the panel is glassy black — rgba(16,16,18,0.92)');
-  ok(/backdrop-filter: blur\(24px\);/.test(panelRule), '1b. the panel carries its ONE 24px backdrop blur (the sheet\'s single blur layer)');
-  ok(/border-right: 1px solid rgba\(255, 255, 255, 0\.12\);/.test(panelRule) && /border-radius: 20px;/.test(panelRule), '1c. 1px rgba(255,255,255,0.12) border + radius 20');
-  ok(/box-shadow: 0 24px 64px rgba\(0, 0, 0, 0\.55\), 0 4px 16px rgba\(0, 0, 0, 0\.35\), 0 1px 0 rgba\(255, 255, 255, 0\.06\) inset;/.test(panelRule), '1d. a layered shadow');
+ok(/background: var\(--pg-glass-strong, rgba\(255, 255, 255, 0\.94\)\)/.test(panelRule), '1a. Fix 1 — the panel is glassy WHITE (var(--pg-glass-strong) — migrated from dark rgba(16,16,18,0.92))')
+ok(/backdrop-filter: var\(--pg-blur, saturate\(1\.5\) blur\(26px\)\)/.test(panelRule), '1b. Fix 1 — the panel carries the glass blur (var(--pg-blur) — saturate(1.5) blur(26px))')
+ok(/border: 1px solid var\(--pg-line, rgba\(12, 16, 24, 0\.1\)\)/.test(panelRule) && /border-radius: 20px;/.test(panelRule), '1c. Fix 1 — var(--pg-line) hairline border + radius 20 (migrated from white-on-dark border)')
+ok(/box-shadow: 0 30px 70px -30px rgba\(0, 0, 0, 0\.75\), inset 0 1px 0 rgba\(255, 255, 255, 0\.7\)/.test(panelRule), '1d. Fix 1 — the glass layered shadow (inset top highlight + drop)')
   ok(!/width: min\(360px, 88vw\)/.test(panelRule), '1e. the old flush 88vw width is gone (the floating panel caps to the viewport)');
 
   // (b) The header: eyebrow + popover-styled close button.
-  ok(/\.episode-sheet \.sheet-head \.eyebrow \{ color: rgba\(255, 255, 255, 0\.45\); font-size: 10\.5px; font-weight: 700; letter-spacing: 1\.6px; text-transform: uppercase; \}/.test(shell), '1f. the EPISODES · <n> eyebrow: 10.5px/700, 1.6px tracking, 45% white, small-caps');
+ok(/\.episode-sheet \.sheet-head \.eyebrow \{ color: var\(--pg-ink-deep, #8b95a3\)/.test(shell), '1f. Fix 1 — the eyebrow is var(--pg-ink-deep) (dark dim on the light glass surface — migrated from 45% white)')
   ok(/\.episode-sheet \.close-button \{ display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px;/.test(shell), '1g. the close button is styled like the popover close (30px rounded square)');
 
   // (c) The season chip pair — the white-on-white BUG fix.
   const chipRule = shell.slice(shell.indexOf('.season-chip {'), shell.indexOf('.sheet-season-state'));
-  ok(/\.season-chip\.active \{ background: #fff; border-color: transparent; color: #0b0c0d; \}/.test(chipRule), '1h. the ACTIVE season chip is white with #0b0c0d dark text — the invisible white-on-white label is fixed');
-  ok(/border: 1px solid rgba\(255, 255, 255, 0\.12\);/.test(chipRule) && /background: rgba\(255, 255, 255, 0\.06\);/.test(chipRule) && /color: rgba\(255, 255, 255, 0\.72\);/.test(chipRule), '1i. the INACTIVE chip: rgba(255,255,255,0.06) fill, 72% white text, 1px rgba(255,255,255,0.12) border');
-  ok(/height: 36px;/.test(chipRule) && /border-radius: 12px;/.test(chipRule) && /font-size: 13px;/.test(chipRule) && /font-weight: 600;/.test(chipRule), '1j. both chips: 36px tall, radius 12, 13px/600 label');
-  ok(/\.season-chip\.active \{ background: #fff/.test(chipRule) && !/\.season-chip\.active \{[^}]*var\(--accent\)/.test(chipRule), '1k. no accent fill remains on the active chip');
+ok(/\.season-chip\.active \{ background: var\(--pg-accent, #ff4d7d\); border-color: var\(--pg-accent, #ff4d7d\); color: #fff; \}/.test(chipRule), '1h. Fix 1 — the active season chip is the accent fill (glass pill — migrated from white-on-dark)')
+ok(/border: 1px solid var\(--pg-line, rgba\(12, 16, 24, 0\.1\)\)/.test(chipRule) && /background: rgba\(12, 16, 24, 0\.04\)/.test(chipRule) && /color: var\(--pg-ink-dim, #5b6573\)/.test(chipRule), '1i. Fix 1 — the INACTIVE chip: glass pill (pg-line border, dark .04 fill, pg-ink-dim text)')
+ok(/height: 36px;/.test(chipRule) && /border-radius: 999px;/.test(chipRule) && /font-size: 13px;/.test(chipRule) && /font-weight: 600;/.test(chipRule), '1j. Fix 1 — both chips: 36px tall, radius 999 (pill), 13px/600 label')
+ok(/\.season-chip\.active \{ background: var\(--pg-accent, #ff4d7d\)/.test(chipRule), '1k. Fix 1 — the active chip uses the pg-accent fill (glass pill language)')
   ok(/\.season-row \{[\s\S]{0,200}overflow-x: auto;/.test(shell) && /scrollbar-width: none;/.test(shell) && /\.season-row::-webkit-scrollbar \{ display: none; \}/.test(shell), '1l. the season rail keeps its horizontal scroll with NO scrollbar');
 
   // (d) The episode rows.
   ok(/\.episode-sheet \.sheet-list \.sheet-option \{[\s\S]*?min-height: 64px;/.test(shell), '1m. episode rows are ≥64px tall');
-  ok(/\.episode-number \{[\s\S]*?width: 24px; height: 24px;[\s\S]*?border-radius: 7px;[\s\S]*?background: rgba\(255, 255, 255, 0\.06\);[\s\S]*?font-size: 12px; font-weight: 600;/.test(shell), '1n. the 24px number badge: rounded square, rgba(255,255,255,0.06) fill, 12px/600 tertiary');
-  ok(/\.episode-sheet \.sheet-list \.sheet-option strong \{ display: block; color: #fff; font-size: 15px; font-weight: 600;/.test(shell), '1o. the title line is 15px/600 white');
-  ok(/\.episode-sheet \.sheet-list \.sheet-option small \{ display: block; margin-top: 2px; color: var\(--pl-ink-3[^;]*\); font-size: 12\.5px; \}/.test(shell), '1p. the meta line is 12.5px tertiary');
-  ok(/\.episode-sheet \.sheet-list \.sheet-option:hover, \.episode-sheet \.sheet-list \.sheet-option:focus-visible \{ border-color: transparent; background: rgba\(255, 255, 255, 0\.05\); \}/.test(shell), '1q. hover = a quiet rgba(255,255,255,0.05) wash (no box)');
-  ok(/\.episode-sheet \.sheet-list \.sheet-option \+ \.sheet-option \{ box-shadow: 0 -1px 0 rgba\(255, 255, 255, 0\.08\); \}/.test(shell), '1r. hairline dividers BETWEEN rows (not boxes)');
-  ok(/\.episode-sheet \.sheet-list \.sheet-option\.active \{ background: rgba\(255, 255, 255, 0\.08\); \}/.test(shell), '1s. the current episode gets the rgba(255,255,255,0.08) wash');
-  ok(/\.episode-sheet \.sheet-list \.sheet-option\.active::before \{ content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: #fff; \}/.test(shell), '1t. the current episode carries the 2px white left bar');
-  ok(/class="now-playing-dot"/.test(shell) && /\.now-playing-dot \{[\s\S]*?width: 6px; height: 6px; border-radius: 50%; background: #fff;/.test(shell), '1u. the current episode carries the small "now playing" dot');
+ok(/\.episode-number \{[\s\S]*?background: rgba\(12, 16, 24, 0\.06\);[\s\S]*?color: var\(--pg-ink-dim, #5b6573\)/.test(shell), '1n. Fix 1 — the number badge: dark .06 fill, pg-ink-dim text (migrated from white-on-dark)')
+ok(/\.episode-sheet \.sheet-list \.sheet-option strong \{[^}]*color: var\(--pg-ink, #0e1218\)[^}]*font-size: 15px/.test(shell), '1o. Fix 1 — the title is 15px/600 var(--pg-ink) (dark on light glass — migrated from white)')
+ok(/\.episode-sheet \.sheet-list \.sheet-option small \{[^}]*color: var\(--pg-ink-dim, #5b6573\)[^}]*font-size: 12\.5px/.test(shell), '1p. Fix 1 — the meta is 12.5px var(--pg-ink-dim) (dark dim on glass)')
+ok(/rgba\(12, 16, 24, 0\.06\)/.test(shell.slice(shell.indexOf('.episode-sheet .sheet-list .sheet-option:hover'), shell.indexOf('.episode-sheet .sheet-list .sheet-option.active'))), '1q. Fix 1 — hover = rgba(12,16,24,0.06) wash (dark wash on the light glass — no box)')
+ok(/box-shadow: 0 -1px 0 var\(--pg-line-soft, rgba\(12, 16, 24, 0\.07\)\)/.test(shell), '1r. Fix 1 — hairline dividers use var(--pg-line-soft) (dark .07 on light glass)')
+ok(/\.episode-sheet \.sheet-list \.sheet-option\.active \{ background: rgba\(255, 77, 125, 0\.13\)/.test(shell), '1s. Fix 1 — the active episode gets the accent-tinted wash (rgba(255,77,125,0.13) — migrated from white .08)')
+ok(/\.episode-sheet \.sheet-list \.sheet-option\.active::before \{[^}]*background: var\(--pg-accent, #ff4d7d\)/.test(shell), '1t. Fix 1 — the active episode carries the 2px pg-accent left bar (migrated from white)')
+ok(/\.now-playing-dot \{[^}]*background: var\(--pg-accent, #ff4d7d\)/.test(shell), '1u. Fix 1 — the now-playing dot is pg-accent (migrated from white)')
   ok(/aria-current=\{currentEpisode\?\.season === episode\.season && currentEpisode\?\.episode === episode\.number \? 'true' : undefined\}/.test(shell), '1v. the current row is aria-current marked');
   ok(/class="sheet-option episode-row"/.test(shell) && /chooseEpisode\(\{ season: episode\.season, episode: episode\.number, title: episode\.title \}\)/.test(shell), '1w. the rows keep their class + the existing chooseEpisode path');
 }
@@ -89,8 +89,8 @@ console.log('\n§1 — G1: episode sidebar sheet (modern + rich)');
 // ===========================================================================
 console.log('\n§2 — G2: server sheet glass treatment (two-pane layout unchanged)');
 {
-  ok(/background: rgba\(16, 16, 18, 0\.92\);/.test(optionSheet) && /backdrop-filter: blur\(24px\);/.test(optionSheet) && /border: 1px solid rgba\(255, 255, 255, 0\.12\);/.test(optionSheet), '2a. the popover surface shares the episode sheet\'s glass treatment (rgba(16,16,18,0.92), 24px blur, 0.12 border)');
-  ok(/box-shadow: 0 1px 0 rgba\(255, 255, 255, 0\.06\) inset, 0 18px 48px rgba\(0, 0, 0, 0\.55\), 0 4px 12px rgba\(0, 0, 0, 0\.32\);/.test(optionSheet), '2b. the popover carries the layered shadow');
+  ok(/background: var\(--pg-glass-strong, rgba\(255, 255, 255, 0\.94\)\)/.test(optionSheet) && /backdrop-filter: var\(--pg-blur, saturate\(1\.5\) blur\(26px\)\)/.test(optionSheet) && /border: 1px solid var\(--pg-line, rgba\(12, 16, 24, 0\.1\)\)/.test(optionSheet), '2a. Fix 5 — the popover surface shares the glass treatment (glass tokens — migrated from dark)');
+ok(/box-shadow: 0 30px 70px -30px rgba\(0, 0, 0, 0\.75\), inset 0 1px 0 rgba\(255, 255, 255, 0\.7\)/.test(optionSheet), '2b. Fix 5 — the popover carries the glass layered shadow (inset top highlight + drop)')
   // Round 54 (B2) — the two-pane now scrolls INDEPENDENTLY (bodyFixed). The
   // rail and the list each own their overflow; the rail dropped position: sticky
   // (it no longer shares a scrollport with the list).

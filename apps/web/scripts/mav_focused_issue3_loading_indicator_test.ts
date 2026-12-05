@@ -61,7 +61,7 @@ const viewport = readCode('src/lib/components/player/PlayerViewport.svelte');
 console.log('\n1 — loading-card is CENTERED in the playback viewport (no arbitrary top offset)');
 {
   const loadingRule = shell.slice(shell.indexOf('.spinner-layer {'));
-  ok(/\.spinner-layer \{[^}]*display: grid; place-items: center;/.test(shell) && !/\.loading-card \{/.test(shell), '1a. Part 2 — the spinner-layer is centered (grid place-items); the bordered loading-card is retired')
+  ok(/\.spinner-layer \{[^}]*display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px;/.test(shell) && !/\.loading-card \{/.test(shell), '1a. Fix 3 — the spinner-layer is ONE centred flex column (ring + gap + label); the bordered loading-card is retired')
   ok(!/top: max\(14px, env\(safe-area-inset-top\)\)/.test(loadingRule), '1b. the loading-card no longer uses the arbitrary top: max(14px, env(safe-area-inset-top)) offset');
   ok(!/transform: translateX\(-50%\)/.test(loadingRule), '1c. the loading-card no longer uses the horizontal-only translateX(-50%) transform (which produced the top-center placement)');
 }
