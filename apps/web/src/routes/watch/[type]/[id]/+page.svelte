@@ -229,7 +229,7 @@
       })
       .map((entry) => entry.option);
   })();
-  $: episodes = (data.episodes ?? []).map((candidate) => ({ id: candidate.id, number: candidate.number, season: candidate.season, title: candidate.title, overview: candidate.overview, runtime: candidate.runtime, still: candidate.still })) satisfies PlayerEpisode[];
+  $: episodes = (data.episodes ?? []).map((candidate) => ({ id: candidate.id, number: candidate.number, season: candidate.season, title: candidate.title, overview: candidate.overview, runtime: candidate.runtime, still: candidate.still, airDate: candidate.airDate })) satisfies PlayerEpisode[];
   // TV PLAY CRASH FIX: while the TV bootstrap is in flight (or has failed)
   // `item` is undefined — a null-safe placeholder keeps the PlayerContentContext
   // type satisfied; PlayerShell only renders once a REAL item exists.
@@ -237,7 +237,7 @@
   // ALREADY loaded pass straight through the content context (no new fetch);
   // the shell joins them into the player's metaLine (year · genres · runtime).
   $: playerContent = item
-    ? ({ id: item.id, tmdbId: item.externalIds?.tmdb, type: contentType, title: item.title, poster: item.poster, backdrop: item.backdrop, year: item.year, genres: item.genres, runtime: item.runtime, overview: item.description })
+    ? ({ id: item.id, tmdbId: item.externalIds?.tmdb, type: contentType, title: item.title, poster: item.poster, backdrop: item.backdrop, year: item.year, genres: item.genres, runtime: item.runtime, overview: item.description, rating: item.rating })
     : ({ id: '', type: contentType, title: '' });
 
   // Deep-audit Section 4: the progress/favorite SNAPSHOT carries the anime
@@ -1188,7 +1188,7 @@
   let lastRequestedSheetSeason: number | null = null;
   const seasonEpisodesCache = new Map<number, PlayerEpisode[]>();
 
-  function mapSeasonEpisodes(episodes: Array<{ id: string; number: number; season: number; title: string; overview?: string; runtime?: string; still?: string }>): PlayerEpisode[] {
+  function mapSeasonEpisodes(episodes: Array<{ id: string; number: number; season: number; title: string; overview?: string; runtime?: string; still?: string; airDate?: string }>): PlayerEpisode[] {
     return episodes.map((episode) => ({
       id: episode.id,
       number: episode.number,
@@ -1197,6 +1197,7 @@
       overview: episode.overview,
       runtime: episode.runtime,
       still: episode.still,
+      airDate: episode.airDate,
     }));
   }
 

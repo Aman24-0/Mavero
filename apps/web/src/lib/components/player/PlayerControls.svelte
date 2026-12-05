@@ -47,6 +47,9 @@
   // v3 states: "buffering — smaller ring, seek disabled". The shell passes
   // its live buffering state; the timeline and the ±10 s buttons stand down.
   export let buffering = false;
+  // Part 9 — true while a CENTRE overlay/card is on screen (loading, buffering,
+  // error, ended). The centre transport (play + skip-10) yields to it.
+  export let centreOverlayActive = false;
   // svelte-ignore export_let_unused -- accepted for API compatibility with the shell's prop wiring; the v3 chrome opens sheets by click only (the hover-chip system is retired with the chips).
   export let gestureActive = false;
   export let muted = false;
@@ -83,8 +86,10 @@
   export let servers: PlayerServerOption[] = [];
   export let selectedServer = '';
   export let onServer: (url: string) => void = () => {};
-  // v3 — the SERVER column: the watch route's sourceOptions (providers) +
-  // the shell's EXISTING chooseSource path (re-resolve on switch).
+  // v3 Part 1 — the SERVER column shows ADAPTERS (from servers[].server),
+  // not providers. Provider switching (native ⇄ embed) lives in the shell's
+  // right-side source chip + its source sheet — NOT in PlayerControls.
+  // svelte-ignore export_let_unused -- retained for API compatibility with the shell's prop wiring; the v3 server sheet derives adapters from `servers` directly.
   export let sourceOptions: PlayerSourceOption[] = [];
   export let activeSourceId = '';
   export let onChooseSource: (sourceId: string, variant?: string) => void = () => {};
@@ -122,6 +127,9 @@
   export let overview = '';
   export let resumeLabel = '';
   export let onResume: (() => void) | null = null;
+  // Part 4 — the TMDB title logo URL (transparent PNG). Rendered as the
+  // paused-card title; falls back to the styled text title when empty.
+  export let titleLogoUrl = '';
   // Round 51 — paused/auto Up-next card.
   export let upNext: { still: string; title: string; season: number; episode: number } | null = null;
   export let onUpNext: (() => void) | null = null;
@@ -131,7 +139,7 @@
   export let skipIntroEnabled = false;
   export let onSkipIntroToggle: (value: boolean) => void = () => {};
 
-  const UP_NEXT_REMAINING_S = 180;
+  const UP_NEXT_REMAINING_S = 120; // Part 12 — the up-next card appears only in the LAST 2 MINUTES (120s).
   $: upNextAutoOpen = playing && upNext !== null && openSheet === null && !locked && safeDuration > 0 && safeDuration - currentTime <= UP_NEXT_REMAINING_S;
 
   // ----- Sheet state -----
@@ -264,9 +272,16 @@
   // list; switching servers updates it the moment the engine re-reports.
   let serverKind: 'split' | 'hls';
   $: serverKind = audioTracks.length > 1 ? 'hls' : 'split';
+  // Part 1 — the pill name is the ADAPTER of the currently-playing source
+  // row (servers[].server: Vidsrc, Vidstream, VidCat, …). Falls back to the
+  // provider name (activeSourceOption) when no adapter is resolved yet, then
+  // to 'Server'. NEVER 'DirectStream' (that is the native player name).
   $: activeSourceOption = sourceOptions.find((option) => option.id === activeSourceId) ?? null;
-  $: pillServerName = activeSourceOption?.name || (selectedServer && servers.find((server) => server.url === selectedServer)?.label) || 'Server';
-  $: pillStatusClass = activeSourceOption?.status === 'experimental' || activeSourceOption?.status === 'maintenance' ? 'warn' : activeSourceOption?.status === 'disabled' || activeSourceOption?.status === 'retired' ? 'off' : '';
+  $: pillServerName = (selectedServer && servers.find((server) => server.url === selectedServer)?.server) || activeSourceOption?.name || 'Server';
+  // No per-adapter status data exists on servers entries — the pill dot is
+  // green (ok) while a source is selected; the provider status is not
+  // surfaced here (it lives on the right-side embed-provider sheet).
+  $: pillStatusClass = '';
   $: pillServerEntry = servers.find((server) => server.url === selectedServer) ?? servers[0];
   $: pillLanguage = pillServerEntry?.language ?? pillServerEntry?.label ?? '';
   $: pillMeta = [pillLanguage, qualityButtonLabel || 'Auto'].filter(Boolean).join(' · ');
@@ -290,14 +305,17 @@
   <!-- Round 51 — PAUSED ZONE: the paused metadata card + Up-next card render
        while settled-paused. The v3 chrome STAYS visible while paused
        (concept v3), so the zone lifts the card above the bottom bar. -->
-  {#if pausedSettled && !locked && safeDuration > 0 && ((title || metaLine || overview) || upNext)}
+  <!-- Round 51 — PAUSED ZONE: the paused metadata card renders while
+       settled-paused. Part 11 — NO up-next card while paused (the up-next is
+       PLAYING-only, last 2 minutes — see the auto instance below). The v3
+       chrome stays visible while paused (concept rule). -->
+  {#if pausedSettled && !locked && safeDuration > 0 && (titleLogoUrl || title || metaLine || overview)}
     <div class="paused-zone">
-      {#if upNext}
-        <PlayerUpNextCard {upNext} onUpNext={onUpNext} />
-      {/if}
       {#if title || metaLine || overview}
         <div class="paused-card">
-          {#if title}<div class="paused-title">{title}</div>{/if}
+          {#if titleLogoUrl}
+          <img class="paused-logo" src={titleLogoUrl} alt={title} />
+        {:else if title}<div class="paused-title">{title}</div>{/if}
           {#if metaLine}<div class="paused-meta">{metaLine}</div>{/if}
           {#if overview}<p class="paused-overview">{overview}</p>{/if}
           {#if onResume}
@@ -337,6 +355,11 @@
 
   <!-- CENTRE transport: back-10 · play/pause (large white circle) ·
        forward-10. Works while casting too (routed to the receiver). -->
+  <!-- Part 11 — while paused the centre transport is HIDDEN (no big centre
+       play button). The user resumes by tapping the video or the Resume pill
+       on the metadata card. Part 9 — the transport also yields to any centre
+       overlay (loading/buffering/error/ended). -->
+  {#if !pausedSettled && !centreOverlayActive}
   <div class="transport" aria-hidden={false}>
     <button class="tbtn skip" type="button" aria-label="Seek backward 10 seconds" aria-keyshortcuts="ArrowLeft" disabled={buffering} onclick={() => onStep(-10)}>
       <RotateCcwSquare size={24} strokeWidth={1.8} aria-hidden="true" />
@@ -350,6 +373,7 @@
       <span class="num" aria-hidden="true">10</span>
     </button>
   </div>
+  {/if}
 
   <!-- BOTTOM bar: play · volume (slider on hover) · current time · progress ·
        remaining/total time · settings gear · fullscreen. -->
@@ -363,7 +387,11 @@
         <button class="ib" type="button" aria-label={muted ? 'Unmute' : 'Mute'} onclick={onToggleMute}>
           {#if volumeIcon === 'muted'}<VolumeX size={18} strokeWidth={1.7} aria-hidden="true" />{:else if volumeIcon === 'low'}<Volume1 size={18} strokeWidth={1.7} aria-hidden="true" />{:else}<Volume2 size={18} strokeWidth={1.7} aria-hidden="true" />{/if}
         </button>
-        <div class="volume-slider">
+        <!-- Part 8 — a VERTICAL popup above the volume button (~90px tall,
+             bottom-anchored, appears on hover/focus/tap, closes on
+             mouse-leave/blur). Never overlaps the progress bar (it rises
+             upward from the button). -->
+        <div class="volume-popup">
           <input type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} oninput={handleVolume} aria-label="Volume" style={`--volume-fill: ${volumeFillPercent}%;`} />
         </div>
       </div>
@@ -400,7 +428,7 @@
 
   <!-- ===== The v3 sheets ===== -->
   {#if openSheet === 'servers'}
-    <ServerSheet {sourceOptions} activeSourceId={activeSourceId} onChooseSource={onChooseSource} {servers} {selectedServer} onServer={chooseServer} {qualityOptions} {qualityMode} onChooseQuality={chooseQuality} {serverKind} anchor={serverPillAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
+    <ServerSheet {servers} {selectedServer} onServer={chooseServer} {qualityOptions} {qualityMode} onChooseQuality={chooseQuality} {serverKind} anchor={serverPillAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
   {/if}
   {#if openSheet === 'settings'}
     <SettingsSheet {playbackRate} onPlaybackRate={onPlaybackRate} subtitles={subtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={subtitleNotice} onSubtitle={(url) => { onSubtitle(url); }} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={onSubtitlePreferences} onOpenAdvancedSubtitles={() => { closeMenu(); setTimeout(() => openMenu('subtitles'), 0); }} displayMode={displayMode} onDisplayMode={onDisplayMode} aspectOverride={aspectOverride} onAspectOverride={onAspectOverride} audioKind={serverKind} audioTracks={audioTracks} selectedAudioTrack={selectedAudioTrack} onAudioTrack={onAudioTrack} autoplayNext={autoplayNext} onAutoplayNext={onAutoplayNext} skipIntro={skipIntroEnabled} onSkipIntro={onSkipIntroToggle} autoQuality={autoQualityPressed} onAutoQuality={applyAutoQuality} anchor={gearAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
@@ -538,13 +566,19 @@
 
   /* Volume: the slider reveals on hover / focus-within (desktop); touch
      devices keep the mute toggle + the swipe gesture. */
+  /* Part 8 — VERTICAL volume popup: bottom-anchored above the button (~90px
+     tall), appears on hover/focus-within, closes on mouse-leave/blur. Rises
+     upward so it NEVER overlaps the progress bar. Glass surface so it reads
+     over the video. */
   .volume-wrap { position: relative; display: flex; align-items: center; }
-  .volume-slider { position: absolute; left: 38px; display: flex; align-items: center; height: 36px; width: 0; overflow: hidden; transition: width 0.22s var(--pg-ease, ease-out), opacity 0.18s var(--pg-ease, ease-out); opacity: 0; }
-  .volume-wrap:hover .volume-slider, .volume-wrap:focus-within .volume-slider { width: 80px; opacity: 1; }
-  .volume-slider input { -webkit-appearance: none; appearance: none; width: 74px; height: 4px; border-radius: 99px; background: linear-gradient(90deg, #111722 var(--volume-fill, 70%), rgba(12, 16, 24, 0.2) var(--volume-fill, 70%)); outline: none; cursor: pointer; }
-  .volume-slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #111722; border: 2px solid #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); }
-  .volume-slider input::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: #111722; }
-  .volume-slider input:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 3px; }
+  .volume-popup { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%) scale(0.96); transform-origin: bottom center; display: flex; align-items: center; justify-content: center; height: 96px; width: 36px; padding: 8px 0; border-radius: 12px; background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94)); border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.18s var(--pg-ease, ease-out), transform 0.18s var(--pg-ease, ease-out), visibility 0s linear 0.18s; }
+  .volume-wrap:hover .volume-popup, .volume-wrap:focus-within .volume-popup { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) scale(1); transition: opacity 0.18s var(--pg-ease, ease-out), transform 0.18s var(--pg-ease, ease-out), visibility 0s linear 0s; }
+  /* Vertical range: writing-mode makes the native track vertical (modern
+     browsers); direction: rtl so UP = higher volume. */
+  .volume-popup input { -webkit-appearance: none; appearance: none; writing-mode: vertical-lr; direction: rtl; width: 4px; height: 76px; border-radius: 99px; background: linear-gradient(0deg, #111722 var(--volume-fill, 70%), rgba(12, 16, 24, 0.2) var(--volume-fill, 70%)); outline: none; cursor: pointer; }
+  .volume-popup input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #111722; border: 2px solid #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); }
+  .volume-popup input::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: #111722; }
+  .volume-popup input:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 4px; }
 
   .gear { background: rgba(12, 16, 24, 0.07); }
   .gear:hover { background: rgba(12, 16, 24, 0.14); }
@@ -554,8 +588,10 @@
   .paused-zone > * { pointer-events: auto; }
   .paused-card { position: absolute; left: 0; bottom: 0; display: flex; flex-direction: column; gap: 4px; max-width: 520px; max-height: 100%; padding: 4px 10px; }
   .paused-title { font-size: clamp(19px, 2.6vw, 26px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: #fff; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55); }
+  /* Part 4 — the TMDB title logo (transparent PNG) rendered as the title. */
+  .paused-logo { max-height: clamp(48px, 9vw, 84px); max-width: min(420px, 70vw); width: auto; height: auto; object-fit: contain; filter: drop-shadow(0 2px 18px rgba(0, 0, 0, 0.55)); }
   .paused-meta { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.72); }
-  .paused-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; max-width: 60ch; margin: 4px 0 0; font-size: 12.5px; line-height: 1.55; color: rgba(255, 255, 255, 0.66); }
+  .paused-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-width: 60ch; margin: 4px 0 0; font-size: 12.5px; line-height: 1.55; color: rgba(255, 255, 255, 0.66); }
   .resume-pill { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; height: 38px; margin-top: 6px; padding: 0 18px; border: 0; border-radius: 999px; color: #101013; background: #fff; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4); transition: transform var(--pg-ease, ease-out), box-shadow var(--pg-ease, ease-out); }
   .resume-pill:hover, .resume-pill:focus-visible { transform: scale(1.02); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
   .resume-pill:active { transform: scale(0.98); }

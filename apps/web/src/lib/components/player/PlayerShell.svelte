@@ -351,19 +351,22 @@
         currentEpisode.title?.trim() ?? ''
       ].filter(Boolean).join(' · ')
     : [
+        // Part 4 — ★ rating first (TMDB vote average, one decimal), then
+        // runtime · year · genres (dot-separated, mono numerals).
+        typeof content.rating === 'number' && content.rating > 0 ? `★ ${content.rating.toFixed(1)}` : '',
+        typeof content.runtime === 'string' ? content.runtime.trim() : '',
         content.year ? String(content.year) : '',
-        Array.isArray(content.genres) ? content.genres.filter((genre) => typeof genre === 'string' && genre.trim()).join(' · ') : '',
-        typeof content.runtime === 'string' ? content.runtime.trim() : ''
+        Array.isArray(content.genres) ? content.genres.filter((genre) => typeof genre === 'string' && genre.trim()).join(' · ') : ''
       ].filter(Boolean).join(' · ');
   $: playerResumeLabel = currentTime > 1 ? `Resume ${formatPlayerTime(currentTime)}` : 'Resume';
-  // Round 51 (approved concept, Phase 3 — series context): the Up-next
-  // card's target — the episode AFTER the current one in the CURRENT
-  // season's already-loaded `episodes` list (the exact data the episode
-  // selector already holds — D3: NO new fetching, nothing invented, and
-  // nothing fabricated across seasons: the LAST episode of a season has no
-  // next). Series-type content only (series + anime carry episode lists);
-  // movies never render the card. `playNextEpisode` switches via the
-  // EXISTING episode-change path (chooseEpisode → onEpisodeChange).
+  /** Part 5 — format an ISO air date (YYYY-MM-DD) as "Jun 26, 2026" for the
+   *  episode image-card meta row. Returns '' for invalid/missing dates. */
+  function formatAirDate(iso: string | undefined): string {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
   function findNextEpisode(): PlayerEpisode | null {
     const current = currentEpisode;
     if (!current) return null;
@@ -397,6 +400,10 @@
   // root that letterboxes the direct video to the chosen aspect (CSS-only;
   // embeds are untouched). Default 'original' = native aspect, no letterbox.
   let aspectOverride: 'original' | '16/9' | '4/3' | '2.39/1' = 'original';
+  // Part 4 — the TMDB title logo URL (transparent PNG), fetched client-side
+  // from the cached backend route on mount. null until the fetch resolves
+  // (or when no logo exists). Passed to PlayerControls for the paused card.
+  let titleLogoUrl: string | null = null;
   // Player v3 — the bound PlayerControls instance: the S-key and the error
   // banner's "Switch source" action open the v3 SERVER SHEET, which lives
   // inside the direct-source chrome (PlayerControls).
@@ -791,6 +798,13 @@
   let everResolvedSource = false;
   $: if (source) everResolvedSource = true;
   $: effectiveState = resolving ? (everResolvedSource ? 'switching-source' : 'resolving') : resolutionError ? resolutionKind : state;
+  // Part 3 — the error overlay names the adapter/provider that stopped
+  // responding: the adapter of the currently-selected server URL (direct),
+  // else the active provider name, else a generic "This source".
+  $: errorServerName = (servers.find((entry) => entry.url === selectedServer)?.server) || activeSourceOption?.name || 'This source';
+  // Part 9 — true while a CENTRE overlay/card is on screen (loading, buffering,
+  // error, ended). The centre transport (play + skip-10) yields to it.
+  $: centreOverlayActive = effectiveState === 'preparing' || effectiveState === 'resolving' || effectiveState === 'switching-source' || effectiveState === 'embed-loading' || state === 'buffering' || state === 'completed' || effectiveState === 'error' || effectiveState === 'provider-error' || effectiveState === 'source-unavailable' || effectiveState === 'unsupported-format' || effectiveState === 'embed-unavailable' || effectiveState === 'title-unavailable' || Boolean(resolutionError) || Boolean(fatalError);
   // Round 52 (F1) — the shell's EXISTING source/quality/audio/server switching
   // flag: exactly the condition that drives the single loading card (the
   // markup below). Passed to PlayerControls as its `switching` prop so the
@@ -1562,6 +1576,17 @@
     // Player startup instrumentation: the shell is visible. Measured spans
     // are DEV-only logged; marks remain inspectable in production.
     markPlayerMilestone('mavero:shell');
+    // Part 4 — fetch the TMDB title logo (transparent PNG) from the cached
+    // backend route. The paused metadata card renders it as the title; a null
+    // response falls back to the styled text title. Fail-open: a network
+    // error leaves titleLogoUrl null (text fallback).
+    if (browser && content.tmdbId) {
+      const type = content.type === 'series' || content.type === 'anime' ? 'tv' : 'movie';
+      fetch(`/api/content/logo?tmdb=${encodeURIComponent(content.tmdbId)}&type=${type}`, { headers: { accept: 'application/json' } })
+        .then((response) => (response.ok ? response.json() : { url: null }))
+        .then((payload: { url?: string | null }) => { if (payload?.url) titleLogoUrl = payload.url; })
+        .catch(() => { /* fail open — text fallback */ });
+    }
     measurePlayerStartup();
     // Round 53 (F4) — autoplay-on-open bookkeeping: the open timestamp arms
     // the "user pause within the first second" window, and an explicit
@@ -3345,30 +3370,21 @@
     {/if}
 
     {#if resolutionError || fatalError || effectiveState === 'error' || effectiveState === 'provider-error' || effectiveState === 'source-unavailable' || effectiveState === 'unsupported-format' || effectiveState === 'embed-unavailable' || effectiveState === 'title-unavailable'}
-      <div class="message-card" role="alert">
-        <div class="message-icon"><AlertTriangle size={17} /></div>
-        <div>
-          {#if resolutionKind === 'title-unavailable'}
-            <!-- Player UI V2 (Part 1, Phase 1C): the resolver CONFIRMED the title
-                 does not exist on the selected source (TITLE_NOT_AVAILABLE — a
-                 verified missing-title contract, NEVER a generic HTTP/empty/
-                 unknown failure). The heading names the source and the primary
-                 action is choosing another one. Retry stays available but
-                 secondary — retry behavior is preserved, not removed. -->
-            <strong>Title not available on {resolutionSourceName || 'this source'}.</strong>
-            <p>{resolutionError || fatalError || 'Choose another source to keep watching.'}</p>
-          {:else}
-            <strong>This source isn't available.</strong>
-            <p>{resolutionError || fatalError || 'Choose another source or try again.'}</p>
-          {/if}
-        </div>
-        <div class="message-actions">
-          {#if resolutionKind === 'title-unavailable'}
-            {#if sourceOptions.length}<button class="small-button" type="button" aria-label="Switch source" onclick={(event) => openServerOrSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={14} /> Switch source</button>{/if}
-            <button class="small-button secondary" type="button" aria-label="Try again" onclick={retry}><RotateCcw size={14} /> Try again</button>
-          {:else}
-            <button class="small-button" type="button" aria-label="Retry this source" onclick={retry}><RotateCcw size={14} /> Retry this source</button>{#if sourceOptions.length}<button class="small-button secondary" type="button" aria-label="Switch source" onclick={(event) => openServerOrSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={14} /> Switch source</button>{/if}
-          {/if}
+      <!-- Part 3 — the mockup's error overlay: a small circular mark (pink
+           tint, warning glyph), "This source isn't playing", a one-line
+           reason, and two buttons (primary pink "Retry this source" + outline
+           "Switch source"). "Switch source" opens the TOP-LEFT SERVER SHEET
+           (adapters) for direct sources, the provider sheet for embeds. Retry
+           is non-destructive (no reload, position preserved). -->
+      <div class="error-overlay" role="alert">
+        <div class="error-card">
+          <span class="error-mark" aria-hidden="true"><AlertTriangle size={21} strokeWidth={1.8} /></span>
+          <h3 class="error-title">This source isn't playing</h3>
+          <p class="error-reason">{resolutionKind === 'title-unavailable' ? `${resolutionSourceName || 'This source'} doesn't have this title. Your position is saved — try another source.` : `${errorServerName} stopped responding. Your position is saved — retry this source, or switch to another one.`}</p>
+          <div class="error-actions">
+            <button type="button" class="error-button primary" aria-label="Retry this source" onclick={retry}><RotateCcw size={14} /> Retry this source</button>
+            {#if sourceOptions.length}<button type="button" class="error-button" aria-label="Switch source" onclick={(event) => openServerOrSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={14} /> Switch source</button>{/if}
+          </div>
         </div>
       </div>
     {:else if state === 'completed'}
@@ -3385,15 +3401,17 @@
           {/if}
         </div>
       </div>
-    {:else if effectiveState === 'preparing' || effectiveState === 'resolving' || effectiveState === 'switching-source' || effectiveState === 'embed-loading'}
-      <!-- Player v3 (states): loading — the concept's DUAL-RING spinner with
-           the honest status copy (Preparing stream / Switching source…). -->
-      <div class="loading-card" role="status"><div class="loading-rings" aria-hidden="true"><span></span><span></span></div><span class="loading-copy"><strong>{effectiveState === 'switching-source' ? 'Switching source…' : effectiveState === 'embed-loading' ? 'Starting your stream…' : 'Preparing stream'}</strong><small>{resolutionMessage || (effectiveState === 'embed-loading' ? 'Loading provider embed…' : 'Preparing playback…')}</small></span></div>
-    {:else if state === 'buffering'}
-      <!-- Player v3 (states): buffering — the concept's SMALLER ring over the
-           stage (seek stands down; the single coherent presentation replaces
-           the viewport's corner label). -->
-      <div class="buffering-card" role="status" aria-live="polite"><div class="loading-rings small" aria-hidden="true"><span></span><span></span></div><span class="buffering-label">Buffering</span></div>
+    {:else if effectiveState === 'preparing' || effectiveState === 'resolving' || effectiveState === 'switching-source' || effectiveState === 'embed-loading' || state === 'buffering'}
+      <!-- Part 2 — the mockup's BORDERLESS spinner: NO card box, NO border —
+           just a centred two-arc spinner (one white arc, one pink arc, ~54px;
+           ~38px for buffering) with a small mono, letter-spaced label
+           underneath, over a soft radial darkening of the video. Same element,
+           different label + slightly smaller ring for buffering. The old
+           bordered loading-card / buffering-card styles are retired. -->
+      <div class="spinner-layer" role="status" aria-live="polite">
+        <div class="spinner-ring" class:small={state === 'buffering'} aria-hidden="true"><span></span><span></span></div>
+        <span class="spinner-label">{state === 'buffering' ? 'Buffering' : effectiveState === 'switching-source' ? 'Switching source' : effectiveState === 'embed-loading' ? 'Starting stream' : 'Preparing stream'}</span>
+      </div>
     {/if}
     <!-- Player UI V2 (Part 1, Phase 2A): simulated BRIGHTNESS overlay — a
          Mavero-rendered black layer whose opacity follows the left-zone
@@ -3480,7 +3498,7 @@
        Subtitle menu receives native + external tracks. -->
   {#if source?.type === 'direct'}
     <div class="direct-controls-overlay" class:visible={controlsVisible}>
-      <PlayerControls bind:this={controlsComponent} playing={playing} buffering={state === 'buffering'} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} sourceOptions={sourceOptions} activeSourceId={source?.sourceId ?? ''} onChooseSource={chooseSource} autoplayNext={autoplayNext} onAutoplayNext={(value) => { autoplayNext = value; }} skipIntroEnabled={skipIntroEnabled} onSkipIntroToggle={(value) => { skipIntroEnabled = value; }} aspectOverride={aspectOverride} onAspectOverride={(value) => { aspectOverride = value; }} {displayMode} onDisplayMode={setDisplayMode} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
+      <PlayerControls bind:this={controlsComponent} playing={playing} buffering={state === 'buffering'} centreOverlayActive={centreOverlayActive} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} sourceOptions={sourceOptions} activeSourceId={source?.sourceId ?? ''} onChooseSource={chooseSource} autoplayNext={autoplayNext} onAutoplayNext={(value) => { autoplayNext = value; }} skipIntroEnabled={skipIntroEnabled} onSkipIntroToggle={(value) => { skipIntroEnabled = value; }} aspectOverride={aspectOverride} onAspectOverride={(value) => { aspectOverride = value; }} titleLogoUrl={titleLogoUrl ?? ''} {displayMode} onDisplayMode={setDisplayMode} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
     </div>
   {/if}
 
@@ -3537,7 +3555,11 @@
        running while the sheet is open. Hides with the other Mavero
        controls; never covers provider controls (it hugs the right edge and
        expands only leftward on hover). -->
-  {#if sourceOptions.length && source?.type !== 'direct'}
+  {#if sourceOptions.length}
+    <!-- Part 1: the right-side chip stays visible for EVERY source (direct +
+         embed) and opens the PROVIDER sheet (sourceOptions) — that is how the
+         user switches between the native DirectStream player and an embedded
+         provider. The top-left SERVER pill is a SEPARATE sheet (adapters). -->
     <button class="source-chip" class:visible={controlsVisible} type="button" aria-label="Choose source" aria-haspopup="dialog" onclick={(event) => openSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}>
       <span class="source-chip-label" aria-hidden="true">{activeSourceOption?.name || 'Source'}</span>
       <span class="source-chip-bar" aria-hidden="true"></span>
@@ -3624,7 +3646,19 @@
                  title + 12.5px tertiary meta, ≥64px tall, hairline dividers
                  BETWEEN rows (the current episode carries the 2px white left
                  bar + the "now playing" dot + aria-current). -->
-            <button class="sheet-option episode-row" class:active={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number} aria-current={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number ? 'true' : undefined} type="button" onclick={() => chooseEpisode({ season: episode.season, episode: episode.number, title: episode.title })}><span class="episode-number" aria-hidden="true">{String(episode.number).padStart(2, '0')}</span><span class="episode-copy"><strong>{episode.title}</strong><small>S{episode.season} · {episode.runtime ?? 'Episode'}</small></span>{#if currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number}<span class="now-playing-dot" title="Now playing" aria-hidden="true"></span>{/if}</button>
+            <!-- Part 5 — the mockup's image-card row: still image background
+                 (16:9), "2. Episode 2" title, "62 min · Jun 26, 2026" meta,
+                 2-line description. The ACTIVE episode is full opacity with a
+                 light border; the rest are faded/dimmed. -->
+            <button class="sheet-option episode-row" class:active={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number} aria-current={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number ? 'true' : undefined} type="button" onclick={() => chooseEpisode({ season: episode.season, episode: episode.number, title: episode.title })}>
+              <span class="episode-still" aria-hidden="true">{#if episode.still}<img src={episode.still} alt="" loading="lazy" />{/if}</span>
+              <span class="episode-copy">
+                <strong>{String(episode.number).padStart(2, '0')}. {episode.title}</strong>
+                <small>{episode.runtime ?? 'Episode'}{episode.airDate ? ` · ${formatAirDate(episode.airDate)}` : ''}</small>
+                {#if episode.overview}<span class="episode-overview">{episode.overview}</span>{/if}
+              </span>
+              {#if currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number}<span class="now-playing-dot" title="Now playing" aria-hidden="true"></span>{/if}
+            </button>
           {/each}
         {/if}
       </div>
@@ -3978,25 +4012,35 @@
      padding 18px 22px, soft layered shadow — NO full-screen dark
      overlay, just the card. The status strings + the error state's
      copy/handlers are untouched. */
-  .loading-card { position: absolute; z-index: 7; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 14px; max-width: min(420px, calc(100% - 24px)); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; padding: 18px 22px; color: var(--ink); background: rgba(18, 18, 20, 0.86); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3); backdrop-filter: blur(18px); }
-  .loading-card { min-width: min(260px, calc(100% - 36px)); justify-content: center; color: var(--ink-soft); font-size: .68rem; }
-  /* Player v3 (states): the concept's DUAL-RING spinner — a 54px outer ring
-     with the white leading edge and a 38px inner ring with the accent
-     trailing edge, spinning opposite directions; the buffering variant is
-     the concept's SMALLER ring (38px/26px). */
-  .loading-rings { position: relative; flex: 0 0 54px; width: 54px; height: 54px; }
-  .loading-rings span { position: absolute; inset: 0; border-radius: 50%; border: 3px solid transparent; }
-  .loading-rings span:nth-child(1) { border-top-color: #fff; animation: spin 0.85s linear infinite; }
-  .loading-rings span:nth-child(2) { inset: 8px; border-bottom-color: var(--pg-accent, #ff4d7d); animation: spin 1.15s linear infinite reverse; }
-  .loading-rings.small { flex: 0 0 38px; width: 38px; height: 38px; }
-  .loading-rings.small span:nth-child(2) { inset: 6px; }
-  /* The v3 buffering card: the smaller ring + mono label, centred over the
-     stage, translucent (the video stays visible). */
-  .buffering-card { position: absolute; z-index: 7; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 26px; border-radius: 999px; color: var(--ink); background: rgba(10, 11, 16, 0.55); backdrop-filter: blur(14px); }
-  .buffering-label { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.8); }
-  .loading-copy { display: grid; gap: 4px; text-align: left; }
-  .loading-copy strong { color: var(--ink); font-size: 14.5px; font-weight: 600; }
-  .loading-copy small { color: var(--pl-ink-3, rgba(255, 255, 255, 0.58)); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12.5px; }
+  /* Part 2 — the mockup's BORDERLESS spinner layer: NO card box, NO border —
+     a centred two-arc spinner (one white arc, one pink arc, ~54px; ~38px for
+     buffering) with a small mono, letter-spaced label underneath, over a soft
+     radial darkening of the video. The old bordered loading-card + buffering-
+     card styles are retired. */
+  .spinner-layer { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; pointer-events: none; background: radial-gradient(60% 60% at 50% 50%, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.08)); }
+  .spinner-ring { position: relative; width: 54px; height: 54px; }
+  .spinner-ring span { position: absolute; inset: 0; border-radius: 50%; border: 3px solid transparent; }
+  .spinner-ring span:nth-child(1) { border-top-color: #fff; animation: spin 0.85s linear infinite; }
+  .spinner-ring span:nth-child(2) { inset: 8px; border-bottom-color: var(--pg-accent, #ff4d7d); animation: spin 1.15s linear infinite reverse; }
+  .spinner-ring.small { width: 38px; height: 38px; }
+  .spinner-ring.small span:nth-child(2) { inset: 6px; }
+  .spinner-label { margin-top: 14px; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.8); }
+  /* Part 3 — the mockup's error overlay: a small circular mark (pink tint,
+     warning glyph), "This source isn't playing", a one-line reason, two
+     buttons (primary pink Retry + outline Switch source). Centred, over a
+     darkened scrim. */
+  .error-overlay { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; padding: 22px; background: linear-gradient(180deg, rgba(6, 7, 10, 0.68), rgba(6, 7, 10, 0.88)); }
+  .error-card { max-width: 400px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--ink, #eef1f6); }
+  .error-mark { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 77, 125, 0.14); border: 1px solid rgba(255, 77, 125, 0.32); color: var(--pg-accent, #ff4d7d); }
+  .error-title { font-size: 17px; font-weight: 600; color: #fff; }
+  .error-reason { font-size: 13px; color: rgba(255, 255, 255, 0.7); line-height: 1.55; max-width: 36ch; }
+  .error-actions { display: flex; gap: 9px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
+  .error-button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 15px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.1); color: #fff; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 0.18s var(--pg-ease, ease-out), transform 0.18s var(--pg-ease, ease-out); }
+  .error-button:hover { background: rgba(255, 255, 255, 0.18); }
+  .error-button:active { transform: scale(0.97); }
+  .error-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .error-button.primary { background: var(--pg-accent, #ff4d7d); border-color: var(--pg-accent, #ff4d7d); color: #fff; }
+  .error-button.primary:hover { background: #ff3a6e; }
   :global(.spin) { animation: spin 1s linear infinite; }
 
   /* Source/episode sheets — responsive surfaces.
@@ -4217,6 +4261,15 @@
   .episode-number { flex: 0 0 24px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--pl-ink-3, rgba(255, 255, 255, 0.58)); background: rgba(255, 255, 255, 0.06); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12px; font-weight: 600; }
   .episode-copy { min-width: 0; flex: 1; }
   .now-playing-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px rgba(255, 255, 255, 0.65); }
+  /* Part 5 — the mockup's image-card episode row: still image (16:9) on the
+     left, title + meta + 2-line overview on the right. The ACTIVE episode is
+     full opacity with a light border; the rest are faded/dimmed. */
+  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px; border-radius: 12px; opacity: 0.55; transition: opacity 0.18s var(--ease-out, ease-out); }
+  .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06); }
+  .episode-sheet .sheet-option.episode-row:hover { opacity: 0.9; }
+  .episode-still { flex: 0 0 auto; width: clamp(96px, 26%, 160px); aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, 0.05); }
+  .episode-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 4px; font-size: 12px; line-height: 1.45; color: rgba(255, 255, 255, 0.55); }
   @keyframes sheet-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
   /* Round 59 (K2) — the source sheet's RIGHT-side entry (the episode sheet's
      sheet-left twin) — global, because the source sheet is the right drawer

@@ -32,6 +32,7 @@
   //   * "Sync & style" row — ADDED (not in the mockup) so the existing rich
   //     subtitle sheet (sync offset, position, colour, border) is not lost.
   import PlayerGlassSheet from './PlayerGlassSheet.svelte';
+  import InlinePicker from './InlinePicker.svelte';
   import { AudioLines, Captions, Gauge, Maximize2, Play, SkipForward, Sparkles, Languages, Type, Square, Settings2 } from 'lucide-svelte';
   import { playbackSpeeds } from '$lib/shared/player';
   import type { PlayerAudioTrackOption, PlayerSubtitleTrack } from '$lib/shared/player';
@@ -76,28 +77,28 @@
   export let onClose: () => void = () => {};
   export let onOpenChange: (open: boolean) => void = () => {};
 
-  // ----- Playback: Speed (cycles the REAL playbackSpeeds allowlist) -----
-  function cycleSpeed(): void {
-    const index = playbackSpeeds.indexOf(playbackRate as (typeof playbackSpeeds)[number]);
-    const next = playbackSpeeds[(index + 1 + playbackSpeeds.length) % playbackSpeeds.length] ?? 1;
-    onPlaybackRate(next);
+  // ----- Playback: Speed (the InlinePicker's option list) -----
+  $: speedOptions = playbackSpeeds.map((speed) => `${speed}x`);
+  $: speedSelected = `${playbackRate}x`;
+  function selectSpeed(value: string): void {
+    const numeric = parseFloat(value);
+    if (Number.isFinite(numeric)) onPlaybackRate(numeric);
   }
 
-  // ----- Subtitles group -----
+  // Subtitle group (Part 7 — Language/Size/Background are InlinePickers now)
   $: subtitleOn = selectedSubtitle !== '';
-  $: subtitleLanguageLabel = selectedSubtitle
-    ? subtitles.find((track) => track.url === selectedSubtitle)?.label ?? subtitles.find((track) => track.url === selectedSubtitle)?.language ?? 'On'
-    : 'Off';
+  $: subtitleLanguageOptions = ['Off', ...subtitles.map((track) => track.label ?? track.language ?? 'Track')];
+  $: subtitleLanguageSelected = selectedSubtitle ? (subtitles.find((track) => track.url === selectedSubtitle)?.label ?? subtitles.find((track) => track.url === selectedSubtitle)?.language ?? 'On') : 'Off';
   function toggleSubtitles(): void {
     if (subtitles.length === 0) return;
     if (subtitleOn) onSubtitle('');
     else onSubtitle(subtitles[0]?.url ?? '');
   }
-  function cycleSubtitleLanguage(): void {
-    if (subtitles.length === 0) return;
-    const index = subtitles.findIndex((track) => track.url === selectedSubtitle);
-    const next = index < 0 || index + 1 >= subtitles.length ? subtitles[0] : subtitles[index + 1];
-    onSubtitle(next?.url ?? '');
+  function selectSubtitleLanguage(value: string): void {
+    if (value === 'Off') { onSubtitle(''); return; }
+    const idx = value === 'Off' ? -1 : subtitleLanguageOptions.indexOf(value) - 1;
+    const track = subtitles[idx];
+    if (track) onSubtitle(track.url);
   }
   // Size: four honest steps inside the SANITIZED bounds (0.7–1.6).
   const SIZE_STEPS: ReadonlyArray<{ value: number; label: string }> = [
@@ -106,30 +107,18 @@
     { value: 1.3, label: 'Large' },
     { value: 1.6, label: 'XL' },
   ];
-  $: sizeLabel = (() => {
-    const current = SIZE_STEPS.find((step) => Math.abs(step.value - subtitlePrefs.sizeScale) < 0.001);
-    return current?.label ?? `${Math.round(subtitlePrefs.sizeScale * 100)}%`;
-  })();
-  function cycleSubtitleSize(): void {
-    // Snap to the nearest step, then advance (unknown values land on Medium).
-    const nearest = SIZE_STEPS.reduce((best, step) => (Math.abs(step.value - subtitlePrefs.sizeScale) < Math.abs(best.value - subtitlePrefs.sizeScale) ? step : best), SIZE_STEPS[1]!);
-    const index = SIZE_STEPS.indexOf(nearest);
-    const next = SIZE_STEPS[(index + 1) % SIZE_STEPS.length] ?? SIZE_STEPS[1]!;
-    const clamped = Math.min(SUBTITLE_SIZE_SCALE.max, Math.max(SUBTITLE_SIZE_SCALE.min, next.value));
+  $: sizeOptions = SIZE_STEPS.map((step) => step.label);
+  $: sizeSelected = SIZE_STEPS.find((step) => Math.abs(step.value - subtitlePrefs.sizeScale) < 0.001)?.label ?? `${Math.round(subtitlePrefs.sizeScale * 100)}%`;
+  function selectSubtitleSize(label: string): void {
+    const step = SIZE_STEPS.find((s) => s.label === label);
+    if (!step) return;
+    const clamped = Math.min(SUBTITLE_SIZE_SCALE.max, Math.max(SUBTITLE_SIZE_SCALE.min, step.value));
     onSubtitlePreferences({ ...subtitlePrefs, sizeScale: clamped });
   }
-  // Background: the subtitle box style (None / Dim / Solid).
-  const BACKGROUND_STEPS: ReadonlyArray<{ key: SubtitleBorderStyle; label: string }> = [
-    { key: 'none', label: 'None' },
-    { key: 'shadow', label: 'Dim' },
-    { key: 'box', label: 'Solid' },
-  ];
-  $: backgroundLabel = BACKGROUND_STEPS.find((step) => step.key === subtitlePrefs.borderStyle)?.label ?? 'Dim';
-  function cycleSubtitleBackground(): void {
-    const index = BACKGROUND_STEPS.findIndex((step) => step.key === subtitlePrefs.borderStyle);
-    const next = BACKGROUND_STEPS[(index + 1) % BACKGROUND_STEPS.length] ?? BACKGROUND_STEPS[1]!;
-    onSubtitlePreferences({ ...subtitlePrefs, borderStyle: next.key });
-  }
+  // Background: REMOVED from the Settings sheet (Part 6) — it duplicated the
+  // subtitle sheet's Border/outline control (same `borderStyle` pref). The
+  // subtitle sheet's Border/outline (4 options incl Outline) is the
+  // authoritative control, opened via the "Sync & style" row below.
 
   // ----- Audio row (follows the server kind) -----
   function audioTrackLabel(track: PlayerAudioTrackOption): string {
@@ -138,12 +127,13 @@
     const lang = typeof track.lang === 'string' ? track.lang.trim() : '';
     return lang || `Track ${track.id + 1}`;
   }
-  $: audioRowLabel = audioKind === 'split' ? 'Default (from source)' : (selectedAudioTrack !== null && audioTracks[selectedAudioTrack] ? audioTrackLabel(audioTracks[selectedAudioTrack]!) : 'Default');
-  function cycleAudioTrack(): void {
-    if (audioKind !== 'hls' || audioTracks.length === 0) return;
-    const index = audioTracks.findIndex((track) => track.id === selectedAudioTrack);
-    const next = index < 0 || index + 1 >= audioTracks.length ? audioTracks[0] : audioTracks[index + 1];
-    if (next) onAudioTrack(next.id);
+  $: audioOptions = audioTracks.map((track) => audioTrackLabel(track));
+  $: audioSelected = audioKind === 'hls' ? (selectedAudioTrack !== null && audioTracks[selectedAudioTrack] ? audioTrackLabel(audioTracks[selectedAudioTrack]!) : (audioOptions[0] ?? 'Default')) : 'Default (from source)';
+  function selectAudioTrack(label: string): void {
+    if (audioKind !== 'hls') return;
+    const idx = audioOptions.indexOf(label);
+    const track = audioTracks[idx];
+    if (track) onAudioTrack(track.id);
   }
 
   // ----- Video: Scaling segmented + Aspect ratio cycle -----
@@ -158,21 +148,18 @@
     { id: '4/3', label: '4:3' },
     { id: '2.39/1', label: '2.39:1' },
   ];
-  $: aspectLabel = ASPECT_STEPS.find((step) => step.id === aspectOverride)?.label ?? 'Original';
-  function cycleAspect(): void {
-    const index = ASPECT_STEPS.findIndex((step) => step.id === aspectOverride);
-    const next = ASPECT_STEPS[(index + 1) % ASPECT_STEPS.length] ?? ASPECT_STEPS[0]!;
-    onAspectOverride(next.id);
+  $: aspectOptions = ASPECT_STEPS.map((step) => step.label);
+  $: aspectSelected = ASPECT_STEPS.find((step) => step.id === aspectOverride)?.label ?? 'Original';
+  function selectAspect(label: string): void {
+    const step = ASPECT_STEPS.find((s) => s.label === label);
+    if (step) onAspectOverride(step.id);
   }
 </script>
 
 <PlayerGlassSheet title="Settings" sub="player" placement="right" scrollBody {anchor} {closing} {onClose} {onOpenChange}>
   <div class="sgroup">
     <div class="sgroup-title">Playback</div>
-    <button class="srow" type="button" aria-label={`Playback speed: ${playbackRate}x — click to change`} onclick={cycleSpeed}>
-      <span class="si"><Gauge size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Speed</span><span class="sv">{playbackRate}&times;</span>
-    </button>
+    <InlinePicker label="Speed" icon={Gauge} options={speedOptions} selected={speedSelected} onSelect={selectSpeed} />
   </div>
 
   <div class="sgroup">
@@ -186,18 +173,10 @@
         <span class="switch" aria-hidden="true"></span>
       {/if}
     </button>
-    <button class="srow" type="button" aria-label={`Subtitle language: ${subtitleLanguageLabel} — click to change`} disabled={subtitles.length === 0} onclick={cycleSubtitleLanguage}>
-      <span class="si"><Languages size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Language</span><span class="sv">{subtitleLanguageLabel}</span>
-    </button>
-    <button class="srow" type="button" aria-label={`Subtitle size: ${sizeLabel} — click to change`} onclick={cycleSubtitleSize}>
-      <span class="si"><Type size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Subtitle size</span><span class="sv">{sizeLabel}</span>
-    </button>
-    <button class="srow" type="button" aria-label={`Subtitle background: ${backgroundLabel} — click to change`} onclick={cycleSubtitleBackground}>
-      <span class="si"><Square size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Subtitle background</span><span class="sv">{backgroundLabel}</span>
-    </button>
+    {#if subtitles.length}
+      <InlinePicker label="Language" icon={Languages} options={subtitleLanguageOptions} selected={subtitleLanguageSelected} onSelect={selectSubtitleLanguage} />
+    {/if}
+    <InlinePicker label="Subtitle size" icon={Type} options={sizeOptions} selected={sizeSelected} onSelect={selectSubtitleSize} />
     <button class="srow" type="button" aria-label="Subtitle sync and style" onclick={onOpenAdvancedSubtitles}>
       <span class="si"><Settings2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
       <span class="sl">Sync &amp; style</span><span class="sv">More…</span>
@@ -215,18 +194,19 @@
         {/each}
       </span>
     </div>
-    <button class="srow" type="button" aria-label={`Aspect ratio: ${aspectLabel} — click to change`} onclick={cycleAspect}>
-      <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Aspect ratio</span><span class="sv">{aspectLabel}</span>
-    </button>
+    <InlinePicker label="Aspect ratio" icon={Maximize2} options={aspectOptions} selected={aspectSelected} onSelect={selectAspect} />
   </div>
 
   <div class="sgroup">
     <div class="sgroup-title">Audio</div>
-    <button class="srow" class:static={audioKind === 'split'} type="button" aria-label={audioKind === 'split' ? 'Audio track: default, decided by the source language' : `Audio track: ${audioRowLabel} — click to change`} aria-disabled={audioKind === 'split'} disabled={audioKind === 'split'} onclick={cycleAudioTrack}>
-      <span class="si"><AudioLines size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Audio track</span><span class="sv">{audioRowLabel}</span>
-    </button>
+    {#if audioKind === 'hls' && audioTracks.length > 0}
+      <InlinePicker label="Audio track" icon={AudioLines} options={audioOptions} selected={audioSelected} onSelect={selectAudioTrack} />
+    {:else}
+      <button class="srow static" type="button" aria-label="Audio track: default, decided by the source language" aria-disabled="true" disabled>
+        <span class="si"><AudioLines size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span class="sl">Audio track</span><span class="sv">Default (from source)</span>
+      </button>
+    {/if}
     <p class="srow-note">{audioKind === 'split' ? 'This server returns one URL per language — pick the language in Source.' : 'Single HLS stream with multiple audio tracks — switch here.'}</p>
   </div>
 

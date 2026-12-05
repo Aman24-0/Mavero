@@ -274,6 +274,9 @@ export type PlayerEpisode = {
   overview?: string;
   runtime?: string;
   still?: string;
+  /** Part 5 — the episode's air date (ISO YYYY-MM-DD from TMDB). Joined into
+   *  the image-card meta row ("62 min · Jun 26, 2026"). Optional. */
+  airDate?: string;
 };
 
 export type PlayerEpisodeTarget = {
@@ -323,6 +326,13 @@ export type PlayerContentContext = {
   genres?: string[];
   runtime?: string;
   overview?: string;
+  /** Part 4 — the TMDB title logo (transparent PNG) URL, fetched + cached
+   *  server-side. Rendered as the title in the paused metadata card; falls
+   *  back to the styled text title when absent. */
+  logoUrl?: string;
+  /** Part 4 — the TMDB vote average (0–10). Joined into the paused meta row
+   *  as ★ rating · runtime · year · genres. Optional; absent = no star. */
+  rating?: number;
 };
 
 export type PlayerProgressEvent = {

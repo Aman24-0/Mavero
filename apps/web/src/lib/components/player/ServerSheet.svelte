@@ -1,42 +1,38 @@
 <script lang="ts">
-  // Player v3 concept port — the SERVER SHEET (three columns), opened from the
-  // top-left server pill.
+  // Player v3 — the SERVER SHEET (three columns), opened from the top-left
+  // server pill. Part 1 data mapping (2026-12):
   //
   //   ┌ SERVER ─────┬ SOURCE ──────┬ QUALITY ─────┐
-  //   │ VidCat  ●   │ English      │ Auto (1080p) │
-  //   │ VidFly  ●   │ Hindi        │ 1080p        │
-  //   │ VidBlue ⚠   │ Auto         │ 720p …       │
+  //   │ Vidsrc   ●  │ Auto         │ Auto (1080p) │
+  //   │ Vidstream ● │ English      │ 1080p        │
+  //   │ VidCat   ●  │ Hindi        │ 720p …       │
+  //   │ VidFlix  ●  │ Korean       │              │
   //   └─────────────┴──────────────┴──────────────┘
   //
-  //   * SERVER  — the watch route's sourceOptions (providers). Rows carry a
-  //     STATUS DOT derived from the public-config status field
-  //     (active → ok/green; experimental|maintenance → warn/amber). Choosing
-  //     one re-resolves through the shell's EXISTING chooseSource path.
-  //   * SOURCE  — the ACTIVE source's resolver-exposed server entries
-  //     (metadata.servers: one URL per language for 'split' servers). Rows
-  //     show the entry's language (fallback: label) + its server group.
-  //     Choosing one switches the stream through the shell's EXISTING
-  //     setServer path (no re-resolve; position is captured).
-  //   * QUALITY — the ACTIVE stream's real options (engine HLS ladder with
-  //     AUTO first, else the per-stream list). Choosing one applies the
-  //     shell's EXISTING setInternalQuality / setQuality paths.
+  //   * SERVER  — the actual ADAPTERS that produced URLs for this title, flat
+  //     (NO group headers, NEVER "DirectStream" — that is the native player's
+  //     name, not a source). Derived from `servers[].server` (Vidsrc,
+  //     Vidstream, VidVelvet, VidMovies, VidFlix + every Nxsha adapter:
+  //     VidCat, VidFly, VidPure, VidBlue, VidTV, VidAni, Vid4K, VidMate).
+  //     The field already exists on the resolver result — no hardcoded list,
+  //     no resolver change needed. Choosing an adapter switches playback to
+  //     that adapter's first URL (the shell's EXISTING setServer — no
+  //     re-resolve; position captured) and repopulates SOURCE.
+  //   * SOURCE  — the URL rows the SELECTED adapter returned (filtered from
+  //     `servers` by the adapter name). Each row shows the language (fallback:
+  //     label) + the small provider label. Choosing one switches via setServer.
+  //   * QUALITY — the qualities of the SELECTED source row (the entry's own
+  //     qualities, else the engine HLS ladder with AUTO first, else the
+  //     per-stream list). Honest empty state "Source default." when none.
   //
-  // Selecting a server (provider) or a quality CLOSES the sheet — the stream
-  // re-prepares and the loading state shows (exactly the mockup's flow).
-  // Selecting a source entry also closes the sheet (the stream switches).
-  // Only REAL rows render — honest-empty states when a column has no data.
-  // The sheet is small (~560px), frosted, rounded 20, scrim behind
-  // (PlayerGlassSheet chrome: focus trap, Escape, scrim click, landscape
-  // shrink).
+  // Selecting a source or a quality CLOSES the sheet (the stream re-prepares).
+  // Selecting an adapter keeps the sheet open (SOURCE repopulates reactively).
+  // The right-side embed pill (PlayerShell source-chip) is a SEPARATE sheet
+  // that switches native⇄embed providers — it is NOT this sheet.
   import PlayerGlassSheet from './PlayerGlassSheet.svelte';
-  import SourceIcon from '$lib/components/source/SourceIcon.svelte';
-  import { sourceBadgeLabel } from '$lib/shared/source-presentation';
   import { Check } from 'lucide-svelte';
-  import type { PlayerServerOption, PlayerSourceOption } from '$lib/shared/player';
+  import type { PlayerServerOption } from '$lib/shared/player';
 
-  export let sourceOptions: PlayerSourceOption[] = [];
-  export let activeSourceId = '';
-  export let onChooseSource: (sourceId: string, variant?: string) => void = () => {};
   export let servers: PlayerServerOption[] = [];
   export let selectedServer = '';
   export let onServer: (url: string) => void = () => {};
@@ -51,56 +47,41 @@
   export let onClose: () => void = () => {};
   export let onOpenChange: (open: boolean) => void = () => {};
 
-  // SERVER column grouping: category name (order of first appearance),
-  // "Other" last — the same contract the legacy source sheet used, so an
-  // admin's category assignment still shapes the list.
-  $: groupedSourceOptions = (() => {
-    const groups: { name: string; options: PlayerSourceOption[] }[] = [];
+  // SERVER column = the unique adapter names from `servers[].server`, in order
+  // of first appearance. NEVER "DirectStream" (that is the native player name,
+  // not an adapter — it never appears in servers[].server). NO group headers.
+  $: adapters = (() => {
     const seen = new Set<string>();
-    for (const option of sourceOptions) {
-      const name = option.categoryName ?? 'Other';
-      if (!seen.has(name)) {
-        seen.add(name);
-        groups.push({ name, options: [] });
-      }
-      groups.find((g) => g.name === name)?.options.push(option);
+    const list: string[] = [];
+    for (const entry of servers) {
+      const name = entry.server ?? 'Source';
+      if (!seen.has(name)) { seen.add(name); list.push(name); }
     }
-    const otherIdx = groups.findIndex((g) => g.name === 'Other');
-    if (otherIdx !== -1 && otherIdx !== groups.length - 1) {
-      const [other] = groups.splice(otherIdx, 1);
-      groups.push(other);
-    }
-    return groups;
+    return list;
   })();
 
-  // Status dot: green ok / amber warn / grey off. Public-config statuses:
-  // active → ok; experimental|maintenance → warn (degraded/bleeding edge);
-  // anything else (or absent) → ok — the row is listed, so it is selectable.
-  function serverStatusClass(status?: string): string {
-    if (status === 'experimental' || status === 'maintenance') return 'warn';
-    if (status === 'disabled' || status === 'retired') return 'off';
-    return '';
-  }
+  // The adapter of the currently-playing source row (fallback: the first
+  // adapter so the SOURCE column is never empty on open).
+  $: selectedAdapter = servers.find((entry) => entry.url === selectedServer)?.server ?? adapters[0] ?? '';
 
-  // SOURCE rows: the entry's LANGUAGE is the primary text (a language-split
-  // server's rows are languages); the server group rides as the meta. Falls
-  // back to the entry label when no language was supplied.
-  $: sourceRows = servers;
+  // SOURCE column = the selected adapter's URL rows.
+  $: sourceRows = servers.filter((entry) => (entry.server ?? 'Source') === selectedAdapter);
 
   function sourceRowName(entry: PlayerServerOption): string {
     return entry.language ?? entry.label ?? 'Source';
   }
   function sourceRowMeta(entry: PlayerServerOption): string {
+    // The small provider label rides on the right — keep the existing contract
+    // (the entry's server tag when it adds information beyond the row name).
     return entry.server ?? '';
   }
 
-  function chooseServerOption(option: PlayerSourceOption): void {
-    onChooseSource(option.id);
-    onClose();
-  }
-  function chooseServerVariant(option: PlayerSourceOption, variant: string): void {
-    onChooseSource(option.id, variant);
-    onClose();
+  // Selecting an adapter switches playback to that adapter's first URL (the
+  // sheet stays open; SOURCE repopulates reactively through selectedServer).
+  function chooseAdapter(adapter: string): void {
+    if (adapter === selectedAdapter) return;
+    const first = servers.find((entry) => (entry.server ?? 'Source') === adapter);
+    if (first && first.url !== selectedServer) onServer(first.url);
   }
   function chooseSourceEntry(entry: PlayerServerOption): void {
     if (entry.url !== selectedServer) {
@@ -120,27 +101,15 @@
     <div class="col">
       <div class="col-title">Server</div>
       <div class="col-list" role="listbox" aria-label="Server">
-        {#if sourceOptions.length === 0}
-          <p class="empty">No sources available for this title yet.</p>
+        {#if adapters.length === 0}
+          <p class="empty">No adapters available for this title yet.</p>
         {:else}
-          {#each groupedSourceOptions as group (group.name)}
-            {#if groupedSourceOptions.length > 1 || group.name !== 'Other'}<div class="col-group-label" aria-hidden="true">{group.name}</div>{/if}
-            {#each group.options as option (option.id)}
-              <div class="row-wrap">
-                <button class="row" role="option" aria-selected={option.id === activeSourceId} type="button" onclick={() => chooseServerOption(option)}>
-                  <span class="dot {serverStatusClass(option.status)}" aria-hidden="true"></span>
-                  <span class="rn">{option.name}</span>
-                  {#if option.id === activeSourceId}<span class="rm"><Check size={13} strokeWidth={2.2} aria-hidden="true" /></span>{/if}
-                </button>
-                {#if option.variants && option.variants.length > 0}
-                  <div class="variant-row" role="group" aria-label={`${option.name} variants`}>
-                    {#each option.variants as variant (variant)}
-                      <button class="variant-button" class:active={option.id === activeSourceId} type="button" aria-pressed={option.id === activeSourceId} onclick={() => chooseServerVariant(option, variant)}>{variant === 'sub' ? 'SUB' : variant === 'dub' ? 'DUB' : variant.toUpperCase()}</button>
-                    {/each}
-                  </div>
-                {/if}
-              </div>
-            {/each}
+          {#each adapters as adapter (adapter)}
+            <button class="row" role="option" aria-selected={adapter === selectedAdapter} type="button" onclick={() => chooseAdapter(adapter)}>
+              <span class="dot" aria-hidden="true"></span>
+              <span class="rn">{adapter}</span>
+              {#if adapter === selectedAdapter}<span class="rm"><Check size={13} strokeWidth={2.2} aria-hidden="true" /></span>{/if}
+            </button>
           {/each}
         {/if}
       </div>
@@ -182,12 +151,10 @@
   .cols { display: grid; grid-template-columns: 1fr 1fr 0.95fr; gap: 8px; width: min(560px, calc(100vw - 32px)); }
   .col { min-width: 0; }
   .col-title { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pg-ink-deep, #8b95a3); padding: 0 8px 6px; }
-  .col-list { display: flex; flex-direction: column; gap: 2px; max-height: 196px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+  .col-list { display: flex; flex-direction: column; gap: 2px; max-height: 196px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 2px; }
   .col-list::-webkit-scrollbar { width: 4px; }
   .col-list::-webkit-scrollbar-thumb { background: rgba(12, 16, 24, 0.18); border-radius: 99px; }
-  .col-group-label { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--pg-ink-deep, #8b95a3); padding: 6px 9px 3px; }
 
-  .row-wrap { display: flex; flex-direction: column; gap: 2px; }
   .row {
     display: flex; align-items: center; gap: 7px; padding: 8px 9px; border-radius: 10px;
     cursor: pointer; border: 0; background: transparent; color: var(--pg-ink, #0e1218);
@@ -200,20 +167,7 @@
   .rn { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .rm { margin-left: auto; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; color: var(--pg-ink-deep, #8b95a3); flex: 0 0 auto; display: inline-flex; align-items: center; }
   .dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16); }
-  .dot.warn { background: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16); }
-  .dot.off { background: #b6bec9; box-shadow: 0 0 0 3px rgba(182, 190, 201, 0.2); }
   .empty { padding: 10px; font-size: 11.5px; color: var(--pg-ink-deep, #8b95a3); font-style: italic; }
-
-  .variant-row { display: flex; gap: 4px; padding: 0 9px 6px 22px; }
-  .variant-button {
-    border: 1px solid rgba(12, 16, 24, 0.14); background: rgba(12, 16, 24, 0.04); color: var(--pg-ink-dim, #5b6573);
-    font: inherit; font-size: 9.5px; font-weight: 650; letter-spacing: 0.06em;
-    padding: 3px 8px; border-radius: 7px; cursor: pointer;
-    transition: background 0.14s var(--pg-ease, ease-out), color 0.14s var(--pg-ease, ease-out);
-  }
-  .variant-button:hover, .variant-button:focus-visible { background: rgba(12, 16, 24, 0.1); color: var(--pg-ink, #0e1218); }
-  .variant-button.active { background: rgba(255, 77, 125, 0.13); border-color: rgba(255, 77, 125, 0.4); color: var(--pg-accent-ink, #c81f52); }
-  .variant-button:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 1px; }
 
   /* Narrow phones: two columns, quality spans the full width below. */
   @media (max-width: 720px) {
@@ -227,6 +181,6 @@
     .col-list { max-height: 140px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .row, .variant-button { transition: none; }
+    .row { transition: none; }
   }
 </style>

@@ -100,126 +100,56 @@
   $: sizeAtMax = prefs.sizeScale >= SUBTITLE_SIZE_SCALE.max;
 </script>
 
-<PlayerOptionSheet title="Subtitles" {anchor} {closing} {onClose}>
-  <!-- Issue 2: two-tab header — Languages (default) + Settings. The tabs sit
-       beneath the eyebrow title and above the active tab body. They are
-       pure presentational state — switching tabs does not call onSubtitle
-       or onPrefs, so the selected track and current preferences survive. -->
-  <div class="tab-row" role="tablist" aria-label="Subtitle sheet sections">
-    <button
-      class="tab"
-      class:active={activeTab === 'languages'}
-      role="tab"
-      aria-selected={activeTab === 'languages'}
-      aria-controls="mav-sub-tab-languages"
-      id="mav-sub-tabbtn-languages"
-      type="button"
-      onclick={() => { activeTab = 'languages'; }}
-    >
-      <Languages size={13} />
-      <span>Languages</span>
-    </button>
-    <button
-      class="tab"
-      class:active={activeTab === 'settings'}
-      role="tab"
-      aria-selected={activeTab === 'settings'}
-      aria-controls="mav-sub-tab-settings"
-      id="mav-sub-tabbtn-settings"
-      type="button"
-      onclick={() => { activeTab = 'settings'; }}
-    >
-      <Settings2 size={13} />
-      <span>Settings</span>
-    </button>
-  </div>
+<PlayerOptionSheet title="Sync & style" {anchor} {closing} {onClose}>
+  <!-- Part 6 — the sheet is now the ADVANCED subtitle surface ONLY: sync/
+       offset, vertical position, text colour, border/outline, reset. The
+       Language + Size + Background controls that used to live here were
+       DUPLICATES of the Settings sheet's rows — they are stripped. No tab
+       header (one surface). -->
+  <div class="tab-panel">
+    <!-- Section: Subtitle Sync / Offset. Positive = LATER (the convention
+         is stated verbatim next to the control). -->
+    <div class="section-label" id="mav-sub-sync-label">Subtitle sync</div>
+    <div class="control-row">
+      <span class="control-copy" id="mav-sub-offset-label">Offset</span>
+      <div class="stepper" role="group" aria-labelledby="mav-sub-offset-label">
+        <button class="step-button" type="button" aria-label="Show subtitles 0.5 seconds earlier" disabled={offsetAtMin} onclick={() => onPrefs({ ...prefs, offsetSeconds: stepSubtitleOffset(prefs.offsetSeconds, -1) })}>&minus;0.5s</button>
+        <span class="step-value" aria-live="polite">{formatSubtitleOffset(prefs.offsetSeconds)}</span>
+        <button class="step-button" type="button" aria-label="Delay subtitles 0.5 seconds later" disabled={offsetAtMax} onclick={() => onPrefs({ ...prefs, offsetSeconds: stepSubtitleOffset(prefs.offsetSeconds, 1) })}>+0.5s</button>
+        <button class="mini-reset" type="button" aria-label="Reset subtitle offset to zero" disabled={prefs.offsetSeconds === 0} onclick={() => onPrefs({ ...prefs, offsetSeconds: 0 })}><RotateCcw size={13} /></button>
+      </div>
+    </div>
+    <p class="hint">Positive delays subtitles &middot; negative shows them earlier</p>
 
-  {#if activeTab === 'languages'}
-    <div id="mav-sub-tab-languages" role="tabpanel" aria-labelledby="mav-sub-tabbtn-languages" class="tab-panel">
-      <!-- Round 36 E — subtitle source selector. Shows when tracks from
-           multiple origins are present (e.g. Default + Vidstream). -->
-      {#if subtitleSources.length > 1}
-        <div class="source-tabs" role="tablist" aria-label="Subtitle source">
-          <button class="source-tab" class:active={activeSubtitleSource === 'all'} type="button" onclick={() => (activeSubtitleSource = 'all')}>All</button>
-          {#each subtitleSources as src (src)}
-            <button class="source-tab" class:active={activeSubtitleSource === src} type="button" onclick={() => (activeSubtitleSource = src)}>{subtitleSourceLabels[src] ?? 'Default'}</button>
-          {/each}
-        </div>
-      {/if}
-      <div class="section-label" id="mav-sub-track-label">Subtitles</div>
-      <div class="track-list" role="group" aria-labelledby="mav-sub-track-label">
-        <button class="track-row" class:selected={selectedSubtitle === ''} type="button" onclick={() => onSubtitle('')}>
-          <span class="row-mark">{#if selectedSubtitle === ''}<Check size={15} />{/if}</span>
-          <span class="row-copy"><strong>Off</strong></span>
+    <!-- Section: vertical position (clear bottom→top semantics). -->
+    <div class="section-label" id="mav-sub-pos-label">Vertical position</div>
+    <div class="control-row slider-row">
+      <span class="slider-bound">Bottom</span>
+      <input class="pos-slider" type="range" min={SUBTITLE_POSITION.min} max={SUBTITLE_POSITION.max} step={SUBTITLE_POSITION.step} value={prefs.position} aria-labelledby="mav-sub-pos-label" aria-valuetext={positionValueText(prefs.position)} oninput={(event) => onPrefs({ ...prefs, position: Number((event.currentTarget as HTMLInputElement).value) })} />
+      <span class="slider-bound">Top</span>
+    </div>
+
+    <!-- Section: text colour (fixed presets only). -->
+    <div class="section-label" id="mav-sub-color-label">Colour</div>
+    <div class="swatch-row" role="group" aria-labelledby="mav-sub-color-label">
+      {#each SUBTITLE_COLOR_PRESETS as preset (preset.key)}
+        <button class="swatch" class:selected={prefs.color === preset.key} type="button" style={`background: ${preset.hex}`} aria-label={`Subtitle colour ${preset.label}`} aria-pressed={prefs.color === preset.key} onclick={() => onPrefs({ ...prefs, color: preset.key as SubtitleColorKey })}>
+          {#if prefs.color === preset.key}<Check size={13} />{/if}
         </button>
-        {#each filteredTracks as track, index}
-          <button class="track-row" class:selected={selectedSubtitle === track.url} type="button" onclick={() => onSubtitle(track.url)}>
-            <span class="row-mark">{#if selectedSubtitle === track.url}<Check size={15} />{/if}</span>
-            <span class="row-copy"><strong>{trackLabel(track, index)}</strong>{#if track.language}<small>{track.language}</small>{/if}</span>
-          </button>
-        {/each}
-        {#if !tracks.length && notice}
-          <div class="notice-row" role="status">{notice}</div>
-        {/if}
-      </div>
+      {/each}
     </div>
-  {:else}
-    <div id="mav-sub-tab-settings" role="tabpanel" aria-labelledby="mav-sub-tabbtn-settings" class="tab-panel">
-      <!-- Section 2: Subtitle Sync / Offset. Positive = LATER (the convention
-           is stated verbatim next to the control). -->
-      <div class="section-label" id="mav-sub-sync-label">Subtitle sync</div>
-      <div class="control-row">
-        <span class="control-copy" id="mav-sub-offset-label">Offset</span>
-        <div class="stepper" role="group" aria-labelledby="mav-sub-offset-label">
-          <button class="step-button" type="button" aria-label="Show subtitles 0.5 seconds earlier" disabled={offsetAtMin} onclick={() => onPrefs({ ...prefs, offsetSeconds: stepSubtitleOffset(prefs.offsetSeconds, -1) })}>&minus;0.5s</button>
-          <span class="step-value" aria-live="polite">{formatSubtitleOffset(prefs.offsetSeconds)}</span>
-          <button class="step-button" type="button" aria-label="Delay subtitles 0.5 seconds later" disabled={offsetAtMax} onclick={() => onPrefs({ ...prefs, offsetSeconds: stepSubtitleOffset(prefs.offsetSeconds, 1) })}>+0.5s</button>
-          <button class="mini-reset" type="button" aria-label="Reset subtitle offset to zero" disabled={prefs.offsetSeconds === 0} onclick={() => onPrefs({ ...prefs, offsetSeconds: 0 })}><RotateCcw size={13} /></button>
-        </div>
-      </div>
-      <p class="hint">Positive delays subtitles &middot; negative shows them earlier</p>
 
-      <!-- Section 3: text size. -->
-      <div class="section-label" id="mav-sub-size-label">Text size</div>
-      <div class="control-row">
-        <span class="control-copy" id="mav-sub-size-value">{sizePercent}</span>
-        <div class="stepper" role="group" aria-labelledby="mav-sub-size-label">
-          <button class="step-button" type="button" aria-label="Decrease subtitle text size" disabled={sizeAtMin} onclick={() => onPrefs({ ...prefs, sizeScale: stepSubtitleSize(prefs.sizeScale, -1) })}>&minus;</button>
-          <div class="size-preview" aria-hidden="true" style={`font-size: calc(${prefs.sizeScale} * 0.82rem)`}>Aa</div>
-          <button class="step-button" type="button" aria-label="Increase subtitle text size" disabled={sizeAtMax} onclick={() => onPrefs({ ...prefs, sizeScale: stepSubtitleSize(prefs.sizeScale, 1) })}>+</button>
-        </div>
-      </div>
-
-      <!-- Section 4: vertical position (clear bottom→top semantics). -->
-      <div class="section-label" id="mav-sub-pos-label">Vertical position</div>
-      <div class="control-row slider-row">
-        <span class="slider-bound">Bottom</span>
-        <input class="pos-slider" type="range" min={SUBTITLE_POSITION.min} max={SUBTITLE_POSITION.max} step={SUBTITLE_POSITION.step} value={prefs.position} aria-labelledby="mav-sub-pos-label" aria-valuetext={positionValueText(prefs.position)} oninput={(event) => onPrefs({ ...prefs, position: Number((event.currentTarget as HTMLInputElement).value) })} />
-        <span class="slider-bound">Top</span>
-      </div>
-
-      <!-- Section 5: text colour (fixed presets only). -->
-      <div class="section-label" id="mav-sub-color-label">Colour</div>
-      <div class="swatch-row" role="group" aria-labelledby="mav-sub-color-label">
-        {#each SUBTITLE_COLOR_PRESETS as preset (preset.key)}
-          <button class="swatch" class:selected={prefs.color === preset.key} type="button" style={`background: ${preset.hex}`} aria-label={`Subtitle colour ${preset.label}`} aria-pressed={prefs.color === preset.key} onclick={() => onPrefs({ ...prefs, color: preset.key as SubtitleColorKey })}>
-            {#if prefs.color === preset.key}<Check size={13} />{/if}
-          </button>
-        {/each}
-      </div>
-
-      <!-- Section 6: border style. -->
-      <div class="section-label" id="mav-sub-border-label">Border style</div>
-      <div class="segmented" role="group" aria-labelledby="mav-sub-border-label">
-        {#each BORDER_OPTIONS as option (option.key)}
-          <button class="segment" class:selected={prefs.borderStyle === option.key} type="button" aria-pressed={prefs.borderStyle === option.key} onclick={() => onPrefs({ ...prefs, borderStyle: option.key })}>{option.label}</button>
-        {/each}
-      </div>
-
-      <!-- Section 7: reset everything (appearance + offset). -->
-      <button class="reset-all" type="button" onclick={() => onPrefs({ ...DEFAULT_SUBTITLE_PREFERENCES })}><RotateCcw size={14} /> Reset subtitle settings</button>
+    <!-- Section: border / outline (None / Outline / Shadow / Box). -->
+    <div class="section-label" id="mav-sub-border-label">Border / outline</div>
+    <div class="segmented" role="group" aria-labelledby="mav-sub-border-label">
+      {#each BORDER_OPTIONS as option (option.key)}
+        <button class="segment" class:selected={prefs.borderStyle === option.key} type="button" aria-pressed={prefs.borderStyle === option.key} onclick={() => onPrefs({ ...prefs, borderStyle: option.key })}>{option.label}</button>
+      {/each}
     </div>
-  {/if}
+
+    <!-- Section: reset everything (appearance + offset). -->
+    <button class="reset-all" type="button" onclick={() => onPrefs({ ...DEFAULT_SUBTITLE_PREFERENCES })}><RotateCcw size={14} /> Reset subtitle settings</button>
+  </div>
 </PlayerOptionSheet>
 
 <style>

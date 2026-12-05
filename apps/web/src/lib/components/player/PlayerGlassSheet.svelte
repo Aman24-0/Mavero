@@ -139,14 +139,17 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    /* Part 10 — clamp the sheet inside the viewport with a hard max-height so
+       it NEVER overflows the top/right edges; the body scrolls internally. */
+    max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     animation: glass-sheet-in 220ms var(--pg-ease, cubic-bezier(0.22, 0.61, 0.36, 1));
   }
   .glass-sheet.closing { animation: glass-sheet-out 90ms var(--pg-ease, ease-out) forwards; }
   /* Corner anchors. 'left' = below the top-left server pill; 'right' = above
      the bottom bar's right end (mockup v3 geometry: 16px / 60px top; 74px
      above the shell bottom). */
-  .glass-sheet.left { left: 16px; top: 60px; }
-  .glass-sheet.right { right: 16px; bottom: 74px; }
+  .glass-sheet.left { left: max(16px, env(safe-area-inset-left, 0px)); top: calc(60px + env(safe-area-inset-top, 0px)); max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
+  .glass-sheet.right { right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(74px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
 
   .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 0 4px; }
   .sheet-head-copy { display: flex; flex-direction: column; min-width: 0; }
@@ -162,7 +165,7 @@
   .sheet-close:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
 
   .sheet-body { min-width: 0; min-height: 0; }
-  .glass-sheet.scroll-body .sheet-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; max-height: min(430px, calc(100% - 120px)); }
+  .glass-sheet.scroll-body .sheet-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; max-height: calc(100dvh - 200px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
   .sheet-body::-webkit-scrollbar { width: 5px; }
   .sheet-body::-webkit-scrollbar-thumb { background: rgba(12, 16, 24, 0.18); border-radius: 99px; }
 
