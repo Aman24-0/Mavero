@@ -360,7 +360,10 @@ try {
       return { cardZ, backFabZ, backFabOnTop: backFabZ > cardZ };
     });
     check('E3. the loading card z-index stays BELOW the back-fab (back button stays interactive on top)', layering !== null && layering.backFabOnTop, `card z=${layering?.cardZ} back-fab z=${layering?.backFabZ}`);
-    check('E4. active buffering is a DIFFERENT surface (no two loading indicators)', geo.bufferingNote === false && /Loading player|Starting your stream|Switching source/.test(geo.copy), `buffering note: ${geo.bufferingNote}`);
+    // 2026-12 v3 port pin update: the preparing label is the concept's
+    // "Preparing stream"; buffering stays a different surface (the shell's
+    // v3 buffering card — the viewport corner note is retired).
+    check('E4. active buffering is a DIFFERENT surface (no two loading indicators)', geo.bufferingNote === false && /Preparing stream|Starting your stream|Switching source/.test(geo.copy), `buffering note: ${geo.bufferingNote}`);
 
     // Ready transition: loadedmetadata flips the shell to paused → card leaves.
     await page.evaluate(() => {

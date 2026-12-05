@@ -25,7 +25,7 @@
    */
   import { browser } from '$app/environment';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { AlertTriangle, ArrowLeft, Check, Loader2, LockOpen, Maximize2, Minimize2, RotateCcw, RotateCcwSquare, RotateCwSquare, Settings2, Sun, Volume2, X } from 'lucide-svelte';
+  import { AlertTriangle, ArrowLeft, Check, Loader2, LockOpen, Maximize2, Minimize2, Play, RotateCcw, RotateCcwSquare, RotateCwSquare, Settings2, Sun, Volume2, X } from 'lucide-svelte';
   // Task 13: safe source icon renderer + centralized badge labels for the
   // source selector (presentation metadata from the public streaming config).
   import SourceIcon from '$lib/components/source/SourceIcon.svelte';
@@ -383,6 +383,24 @@
   // user. The Back FAB remains reachable while locked (essential navigation is
   // never blocked); deliberate keyboard shortcuts are disabled while locked.
   let touchLocked = false;
+  // Player v3 concept port — the settings sheet's BEHAVIOUR group state.
+  // The shell owns both flags because BOTH gate shell behaviour (not mere
+  // presentation): `autoplayNext` drives handleEnded's next-episode advance,
+  // `skipIntroEnabled` gates the Skip Intro button. Session-only local state
+  // (never persisted — same class as the reveal timers); defaults preserve
+  // the pre-v3 behaviour (skip intro button visible; autoplay next ON per
+  // the concept's default, overridable by the toggle).
+  let autoplayNext = true;
+  let skipIntroEnabled = true;
+  // v3 — the settings sheet's Aspect ratio cycle (Original / 16:9 / 4:3 /
+  // 2.39:1). Session-only local state; applied as a CSS class on the player
+  // root that letterboxes the direct video to the chosen aspect (CSS-only;
+  // embeds are untouched). Default 'original' = native aspect, no letterbox.
+  let aspectOverride: 'original' | '16/9' | '4/3' | '2.39/1' = 'original';
+  // Player v3 — the bound PlayerControls instance: the S-key and the error
+  // banner's "Switch source" action open the v3 SERVER SHEET, which lives
+  // inside the direct-source chrome (PlayerControls).
+  let controlsComponent: PlayerControls | undefined;
   // Player UI V2 (Part 1, Phase 2A): simulated player-video brightness
   // (Mavero-rendered black overlay — never a system/display brightness API).
   let brightness = 1;
@@ -1691,13 +1709,15 @@
       if (target?.matches('input, select, textarea, [contenteditable="true"]')) return;
       // Player UI V2 (Part 1, Phase 2C): the touch lock disables Mavero's
       // keyboard shortcuts as well — the lock means "no further input into
-      // the player". Escape keeps its fullscreen-exit semantics, the unlock
-      // FAB stays visible/clickable, and the Back FAB is never blocked
-      // (essential navigation is never trapped).
+      // the player". v3: Escape UNLOCKS first (the concept's rule — never a
+      // stranded user); a second Escape exits fullscreen. The unlock FAB
+      // stays visible/clickable, and the Back FAB is never blocked (essential
+      // navigation is never trapped).
       if (touchLocked) {
-        if (event.key === 'Escape' && document.fullscreenElement === playerRoot) {
+        if (event.key === 'Escape') {
           event.preventDefault();
-          void exitMaveroFullscreen();
+          toggleTouchLock();
+          return;
         }
         return;
       }
@@ -1730,8 +1750,17 @@
       if (event.key === 's' || event.key === 'S') {
         if (sourceOptions.length) {
           event.preventDefault();
-          openSourceSheet(playerRoot ?? (document.activeElement instanceof HTMLElement ? document.activeElement : playerRoot));
+          // v3: direct sources open the SERVER SHEET (the pill's sheet lives
+          // inside the chrome); embeds keep the shell's source sheet.
+          if (source?.type === 'direct') controlsComponent?.openServerSheet();
+          else openSourceSheet(playerRoot ?? (document.activeElement instanceof HTMLElement ? document.activeElement : playerRoot));
         }
+        return;
+      }
+      // v3: L toggles the control lock (concept rule).
+      if (event.key === 'l' || event.key === 'L') {
+        event.preventDefault();
+        toggleTouchLock();
         return;
       }
       // Direct-playback-only shortcuts — they command the <video> element.
@@ -2099,6 +2128,17 @@
     // Phase 6: release wake lock on end.
     releaseWakeLock();
     syncMediaSessionPlaybackState('paused');
+    // Player v3 (settings sheet · Behaviour): when AUTOPLAY NEXT is on and a
+    // next episode exists (series/anime, direct source), the player advances
+    // on its own after a short beat so the completed card is still readable.
+    // Movies / last episodes keep the completed card exactly as before.
+    if (autoplayNext && nextEpisode) {
+      window.setTimeout(() => {
+        // Re-validate at fire time: the user may have started replay or
+        // switched episodes within the beat.
+        if (state === 'completed' && autoplayNext) playNextEpisode();
+      }, NEXT_EPISODE_AUTO_ADVANCE_MS);
+    }
   }
 
   // 2026-10 round 22 — auto-retry on HLS fatal error (token expiry / CDN death).
@@ -2109,6 +2149,9 @@
   let hlsAutoRetryCount = 0;
   const HLS_AUTO_RETRY_MAX = 5;
   const HLS_AUTO_RETRY_DELAY_MS = 1500;
+  // Player v3 — the beat before an autoplay-next advance (the completed
+  // state stays readable; the user can interrupt with replay/episode picks).
+  const NEXT_EPISODE_AUTO_ADVANCE_MS = 2500;
 
   // Round 44 — the viewport's generic 'error' event may carry a short
   // detail message (the DASH failure paths attach one: the engine's error
@@ -2712,7 +2755,7 @@
     let keyboardFocus = true;
     try { keyboardFocus = active.matches(':focus-visible'); } catch { keyboardFocus = true; }
     if (!keyboardFocus) return false;
-    return Boolean(active.closest('.back-fab, .control-fab-group, .source-chip, .episode-chip, .direct-controls-overlay, .source-sheet, .episode-sheet, .player-option-sheet, .unlock-fab, .skip-intro-button, .upnext-card'));
+    return Boolean(active.closest('.back-fab, .control-fab-group, .source-chip, .episode-chip, .direct-controls-overlay, .source-sheet, .episode-sheet, .player-option-sheet, .glass-sheet, .unlock-pill, .skip-intro-button, .upnext-card'));
   }
 
   // Player UI V2 (Part 1, Phase 1A): the former in-row source-sheet opener
@@ -2940,6 +2983,18 @@
     sourceSheetTrigger = null;
     // FAB auto-hide: closing a sheet restarts the 5s inactivity countdown.
     revealControls();
+  }
+
+  // Player v3 — the error surfaces' "Switch source" action: direct sources
+  // open the v3 SERVER SHEET (its SERVER column IS the source list); embed
+  // sources keep the shell's source sheet. Same trigger-fallback contract.
+  function openServerOrSourceSheet(trigger: HTMLElement): void {
+    if (source?.type === 'direct') {
+      revealControls();
+      controlsComponent?.openServerSheet();
+      return;
+    }
+    openSourceSheet(trigger);
   }
 
   function closeEpisodeSheet() {
@@ -3250,7 +3305,7 @@
 
 <svelte:window onbeforeunload={() => emitProgress('close')} onvisibilitychange={() => { if (document.hidden) emitProgress('visibility'); handleVisibilityChangeForWakeLock(); }} />
 
-  <div bind:this={playerRoot} class="player-shell" class:landscape-mode={landscapeMode} class:controls-hidden={!controlsVisible} class:touch-locked={touchLocked} role="application" aria-label="MAVERO video player" oncontextmenu={(event) => { event.preventDefault(); }}>
+  <div bind:this={playerRoot} class="player-shell" class:landscape-mode={landscapeMode} class:controls-hidden={!controlsVisible} class:touch-locked={touchLocked} class:aspect-169={aspectOverride === '16/9'} class:aspect-43={aspectOverride === '4/3'} class:aspect-239={aspectOverride === '2.39/1'} role="application" aria-label="MAVERO video player" oncontextmenu={(event) => { event.preventDefault(); }}>
 
   <!-- Immersive redesign: stage fills the ENTIRE viewport — no header/footer consuming space. -->
   <section class="stage-wrap" aria-label="Player viewport">
@@ -3284,7 +3339,7 @@
         <span>{sourceError}</span>
         <div class="source-error-actions">
           {#if source?.sourceId}<button type="button" class="small-button" onclick={() => { sourceError = ''; retry(); }}><RotateCcw size={13} /> Retry this source</button>{/if}
-          {#if sourceOptions.length}<button type="button" class="small-button secondary" onclick={(event) => openSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={13} /> Switch source</button>{/if}
+          {#if sourceOptions.length}<button type="button" class="small-button secondary" onclick={(event) => openServerOrSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={13} /> Switch source</button>{/if}
         </div>
       </div>
     {/if}
@@ -3309,17 +3364,36 @@
         </div>
         <div class="message-actions">
           {#if resolutionKind === 'title-unavailable'}
-            {#if sourceOptions.length}<button class="small-button" type="button" aria-label="Switch source" onclick={(event) => openSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={14} /> Switch source</button>{/if}
+            {#if sourceOptions.length}<button class="small-button" type="button" aria-label="Switch source" onclick={(event) => openServerOrSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={14} /> Switch source</button>{/if}
             <button class="small-button secondary" type="button" aria-label="Try again" onclick={retry}><RotateCcw size={14} /> Try again</button>
           {:else}
-            <button class="small-button" type="button" aria-label="Try again" onclick={retry}><RotateCcw size={14} /> Try again</button>{#if sourceOptions.length}<button class="small-button secondary" type="button" aria-label="Switch source" onclick={(event) => openSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={14} /> Switch source</button>{/if}
+            <button class="small-button" type="button" aria-label="Retry this source" onclick={retry}><RotateCcw size={14} /> Retry this source</button>{#if sourceOptions.length}<button class="small-button secondary" type="button" aria-label="Switch source" onclick={(event) => openServerOrSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}><Settings2 size={14} /> Switch source</button>{/if}
           {/if}
         </div>
       </div>
     {:else if state === 'completed'}
-      <div class="completion-card" role="status"><Check size={18} /><span>Episode complete</span></div>
+      <!-- Player v3 (states): ended — REPLAY + NEXT EPISODE actions on the
+           completed card (the mockup's ended overlay), reusing the EXISTING
+           seek/replay and episode-change paths. Position is preserved;
+           autoplay-next (Behaviour setting) may advance on its own. -->
+      <div class="completion-card" role="status">
+        <span class="completion-copy">Episode complete</span>
+        <div class="completion-actions">
+          <button type="button" class="completion-button primary" aria-label="Replay from the beginning" onclick={() => { seek(0); void togglePlay(); }}><RotateCcw size={14} /> Replay</button>
+          {#if upNextCard}
+            <button type="button" class="completion-button" aria-label={`Play next episode: S${upNextCard.season} E${upNextCard.episode}`} onclick={() => playNextEpisode()}><Play size={14} fill="currentColor" /> Next episode</button>
+          {/if}
+        </div>
+      </div>
     {:else if effectiveState === 'preparing' || effectiveState === 'resolving' || effectiveState === 'switching-source' || effectiveState === 'embed-loading'}
-      <div class="loading-card" role="status"><span class="loading-ring" aria-hidden="true"></span><span class="loading-copy"><strong>{effectiveState === 'switching-source' ? 'Switching source…' : effectiveState === 'embed-loading' ? 'Starting your stream…' : 'Loading player…'}</strong><small>{resolutionMessage || (effectiveState === 'embed-loading' ? 'Loading provider embed…' : 'Preparing playback…')}</small></span></div>
+      <!-- Player v3 (states): loading — the concept's DUAL-RING spinner with
+           the honest status copy (Preparing stream / Switching source…). -->
+      <div class="loading-card" role="status"><div class="loading-rings" aria-hidden="true"><span></span><span></span></div><span class="loading-copy"><strong>{effectiveState === 'switching-source' ? 'Switching source…' : effectiveState === 'embed-loading' ? 'Starting your stream…' : 'Preparing stream'}</strong><small>{resolutionMessage || (effectiveState === 'embed-loading' ? 'Loading provider embed…' : 'Preparing playback…')}</small></span></div>
+    {:else if state === 'buffering'}
+      <!-- Player v3 (states): buffering — the concept's SMALLER ring over the
+           stage (seek stands down; the single coherent presentation replaces
+           the viewport's corner label). -->
+      <div class="buffering-card" role="status" aria-live="polite"><div class="loading-rings small" aria-hidden="true"><span></span><span></span></div><span class="buffering-label">Buffering</span></div>
     {/if}
     <!-- Player UI V2 (Part 1, Phase 2A): simulated BRIGHTNESS overlay — a
          Mavero-rendered black layer whose opacity follows the left-zone
@@ -3381,7 +3455,7 @@
          existing shell seek() so resume/progress behavior is preserved.
          Round 37 C — hidden while ANY player sheet/overlay is open (source,
          episode, or controls sheets) so it never draws over a sheet. -->
-    {#if activeSkipSegment && source?.type === 'direct' && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen}
+    {#if activeSkipSegment && skipIntroEnabled && source?.type === 'direct' && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen}
       <button class="skip-intro-button" type="button" aria-label={`Skip intro, seek to ${Math.round(activeSkipSegment.endSec)} seconds`} onclick={() => activeSkipSegment && seek(activeSkipSegment.endSec)}>Skip Intro</button>
     {/if}
   </section>
@@ -3406,7 +3480,7 @@
        Subtitle menu receives native + external tracks. -->
   {#if source?.type === 'direct'}
     <div class="direct-controls-overlay" class:visible={controlsVisible}>
-      <PlayerControls playing={playing} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} {displayMode} onDisplayMode={setDisplayMode} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
+      <PlayerControls bind:this={controlsComponent} playing={playing} buffering={state === 'buffering'} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} sourceOptions={sourceOptions} activeSourceId={source?.sourceId ?? ''} onChooseSource={chooseSource} autoplayNext={autoplayNext} onAutoplayNext={(value) => { autoplayNext = value; }} skipIntroEnabled={skipIntroEnabled} onSkipIntroToggle={(value) => { skipIntroEnabled = value; }} aspectOverride={aspectOverride} onAspectOverride={(value) => { aspectOverride = value; }} {displayMode} onDisplayMode={setDisplayMode} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
     </div>
   {/if}
 
@@ -3434,14 +3508,19 @@
   </div>
   {/if}
 
-  <!-- Player UI V2 (Part 1, Phase 2C): persistent unlock FAB. Rendered ONLY
-       while touch-locked and INDEPENDENT of the auto-hide cycle — the player
-       can never strand the user without controls. Tapping it unlocks and
-       immediately reveals the controls. -->
+  <!-- Player v3 (lock): while locked, an "Unlock" PILL stays visible in the
+       top-right corner with the open-padlock icon — ALWAYS tappable, never
+       hidden by the lock state (the concept's rule: the earlier draft hid the
+       lock control itself and stranded the user). Tapping it unlocks and
+       immediately reveals the controls. Independent of the auto-hide cycle
+       and rendered ABOVE every other chrome layer. -->
   {#if touchLocked}
-    <button class="unlock-fab" type="button" aria-label="Unlock player controls" onclick={toggleTouchLock}>
-      <LockOpen size={20} />
+    <button class="unlock-pill" type="button" aria-label="Unlock player controls" onclick={toggleTouchLock}>
+      <LockOpen size={17} strokeWidth={1.8} aria-hidden="true" />
+      <span>Unlock</span>
     </button>
+    <!-- The concept's hint: a small mono line above the bar area. -->
+    <span class="lock-hint" aria-hidden="true">Controls locked · tap Unlock</span>
   {/if}
 
   <!-- Player redesign: slim vertical source chip on the right edge, attached
@@ -3458,7 +3537,7 @@
        running while the sheet is open. Hides with the other Mavero
        controls; never covers provider controls (it hugs the right edge and
        expands only leftward on hover). -->
-  {#if sourceOptions.length}
+  {#if sourceOptions.length && source?.type !== 'direct'}
     <button class="source-chip" class:visible={controlsVisible} type="button" aria-label="Choose source" aria-haspopup="dialog" onclick={(event) => openSourceSheet(event.currentTarget instanceof HTMLElement ? event.currentTarget : playerRoot)}>
       <span class="source-chip-label" aria-hidden="true">{activeSourceOption?.name || 'Source'}</span>
       <span class="source-chip-bar" aria-hidden="true"></span>
@@ -3562,6 +3641,25 @@
      (tracks mobile browser UI); min-height mirrors the same chain. The
      scroll lock itself is the html[data-player-open] convention (app.css). */
   .player-shell { --pl-toast-lift: 104px; --player-bg: var(--base); --pl-s1: rgba(255, 255, 255, 0.055); --pl-s2: rgba(255, 255, 255, 0.10); --pl-line: rgba(255, 255, 255, 0.12); --pl-ink-2: rgba(255, 255, 255, 0.72); --pl-ink-3: rgba(255, 255, 255, 0.58); --pl-r1: 12px; --pl-r2: 16px; --pl-ease: cubic-bezier(0.2, 0.8, 0.2, 1); --pl-chrome-top: max(16px, env(safe-area-inset-top)); --pl-chip-size: 40px; position: relative; width: 100%; height: 100vh; height: 100dvh; min-height: 100vh; min-height: 100svh; min-height: 100dvh; overflow: hidden; color: var(--ink); background: var(--player-bg); }
+  /* Player v3 concept port — the WHITE FROSTED-GLASS palette, scoped to the
+     player ONLY (the rest of the app keeps its tokens untouched):
+     surfaces rgba(255,255,255,.82)/.94, saturate(1.5) blur(26px), dark ink
+     (#0e1218 / #5b6573 / #8b95a3), hairlines rgba(12,16,24,.10), the accent
+     pair the concept uses for pressed/selected states, and the dark
+     progress fill (#111722). */
+  .player-shell {
+    --pg-glass: rgba(255, 255, 255, 0.82);
+    --pg-glass-strong: rgba(255, 255, 255, 0.94);
+    --pg-line: rgba(12, 16, 24, 0.1);
+    --pg-line-soft: rgba(12, 16, 24, 0.07);
+    --pg-ink: #0e1218;
+    --pg-ink-dim: #5b6573;
+    --pg-ink-deep: #8b95a3;
+    --pg-accent: #ff4d7d;
+    --pg-accent-ink: #c81f52;
+    --pg-blur: saturate(1.5) blur(26px);
+    --pg-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
   /* Round 58 (J2) — the player SURFACE owns the pointer: no native context
      menu (the root's contextmenu handler preventDefaults it) and no iOS
      long-press callout / text selection on the video surface. Scoped to the
@@ -3637,8 +3735,9 @@
      overrides the top/left/bottom/right defaults below; the DEFAULTS (and
      every source without a custom profile) keep the safe-area-aware
      top-left placement exactly as shipped. */
-  .back-fab { position: absolute; z-index: 12; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); display: grid; place-items: center; width: 37px; height: 37px; border: 1px solid var(--line-strong); border-radius: 50%; color: #fff; background: rgba(0,0,0,.55); cursor: pointer; backdrop-filter: blur(12px); visibility: visible; transition: opacity var(--motion-normal) var(--ease-out), transform var(--motion-normal) var(--ease-out), background var(--motion-fast) var(--ease-out), visibility 0s linear 0s; }
-  .back-fab:hover, .back-fab:focus-visible { background: rgba(0,0,0,.75); border-color: var(--accent); }
+  .back-fab { position: absolute; z-index: 12; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); display: grid; place-items: center; width: 37px; height: 37px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 50%; color: var(--pg-ink, #0e1218); background: var(--pg-glass, rgba(255, 255, 255, 0.82)); cursor: pointer; backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); visibility: visible; transition: opacity var(--motion-normal) var(--ease-out), transform var(--motion-normal) var(--ease-out), background var(--motion-fast) var(--ease-out), visibility 0s linear 0s; }
+  .back-fab:hover { background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94)); }
+  .back-fab:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
   .back-fab:active { transform: scale(.94); }
   /* Round 51 (approved-concept fix C3) — the NATIVE player's back control
      matches the chip system: a square (radius 12) on the SAME --pl-* surface
@@ -3655,9 +3754,9 @@
      chips consume), so the back chip's vertical centre equals the utility
      chips' vertical centre — same top offset, same height — in both portrait
      and landscape. */
-  .back-fab.native { top: var(--pl-chrome-top, max(16px, env(safe-area-inset-top))); left: max(16px, env(safe-area-inset-left)); width: var(--pl-chip-size, 40px); height: var(--pl-chip-size, 40px); border-color: var(--pl-line); border-radius: var(--pl-r1); background: var(--pl-s1); backdrop-filter: none; }
-  .back-fab.native:hover, .back-fab.native:focus-visible { background: var(--pl-s2); border-color: rgba(255, 255, 255, 0.2); }
-  .back-fab.native:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .back-fab.native { top: var(--pl-chrome-top, max(16px, env(safe-area-inset-top))); left: max(16px, env(safe-area-inset-left)); width: var(--pl-chip-size, 40px); height: var(--pl-chip-size, 40px); border-color: var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 50%; background: var(--pg-glass, rgba(255, 255, 255, 0.82)); backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); }
+  .back-fab.native:hover, .back-fab.native:focus-visible { background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94)); }
+  .back-fab.native:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
   /* MAVP-3 Issue 5: per-source Back-button SIZE (Admin "Player Controls
      Position" → size, px). The custom-size class is applied ONLY when the
      active source configures a size, so sources without custom sizing keep
@@ -3671,6 +3770,16 @@
      stays visible during the fade-out, then becomes invisible + non-interactive
      after the fade completes. When revealing, visibility flips back instantly. */
   .player-shell.controls-hidden .back-fab { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--motion-normal) var(--ease-out), transform var(--motion-normal) var(--ease-out), background var(--motion-fast) var(--ease-out), visibility 0s linear var(--motion-normal); }
+  /* Player v3 (settings sheet · Aspect ratio): letterbox the DIRECT video to
+     the chosen aspect. The override is scoped to the aspect class on the
+     player root + the stage's video element ONLY (embeds own their surface —
+     the iframe is untouched). Default 'original' applies none of these.
+     The video keeps object-fit: contain so it never distorts; the
+     aspect-ratio + width:auto + height:100% pillarbox/letterbox it within
+     the full-viewport stage. */
+  .player-shell.aspect-169 .stage-wrap :global(.viewport video) { width: auto; height: 100%; aspect-ratio: 16 / 9; max-width: 100%; margin: auto; }
+  .player-shell.aspect-43 .stage-wrap :global(.viewport video) { width: auto; height: 100%; aspect-ratio: 4 / 3; max-width: 100%; margin: auto; }
+  .player-shell.aspect-239 .stage-wrap :global(.viewport video) { width: auto; height: 100%; aspect-ratio: 2.39 / 1; max-width: 100%; margin: auto; }
 
   /* Direct source controls overlay — auto-hiding full-shell control surface.
      Player V2 corrections: the overlay covers the ENTIRE shell (the approved
@@ -3798,9 +3907,18 @@
   /* Player UI V2 (Part 1, Phase 2C): persistent unlock FAB — top-right,
      safe-area aware, always visible while locked (independent of the
      auto-hide cycle). */
-  .unlock-fab { position: absolute; z-index: 12; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line-strong); border-radius: 50%; color: #fff; background: rgba(0,0,0,.55); cursor: pointer; backdrop-filter: blur(12px); transition: background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
-  .unlock-fab:hover, .unlock-fab:focus-visible { background: rgba(0,0,0,.75); border-color: var(--accent); }
-  .unlock-fab:active { transform: scale(.94); }
+  /* Player v3 (lock): the ALWAYS-TAPPABLE Unlock pill — frosted glass, dark
+     ink, open-padlock icon + label. Top-right, above every other chrome
+     layer (z 14 — above the control surface and the back FAB; the scrim in
+     the control layer is z 20 INSIDE the z 10 stacking context, so the pill
+     stays clickable even while a sheet is open). Independent of the
+     auto-hide cycle: locking can never strand the user. */
+  .unlock-pill { position: absolute; z-index: 14; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 8px; padding: 9px 16px 9px 12px; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.1)); border-radius: 999px; color: var(--pg-ink, #0e1218); background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94)); cursor: pointer; font: inherit; font-size: 12px; font-weight: 650; backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); -webkit-backdrop-filter: var(--pg-blur, saturate(1.5) blur(26px)); box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6); transition: transform 0.18s var(--pg-ease, ease-out), background 0.18s var(--pg-ease, ease-out); }
+  .unlock-pill:hover { background: var(--pg-glass-strong, rgba(255, 255, 255, 0.94)); transform: translateY(-1px); }
+  .unlock-pill:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
+  .unlock-pill:active { transform: scale(0.96); }
+  /* The concept's lock hint — a small mono line above the bar area. */
+  .lock-hint { position: absolute; z-index: 6; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); transform: translateX(-50%); font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.65); pointer-events: none; }
 
   /* Player UI V2 (Part 1, Phase 2C): while touch-locked the Back FAB stays
      reachable (essential navigation is never blocked) even though the rest of
@@ -3839,7 +3957,14 @@
   .message-actions { display: flex; gap: 6px; margin-left: auto; }
   .small-button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 12px; color: var(--ink); background: var(--accent-soft); cursor: pointer; font: inherit; font-size: .62rem; white-space: nowrap; }
   .small-button.secondary { border-color: var(--line); background: rgba(255,255,255,.04); }
-  .completion-card { color: var(--ink-soft); }
+  .completion-card { color: var(--ink-soft); flex-direction: column; gap: 10px; }
+  .completion-actions { display: flex; gap: 9px; flex-wrap: wrap; justify-content: center; }
+  .completion-button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 16px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.1); color: var(--ink); border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
+  .completion-button:hover { background: rgba(255, 255, 255, 0.18); }
+  .completion-button:active { transform: scale(0.97); }
+  .completion-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .completion-button.primary { background: var(--pg-accent, #ff4d7d); border-color: var(--pg-accent, #ff4d7d); color: #fff; }
+  .completion-button.primary:hover { background: #ff3a6e; }
   /* Focused fixes Issue 3 (2026-10): the loading indicator is the
      SINGLE coherent loading presentation — centered in the playback
      viewport (stage-wrap). It represents source resolution / player
@@ -3853,12 +3978,22 @@
      padding 18px 22px, soft layered shadow — NO full-screen dark
      overlay, just the card. The status strings + the error state's
      copy/handlers are untouched. */
-  .loading-card { position: absolute; z-index: 7; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 12px; max-width: min(420px, calc(100% - 24px)); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; padding: 18px 22px; color: var(--ink); background: rgba(18, 18, 20, 0.86); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3); backdrop-filter: blur(18px); }
+  .loading-card { position: absolute; z-index: 7; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 14px; max-width: min(420px, calc(100% - 24px)); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; padding: 18px 22px; color: var(--ink); background: rgba(18, 18, 20, 0.86); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3); backdrop-filter: blur(18px); }
   .loading-card { min-width: min(260px, calc(100% - 36px)); justify-content: center; color: var(--ink-soft); font-size: .68rem; }
-  /* Round 54 (G3) — the 22px WHITE spinner ring: 2px stroke, 900ms linear,
-     white leading edge over a quiet 12% white track, on the LEFT of the
-     copy. */
-  .loading-ring { flex: 0 0 22px; width: 22px; height: 22px; border: 2px solid rgba(255, 255, 255, 0.12); border-top-color: #fff; border-radius: 50%; animation: spin 0.9s linear infinite; }
+  /* Player v3 (states): the concept's DUAL-RING spinner — a 54px outer ring
+     with the white leading edge and a 38px inner ring with the accent
+     trailing edge, spinning opposite directions; the buffering variant is
+     the concept's SMALLER ring (38px/26px). */
+  .loading-rings { position: relative; flex: 0 0 54px; width: 54px; height: 54px; }
+  .loading-rings span { position: absolute; inset: 0; border-radius: 50%; border: 3px solid transparent; }
+  .loading-rings span:nth-child(1) { border-top-color: #fff; animation: spin 0.85s linear infinite; }
+  .loading-rings span:nth-child(2) { inset: 8px; border-bottom-color: var(--pg-accent, #ff4d7d); animation: spin 1.15s linear infinite reverse; }
+  .loading-rings.small { flex: 0 0 38px; width: 38px; height: 38px; }
+  .loading-rings.small span:nth-child(2) { inset: 6px; }
+  /* The v3 buffering card: the smaller ring + mono label, centred over the
+     stage, translucent (the video stays visible). */
+  .buffering-card { position: absolute; z-index: 7; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 26px; border-radius: 999px; color: var(--ink); background: rgba(10, 11, 16, 0.55); backdrop-filter: blur(14px); }
+  .buffering-label { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.8); }
   .loading-copy { display: grid; gap: 4px; text-align: left; }
   .loading-copy strong { color: var(--ink); font-size: 14.5px; font-weight: 600; }
   .loading-copy small { color: var(--pl-ink-3, rgba(255, 255, 255, 0.58)); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12.5px; }
@@ -4143,12 +4278,12 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .loading-ring, :global(.spin) { animation: none; }
+    .loading-rings, :global(.spin) { animation: none; }
     .back-fab, .control-fab, .control-fab-group, .direct-controls-overlay, .source-chip, .source-chip-label, .episode-chip, .episode-chip-label { transition: none; }
     .source-sheet, .episode-sheet { animation: none; }
     /* Player UI V2 (Part 1, Phase 2/3): new gesture/skip surfaces follow the
        same reduced-motion contract. */
-    .brightness-overlay, .gesture-indicator, .gesture-indicator-bar > span, .skip-intro-button, .unlock-fab { transition: none; }
+    .brightness-overlay, .gesture-indicator, .gesture-indicator-bar > span, .skip-intro-button, .unlock-pill { transition: none; }
     /* Player V2 corrections: seek feedback + hold indicator join the
        reduced-motion contract. */
     .seek-feedback, .hold-indicator { transition: none; }

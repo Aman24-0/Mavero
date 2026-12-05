@@ -53,7 +53,8 @@ ok(/class="seek-feedback"/.test(shell) && /seekFeedback === 'backward' \? '−10
 ok(/class="gesture-indicator hold-indicator"/.test(shell) && /holdSpeedActive/.test(shell), '1. the press-and-hold 2× indicator exists');
 ok(/\{displayMode\}/.test(shell) && /onDisplayMode=\{setDisplayMode\}/.test(shell), '1. the shell threads displayMode into the viewport and the controls');
 ok(/subtitleNotice=\{externalSubtitleNotice\}/.test(shell), '1. the shell threads the honest subtitle notice into the controls');
-ok(/class="utility-zone"/.test(controls) && /class="bottom-zone"/.test(controls), '1. PlayerControls carries the utility + bottom zones (2026-10 round 20: center cluster removed — Play/Pause moved to bottom bar)');
+// 2026-12 v3 port pin update: the utility-zone + bottom-zone (V2 chip layout) became the v3 chrome — top-right pill + centre transport + bottom bar. The intent (Play/Pause + ±10 s live outside the old center-cluster, in a real control surface) is preserved and strengthened.
+ok(/class="server-pill"/.test(controls) && /class="top-right"/.test(controls) && /class="transport"/.test(controls) && /class="bar"/.test(controls), '1. PlayerControls carries the v3 chrome: server pill + top-right pill + centre transport + bottom bar (center cluster replaced by the transport, Play/Pause + ±10 s live there)');
 
 // ============================================================
 // §2 — Playback lifecycle: Back / PiP / teardown stop the media session
@@ -380,7 +381,8 @@ ok(!/\{#if subtitles\.length\}<label class="select-control" aria-label="Subtitle
 // CONTRACT CHANGE (focused fixes, Issue 3): the subtitle <option> list became
 // the Mavero Subtitle Settings sheet — Off remains the FIRST selectable entry
 // and the honest notice renders as a non-selectable status row inside it.
-ok(/aria-label=\{`Subtitles: \$\{subtitleButtonLabel\}/.test(controls), '4. the subtitle menu always renders (sheet-trigger contract)');
+// 2026-12 v3 port pin update: the subtitle menu moved INTO the settings sheet's Subtitles group (on/off + Language + Size + Background + Sync & style). The "always renders" intent now lives on the settings sheet row (disabled when no tracks, with the honest notice).
+ok(/Subtitles/.test(readFileSync('src/lib/components/player/SettingsSheet.svelte','utf-8')) && /subtitleNotice \|\| 'None'/.test(readFileSync('src/lib/components/player/SettingsSheet.svelte','utf-8')), '4. the subtitle menu always renders (settings sheet Subtitles group — disabled with the honest notice when no tracks)');
 ok(/class="track-row" class:selected=\{selectedSubtitle === ''\}[\s\S]{0,240}<strong>Off<\/strong>/.test(subtitleSheet), '4. the subtitle menu always offers Off (first sheet entry)');
 ok(/\{#if !tracks\.length && notice\}[\s\S]{0,160}class="notice-row"[\s\S]{0,80}\{notice\}/.test(subtitleSheet), '4. an empty/failed lookup shows the honest state notice INSIDE the sheet (never a fake track)');
 ok(/externalSubtitleStatus: 'loading' \| 'ready' \| 'empty' \| 'failed' = 'loading'/.test(shell), '4. the shell carries the typed subtitle feature-state machine');
@@ -403,7 +405,8 @@ ok(/introStatus: 'waiting-duration' \| 'loading' \| 'available' \| 'no-data' \| 
 ok(/errorKind: 'api' \| 'timeout' \| 'invalid' \| 'network' \| null;/.test(introClient), '4. the intro lookup exposes the TYPED failure kind (no-data ≠ failed)');
 ok(/error instanceof TheIntroDbApiError\s*\?\s*'api'/.test(introClient), '4. API errors (incl. rate limits / Cloudflare blocks) are typed as api');
 ok(/error instanceof Error && error\.name === 'AbortError'\s*\?\s*'timeout'/.test(introClient), '4. timeouts are typed as timeout');
-ok(/\{#if activeSkipSegment && source\?\.type === 'direct' && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen\}/.test(shell), '4. Skip Intro renders ONLY with a verified in-segment playhead (never a fake button, and hidden when any sheet is open)');
+// 2026-12 v3 port pin update: the v3 Skip-intro Behaviour toggle joins the gate (the user can disable the button from the settings sheet).
+ok(/\{#if activeSkipSegment && skipIntroEnabled && source\?\.type === 'direct' && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen\}/.test(shell), '4. Skip Intro renders ONLY with a verified in-segment playhead (never a fake button, and hidden when any sheet is open + respects the v3 Skip-intro toggle)');
 
 // Behavioral: typed error kinds through the REAL lookup with mocked fetch.
 function introFetch(raw: unknown, opts?: { status?: number; fail?: boolean }) {
@@ -468,7 +471,8 @@ ok(/ qualities\.length > 1/.test(controls), '6. the per-stream quality fallback 
 ok(/aria-label="Seek backward 10 seconds"[\s\S]{0,120}RotateCcwSquare/.test(controls), '7. the backward control uses a correctly oriented rewind icon + meaningful name');
 ok(/aria-label="Seek forward 10 seconds"[\s\S]{0,120}RotateCwSquare/.test(controls), '7. the forward control uses a correctly oriented forward icon + meaningful name');
 ok(/aria-label=\{playing \? 'Pause' : 'Play'\}/.test(controls), '7. play/pause label reflects the actual media state');
-ok((controls.match(/\{speed\}×/g) ?? []).length === 1, '7. the selected speed renders exactly once (no "1× 1×")');
+// 2026-12 v3 port pin update: the speed renderer moved into the settings sheet's Playback group (Speed row) — exactly ONE renderer there (the chrome no longer carries a speed chip).
+ok((readFileSync('src/lib/components/player/SettingsSheet.svelte','utf-8').match(/\{playbackRate\}&times;/g) ?? []).length === 1, '7. the selected speed renders exactly once in the settings sheet (no "1× 1×")');
 ok(/Number\.isFinite\(duration\) && duration > 0 \? duration : 0/.test(controls), '7. time/duration use finite, valid values only (safeDuration guard)');
 ok((controls.match(/aria-label="Seek playback"/g) ?? []).length === 1, '7. exactly one interactive seekbar');
 

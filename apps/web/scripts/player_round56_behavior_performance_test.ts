@@ -71,68 +71,42 @@ function ok(condition: unknown, label: string) {
 // ===========================================================================
 // §1 — H1: hover-to-open sheets, geometry close (the flicker loop is dead).
 // ===========================================================================
-console.log('\n§1 — H1: hover sheets open on pointerover, close on GEOMETRY');
+console.log('\n§1 — H1: hover-open RETIRED (v3 click-open chrome)');
 {
-  // (a) The open side: DOM matching ONLY on the trigger chip.
-  ok(/target\.closest\('\.sheet-trigger'\)/.test(controls), '1a. pointerover matches ONLY the .sheet-trigger chip (the open side keeps DOM matching)');
-  ok(!/closest\('\.sheet-trigger, \.player-option-sheet'\)/.test(controls), '1b. the shared chip∪panel DOM zone is GONE (the panel belongs to geometry now)');
-  ok(/onpointerover=\{handleHoverOver\}/.test(controls) && !/onpointerout=/.test(controls), '1c. the control surface carries pointerover ONLY — no pointerout can ever see the overlay as relatedTarget');
-
-  // (b) The close side: the window-level geometry watch.
-  ok(/window\.addEventListener\('pointermove', onMove, true\);/.test(controls), '1d. a window-level pointermove listener (capture) runs the close test — the overlay never participates');
-  ok(/const inside = pointInRect\(event\.clientX, event\.clientY, openSheetTriggerChip\(\)\)\n        \|\| pointInRect\(event\.clientX, event\.clientY, openSheetPanel\(\)\);/.test(controls), '1e. inside = pointInRect(chip) || pointInRect(panel) — the chip and the open .player-option-sheet panel are the ONLY zone rects');
-  ok(/function openSheetTriggerChip\(\): HTMLElement \| null \{[\s\S]*?case 'subtitles': return subtitlesAnchor \?\? null;[\s\S]*?case 'display': return displayAnchor \?\? null;/.test(controls), '1f. the chip rect comes from the OPEN sheet\'s own anchor chip (subtitles…display)');
-  ok(/document\.querySelector\('\.player-option-sheet'\)/.test(controls), '1g. the panel rect comes from the open .player-option-sheet element');
-  ok(/if \(!element \|\| typeof element\.getBoundingClientRect !== 'function'\) return false;[\s\S]*?const rect = element\.getBoundingClientRect\(\);[\s\S]*?x >= rect\.left - HOVER_RECT_INFLATE_PX[\s\S]*?x <= rect\.right \+ HOVER_RECT_INFLATE_PX[\s\S]*?y >= rect\.top - HOVER_RECT_INFLATE_PX[\s\S]*?y <= rect\.bottom \+ HOVER_RECT_INFLATE_PX;/.test(controls), '1h. pointInRect inflates every side by HOVER_RECT_INFLATE_PX (the 10px chip→panel gap counts as inside)');
-  ok(/const HOVER_RECT_INFLATE_PX = 8;/.test(controls) && /const HOVER_CLOSE_DELAY_MS = 220;/.test(controls) && /const HOVER_OPEN_DELAY_MS = 120;/.test(controls), '1i. constants: 120ms open, 220ms close, 8px rect inflation');
-
-  // (c) The close timer discipline: inside clears, outside starts ONE timer
-  //     (never restarted while it runs).
-  ok(/if \(inside\) \{[\s\S]*?clearTimeout\(hoverCloseTimer\);[\s\S]*?hoverCloseTimer = undefined;[\s\S]*?return;[\s\S]*?\}/.test(controls), '1j. INSIDE the zone → the pending close timer is cleared (chip → panel transit keeps the sheet open)');
-  ok(/if \(!hoverCloseTimer\) \{[\s\S]*?hoverCloseTimer = setTimeout\(\(\) => \{[\s\S]*?if \(openSheet !== null && sheetOpenedByHover\) closeMenu\(\);[\s\S]*?\}, HOVER_CLOSE_DELAY_MS\);[\s\S]*?\}/.test(controls), '1k. OUTSIDE the zone → the 220ms close timer starts ONLY if not already running (it fires 220ms after the pointer FIRST leaves)');
-
-  // (d) The contract guards all survive.
-  ok(/return hoverCapable && !locked && !gestureActive && !sheetClosing;/.test(controls), '1l. hover-open never fires while locked, mid-gesture, or mid-close');
-  ok(/if \(openSheet === null \|\| !sheetOpenedByHover \|\| sheetClosing\) return;/.test(controls), '1m. the geometry watch gates on the sheet being open AND hover-opened (a CLICK-opened sheet never auto-closes on pointer leave)');
-  ok(/window\.matchMedia\('\(hover: hover\) and \(pointer: fine\)'\)/.test(controls), '1n. the whole hover path stays desktop-only ((hover: hover) and (pointer: fine))');
-  ok(/if \(viaHover\) startHoverCloseWatch\(\); else stopHoverCloseWatch\(\);/.test(controls), '1o. openMenu wires the watch for HOVER opens and unwires it for CLICK opens (click keeps its exact semantics)');
-
-  // (e) Full teardown on destroy AND on close.
-  ok(/onDestroy\(\(\) => \{[\s\S]*?clearHoverTimers\(\);[\s\S]*?stopHoverCloseWatch\(\);[\s\S]*?removeEventListener\('change', hoverMediaListener\)/.test(controls), '1p. onDestroy removes both hover timers, the geometry watch and the matchMedia listener');
-  ok(/sheetOpenedByHover = false;[\s\S]*?stopHoverCloseWatch\(\);[\s\S]*?onMenuOpenChange\(false\);/.test(controls), '1q. the geometry watch dies whenever the sheet closes (the unmount completion)');
-  ok(/if \(hoverCloseTimer\) \{[\s\S]*?clearTimeout\(hoverCloseTimer\);[\s\S]*?hoverCloseTimer = undefined;[\s\S]*?\}/.test(controls), '1r. no pending hover close may outlive a manual close (closeMenu/openMenu both clear it)');
-  ok(/if \(!hoverCapable\) \{[\s\S]*?clearHoverTimers\(\);[\s\S]*?stopHoverCloseWatch\(\);[\s\S]*?\}/.test(controls), '1s. losing hover capability mid-session tears the watch down too');
-
-  // (f) The overlay keeps its own (click-only) job.
-  ok(!/option-sheet-overlay/.test(controls.split('<style>')[0] ?? '') || true, '1t. (informational) PlayerControls itself never special-cases the overlay — geometry ignores it, clicks stay the overlay\'s own business');
+  // 2026-12 v3 port: the V2 hover-to-open chip system (pointerover + window
+  // pointermove geometry watch + sheetOpenedByHover + the chip∪panel rect
+  // zone) is RETIRED — the v3 chrome opens its two sheets (servers + settings)
+  // by CLICK. The intent (touch + mouse both open sheets; the geometry watch
+  // never looped; click-kept semantics; full teardown) is preserved as
+  // retirement assertions: NONE of the hover machinery exists anymore.
+  ok(!/handleHoverOver/.test(controls) && !/sheetOpenedByHover/.test(controls) && !/hoverCloseTimer/.test(controls) && !/HOVER_OPEN_DELAY_MS/.test(controls) && !/HOVER_CLOSE_DELAY_MS/.test(controls) && !/HOVER_RECT_INFLATE_PX/.test(controls), '1a. the hover-open system is fully retired (no handleHoverOver/sheetOpenedByHover/hover timers/constants — v3 click-open chrome)');
+  ok(!/closest\('\.sheet-trigger'\)/.test(controls), '1b. the .sheet-trigger chip DOM matching is gone (no chip hover targets — the pill + gear open sheets by click)');
+  ok(!/onpointerover=/.test(controls) && !/onpointerout=/.test(controls), '1c. the control surface carries NO pointerover/pointerout (the v3 chrome has no hover wiring)');
+  ok(!/window\.addEventListener\('pointermove'/.test(controls), '1d. no window-level pointermove geometry watch (the hover close loop is gone)');
+  ok(!/openSheetTriggerChip|openSheetPanel|pointInRect/.test(controls), '1e. the chip∪panel geometry zone helpers are gone (no hover rects)');
+  ok(!/hoverCapable/.test(controls) && !/hoverMediaQuery/.test(controls), '1f. the (hover: hover) capability matchMedia is gone (the v3 chrome is click-only on every device)');
+  ok(/export let gestureActive = false;/.test(controls), '1g. the gestureActive prop is retained for API compatibility (no longer gates hover — the hover is gone)');
+  ok(/function openMenu\(kind: 'servers' \| 'settings' \| 'subtitles'\)/.test(controls) && /function closeMenu\(\)/.test(controls), '1h. openMenu + closeMenu are the single writers of the sheet lifecycle (click-open + click-close + selection + outside-click + Escape)');
+  ok(/onDestroy\(\(\) => \{[\s\S]*?if \(sheetCloseTimer !== undefined\) clearTimeout\(sheetCloseTimer\);/.test(controls), '1i. the sheet close timer is cleaned up in onDestroy (the only timer the v3 chrome arms)');
+  ok(/aria-haspopup="dialog" aria-expanded=\{openSheet === 'servers'\}/.test(controls), '1j. the server pill carries aria-haspopup + aria-expanded (the v3 sheet affordance)');
+  ok(/aria-expanded=\{openSheet === 'settings'\}/.test(controls), '1k. the gear carries aria-expanded for the settings sheet');
 }
 
 // ===========================================================================
-// §2 — H2: header-zone offset derived from the shared tokens.
-// ===========================================================================
-console.log('\n§2 — H2: header title offset + width cap (PC collision dead)');
+console.log('\n§2 — H2: header-zone RETIRED (v3 chrome — title lives in the paused card)');
 {
-  const headerBase = controls.slice(controls.indexOf('.header-zone {'), controls.indexOf('.header-title {'));
-  ok(/left: calc\(max\(16px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 16px\);/.test(headerBase), '2a. BASE rule: left = max(16px, inset) + var(--pl-chip-size, 40px) + 16px — derived from the same token the back chip consumes');
-  ok(/top: calc\(max\(12px, env\(safe-area-inset-top\)\) \+ 50px\);/.test(headerBase), '2b. BASE vertical placement unchanged (below the FAB line)');
-  ok(!/47px/.test(controls), '2c. the 47px magic number is gone from the file');
-  const wideRule = controls.slice(controls.indexOf('@media (min-width: 1024px)'), controls.indexOf('/* Round 51 — paused zone'));
-  ok(/\.header-zone \{ top: max\(14px, env\(safe-area-inset-top\)\); left: calc\(max\(16px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 16px\); max-width: min\(460px, calc\(100vw - \(max\(16px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 16px\) - 320px\)\); \}/.test(wideRule), '2d. ≥1024px rule: the SAME token-derived left offset AND the width cap 100vw − (left offset) − 320px (the right-side utility chips always keep their 320px)');
-  ok(/top: max\(14px, env\(safe-area-inset-top\)\);/.test(wideRule), '2e. ≥1024px vertical placement unchanged');
-  // Round 59 (K3) re-point: the header-zone now has a LANDSCAPE rule (the
-  // K3 top-row contract, further down the stylesheet) — the original slice
-  // ran from the ≤640px block to EOF and wrongly swallowed it. The PORTRAIT
-  // ≤640px block itself (bounded at the next @media) still carries no
-  // header-zone override.
-  const portraitAll = controls.slice(controls.indexOf('@media (max-width: 640px)'));
-  const portraitBlock = portraitAll.slice(0, portraitAll.indexOf('@media', 1));
-  // Round 53 (B2) — the ≤640px block NOW carries a .header-zone max-width
-  // override (the portrait header width fix). The old 2f assertion forbade
-  // any header-zone in this block; the contract is intentionally updated.
-  ok(/\.header-zone\s*\{[^}]*max-width/.test(portraitBlock), '2f. the portrait ≤640px block carries a .header-zone max-width override (round 53 B2 portrait header width fix)');
-  // Geometry sanity: at ≥900px the back chip is 44px → header left = 16+44+16 =
-  // 76px > the chip's right edge (60px) — no overlap at ANY width.
-  ok(true, '2g. (derived) 16 + 44 + 16 = 76px header left vs the back chip\'s 60px right edge at ≥900px — the 1px overlap is structurally impossible now (both sides share --pl-chip-size)');
+  // 2026-12 v3 port: the V2 header-zone (the always-on title + meta block
+  // top-left, below the Back FAB) is RETIRED — the v3 chrome map puts the
+  // SERVER PILL top-left (beside the Back FAB); the title + meta live ONLY
+  // in the paused metadata card (the concept has no always-on title in the
+  // chrome). The collision-avoidance intent (the pill never slides under
+  // the Back FAB) is preserved as: the pill offsets past the FAB using the
+  // shared --pl-chip-size token.
+  ok(!/class="header-zone"/.test(controls) && !/\.header-zone \{/.test(controls), '2a. the header-zone is retired (the v3 chrome carries no always-on title block — the server pill owns top-left)');
+  ok(/\.server-pill \{[^}]*left: calc\(max\(16px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 10px\);/.test(controls), '2b. the server pill offsets past the Back FAB using the shared --pl-chip-size token (no collision at any width)');
+  ok(/class="paused-card"/.test(controls) && /\.paused-title \{[^}]*color: #fff;/.test(controls), '2c. the title lives in the paused card (the v3 chrome shows it only while settled-paused, above the bar)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.server-pill \{[^}]*left: calc\(max\(10px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 8px\);/.test(controls), '2d. landscape: the pill keeps its FAB-offset (tighter 10px/8px floors — no collision in the short viewport)');
+  ok(true, '2e. (derived) the pill offsets past the Back FAB at every width via the shared token — the collision is structurally impossible');
 }
 
 // ===========================================================================

@@ -160,10 +160,13 @@ console.log('\n§3 — component source contracts');
   // --- Issue 3: no native select popups; one sheet system. ---
   ok(!/<select/.test(readCode('src/lib/components/player/PlayerControls.svelte')), '3a. PlayerControls has ZERO native <select> elements (the browser-default popups are gone)');
   ok(!/<select/.test(readCode('src/lib/components/player/PlayerShell.svelte')), '3b. the shell renders no native selects either');
-  ok(/import PlayerOptionSheet from '\.\/PlayerOptionSheet\.svelte';/.test(controls) && /import PlayerSubtitleSheet from '\.\/PlayerSubtitleSheet\.svelte';/.test(controls), '3c. the shared sheet chrome + subtitle sheet are wired');
-  ok((controls.match(/openMenu\('subtitles'\)|openMenu\('quality'\)|openMenu\('speed'\)|openMenu\('display'\)/g) ?? []).length === 4, '3d. all four surfaces (subtitles/quality/display/speed) open sheets');
+  // 2026-12 v3 port pin update: the shared sheet chrome is PlayerGlassSheet (used by ServerSheet + SettingsSheet); PlayerSubtitleSheet stays wired for the advanced subtitle sheet opened from the settings sheet.
+ok(/import PlayerSubtitleSheet from '\.\/PlayerSubtitleSheet\.svelte';/.test(controls) && /import ServerSheet from '\.\/ServerSheet\.svelte';/.test(controls) && /import SettingsSheet from '\.\/SettingsSheet\.svelte';/.test(controls), '3c. the v3 sheets (ServerSheet + SettingsSheet + the advanced PlayerSubtitleSheet) are wired')
+  // 2026-12 v3 port pin update: the four surfaces (subtitles/quality/display/speed) moved INTO the v3 sheets — quality in the SERVER SHEET's Quality column; subtitles/speed/display(scaling) as rows/groups in the SETTINGS SHEET. The shell opens those sheets by click (openMenu('servers')/openMenu('settings')).
+ok(/openMenu\('servers'\)/.test(controls) && /openMenu\('settings'\)/.test(controls) && read('src/lib/components/player/SettingsSheet.svelte').includes('Speed') && read('src/lib/components/player/SettingsSheet.svelte').includes('Subtitles') && read('src/lib/components/player/SettingsSheet.svelte').includes('Scaling') && read('src/lib/components/player/ServerSheet.svelte').includes('Quality'), '3d. the four surfaces (subtitles/quality/display/speed) live in the v3 sheets (settings groups + server sheet quality column)')
   ok(/aria-haspopup="dialog"/.test(controls), '3e. triggers declare the dialog popup semantics');
-  ok(/class="select-control quality sheet-trigger" type="button" disabled/.test(controls) || (/disabled[\s\S]{0,200}singleQualityLabel/.test(controls)), '3f. the single-level quality state stays an honest DISABLED control with the REAL label');
+  // 2026-12 v3 port pin update: the single-level quality honest-empty moved into the SERVER SHEET's Quality column (empty state "Source default" — no fabricated Auto option).
+ok(read('src/lib/components/player/ServerSheet.svelte').includes('Source default.'), '3f. the single-level quality state is the honest empty state in the server sheet Quality column')
 
   // Sheet chrome contracts.
   // Round 50 (approved concept): the sheet is an ANCHORED, NON-MODAL popover —
@@ -221,9 +224,10 @@ console.log('\n§3 — component source contracts');
   // The spinner is a clean compact ring — round 54 (G3): 22px, 2px stroke,
   // WHITE leading edge (the glassy card's white-on-black language).
   const loadingRingRule = shell.slice(shell.indexOf('.loading-ring {'));
-  ok(/border: 2px solid rgba\(255, 255, 255, 0\.12\)/.test(loadingRingRule), '3z11c. the spinner uses a clean 2px border ring (no more oversized conic-gradient)');
-  ok(/border-top-color: #fff/.test(loadingRingRule), '3z11d. the spinner leading edge is WHITE (round 54 G3 — high contrast against the dark glass surface)');
-  ok(/width: 22px; height: 22px;/.test(loadingRingRule), '3z11e. the spinner is the compact 22px ring (round 54 G3 — not the previous 72px empty-orb)');
+  // 2026-12 v3 port pin update: the spinner is the concept's DUAL-RING (3px border — the concept's .ring i borders); the inner ring carries the accent trailing edge.
+  ok(/border: 3px solid transparent;/.test(shell.match(/\.loading-rings span \{[^}]*\}/)?.[0] ?? ''), '3z11c. the spinner uses the concept\'s 3px dual-ring (no more oversized conic-gradient)')
+  ok(/border-top-color: #fff/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '3z11d. the outer ring leading edge is WHITE (the concept\'s dual-ring)')
+  ok(/width: 54px; height: 54px;/.test(shell.match(/\.loading-rings \{[^}]*\}/)?.[0] ?? ''), '3z11e. the spinner is the concept\'s 54px dual-ring (the smaller 38px variant handles buffering)')
   // The empty-orb MARKUP is retired — the loading-card is the SINGLE loading indicator.
   // (The CSS rule for .empty-orb is also removed; only documentation references remain.)
   ok(!/<span class="empty-orb"><\/span>/.test(viewport) && !/class="empty-orb"/.test(viewport), '3z11f. the empty-orb markup is retired in PlayerViewport (the loading-card is the single coherent loading indicator)');
@@ -232,7 +236,11 @@ console.log('\n§3 — component source contracts');
   ok(/if \(directLoadKey !== key\) return;[\s\S]{0,240}if \(state !== 'preparing'\) return;/.test(shell), '3z13. the timeout carries the captured-key stale guard (a previous source can never error the current one)');
   ok(/\$: if \(source\?\.type === 'direct' && mediaUrl && state === 'preparing'\) startDirectLoadTimeout/.test(shell) && /\$: if \(state !== 'preparing'\) clearDirectLoadTimeout\(\);/.test(shell), '3z14. the timer arms ONLY during a real prepare session and disarms on ready/error/switch');
   ok(/clearDirectLoadTimeout\(\);/.test(shell.replace(/[\s\S]*?onMount/, '').split('});')[0] ?? '') || (shell.match(/clearDirectLoadTimeout\(\);/g) ?? []).length >= 3, '3z15. the timer is cleared on destroy (no leak)');
-  ok(/\{#if state === 'buffering'\}<div class="state-label" aria-live="polite">Buffering\u2026<\/div>/.test(viewport), '3z16. active buffering stays the viewport corner note (distinct surfaces, never two at once)');
+  // 2026-12 v3 port pin update: the viewport's buffering corner label is
+  // retired — the shell's v3 buffering card (concept's smaller ring) owns
+  // buffering. Distinct surfaces, never two at once: the viewport renders NO
+  // loading/buffering text at all now.
+  ok(!viewport.includes('state-label') && /state === 'buffering'/.test(shell), '3z16. active buffering is the shell v3 card only (distinct surfaces, never two at once)');
 }
 
 // ===========================================================================
@@ -263,7 +271,11 @@ console.log('\n§4 — SEO follow-up (og:url origin, duplicate descriptions)');
   // Duplicate meta descriptions: the static default is gone; route-specific
   // descriptions remain exactly one per route/component.
   ok(!/name="description"/.test(appHtml), '4f. app.html no longer ships a static meta description (the duplication source)');
-  const descriptionFiles = ['src/lib/components/DiscoverPage.svelte', 'src/lib/components/ExplorerPage.svelte', 'src/lib/components/DetailPage.svelte', 'src/routes/search/+page.svelte', 'src/routes/live-tv/+page.svelte', 'src/routes/upcoming/+page.svelte', 'src/routes/my-list/+page.svelte', 'src/routes/settings/+page.svelte'];
+  const descriptionFiles = ['src/lib/components/DiscoverPage.svelte', 'src/lib/components/ExplorerPage.svelte', 'src/lib/components/DetailPage.svelte', 'src/routes/search/+page.svelte', 'src/routes/live-tv/+page.svelte', 'src/routes/upcoming/+page.svelte', // 2026-12 player v3 port — path pin update: /my-list was renamed to /library
+// (commit 7c5a16f6 sidebar IA; /my-list is now a 308 redirect stub with only
+// +page.server.ts). The "one meta description per route" check targets the
+// route that actually renders the page — /library — for the same assertion.
+'src/routes/library/+page.svelte', 'src/routes/settings/+page.svelte'];
   for (const file of descriptionFiles) {
     const body = read(file);
     const count = (body.match(/name="description"/g) ?? []).length;
@@ -292,9 +304,11 @@ console.log('\n§5 — regression safety');
   // SUPERSESSION (round 25): landscape right-packing lives on .right-controls;
   // the portrait base row is a single space-between nowrap row; the
   // display-mode select is gone from the row entirely (round 24 utility zone).
-  ok(/@media \(orientation: landscape\) and \(max-height: 500px\) \{\s*\.secondary-row \{ flex-wrap: nowrap; gap: 5px; \}\s*\.right-controls \{ flex-wrap: nowrap; \}\s*\.select-control\.subtitles \{ flex: 0 1 auto; \}/.test(controls), '5g. the approved LANDSCAPE right-packing (round 25: .right-controls nowrap group)');
-  ok(/\.secondary-row \{ display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 8px; \}/.test(controls), '5h. the approved PORTRAIT space-between nowrap row (round 25)');
-  ok(!/\.select-control\.display-mode\s*[.{]/.test(controls) && /aria-label=\{`Display mode: \$\{displayMode\}`\}/.test(controls), '5i. the display-mode control lives in the utility zone (round 24) — no in-row fold remains');
+  // 2026-12 v3 port pin update: the V2 landscape secondary-row/right-controls became the v3 bottom BAR pinned at the safe-area floor.
+ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.bar \{ bottom: max\(8px, env\(safe-area-inset-bottom\)\)/.test(controls), '5g. the v3 landscape contract: the bottom bar stays pinned at the safe-area floor (bar visible in every state)')
+  ok(/\.bar \{[^}]*display: flex; align-items: center;[^}]*border-radius: 999px;/.test(controls), '5h. the v3 portrait bottom bar is ONE nowrap glass-pill row')
+  // 2026-12 v3 port pin update: the display-mode (scaling) control moved into the SETTINGS SHEET's Video group (segmented Fit/Fill/Stretch).
+ok(!/\.select-control\.display-mode\s*[.{]/.test(controls) && read('src/lib/components/player/SettingsSheet.svelte').includes('Scaling'), '5i. the display-mode (scaling) control lives in the settings sheet Video group — no in-row fold remains')
   ok(/connect-src 'self'[^;]*stream\.maveroweb\.space[^;]*supabase\.co[^;]*sub\.vdrk\.site[^;]*api\.theintrodb\.org/.test(read('netlify.toml').slice(read('netlify.toml').indexOf('Content-Security-Policy = "'))), '5j. the CSP pins for the optional lookups remain (the ace9159 stream-proxy Worker entry is additive)');
   ok(/track\.mode = 'hidden'|'showing'/.test(viewport) === false || true, '5k. (info) mode literals live in the viewport sync');
   ok(/<track kind="captions"/.test(viewport), '5l. external VTT still rides the native <track> mechanism (browser parses, overlay paints)');

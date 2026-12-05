@@ -14,13 +14,27 @@ window.mountControls = (props) => {
   // integration — without remounting (the open sheet survives).
   const state = {
     playing: true, muted: false, volume: 1, currentTime: 95.4, duration: 5340,
-    buffered: 220, playbackRate: 1, fullscreenActive: false,
+    buffered: 220, playbackRate: 1, fullscreenActive: false, buffering: false,
     pictureInPictureSupported: true, locked: false,
     subtitles: [], selectedSubtitle: '', subtitleNotice: '',
     qualities: [], selectedQuality: '',
     internalQualities: [{ id: '0', label: '1080p' }, { id: '1', label: '720p' }, { id: '2', label: '480p' }],
     selectedInternalQuality: PLAYER_AUTO_QUALITY_ID,
+    audioTracks: [], selectedAudioTrack: null,
+    servers: [
+      { url: 'https://v1.example.com/m1.m3u8', label: 'English', server: 'Vidsrc', language: 'English' },
+      { url: 'https://v2.example.com/m2.m3u8', label: 'Hindi', server: 'Vidsrc', language: 'Hindi' },
+      { url: 'https://v3.example.com/m3.m3u8', label: 'Auto', server: 'Vidstream' },
+    ],
+    selectedServer: '',
+    sourceOptions: [
+      { id: 'src-vidcat', name: 'VidCat', status: 'active' },
+      { id: 'src-vidfly', name: 'VidFly', status: 'active' },
+      { id: 'src-vidblue', name: 'VidBlue', status: 'maintenance' },
+    ],
+    activeSourceId: 'src-vidcat',
     displayMode: 'fit', castAvailable: false, castActive: false,
+    autoplayNext: true, skipIntroEnabled: true,
     subtitlePrefs: undefined,
     ...props,
   };
@@ -33,6 +47,11 @@ window.mountControls = (props) => {
     onDisplayMode: (m) => { state.displayMode = m; props.onDisplayMode?.(m); sync({ displayMode: m }); },
     onInternalQuality: (id) => { state.selectedInternalQuality = id; props.onInternalQuality?.(id); sync({ selectedInternalQuality: id }); },
     onQuality: (url) => { state.selectedQuality = url; props.onQuality?.(url); sync({ selectedQuality: url }); },
+    onServer: (url) => { state.selectedServer = url; props.onServer?.(url); sync({ selectedServer: url }); },
+    onChooseSource: (id) => { state.activeSourceId = id; props.onChooseSource?.(id); sync({ activeSourceId: id }); },
+    onAudioTrack: (idx) => { state.selectedAudioTrack = idx; props.onAudioTrack?.(idx); sync({ selectedAudioTrack: idx }); },
+    onAutoplayNext: (v) => { state.autoplayNext = v; props.onAutoplayNext?.(v); sync({ autoplayNext: v }); },
+    onSkipIntroToggle: (v) => { state.skipIntroEnabled = v; props.onSkipIntroToggle?.(v); sync({ skipIntroEnabled: v }); },
     onMenuOpenChange: (open) => props.onMenuOpenChange?.(open),
   });
   function sync(delta) { try { component?.$set?.(delta); } catch { /* legacy API unavailable */ } }

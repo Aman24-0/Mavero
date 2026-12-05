@@ -74,7 +74,8 @@ console.log('\n2 — z-index layering: above media, below actionable controls');
   ok(/\.back-fab\b[\s\S]*?z-index:\s*12/.test(shell), '2b. the back-fab remains at z-index 12 (above the loading-card)');
   ok(/\.direct-controls-overlay\b[\s\S]*?z-index:\s*10/.test(shell), '2c. the controls overlay remains at z-index 10 (above the loading-card)');
   ok(/\.control-fab-group\b[\s\S]*?z-index:\s*12/.test(shell), '2d. the control-fab-group remains at z-index 12 (above the loading-card)');
-  ok(/\.unlock-fab\b[\s\S]*?z-index:\s*12/.test(shell), '2e. the unlock-fab remains at z-index 12 (above the loading-card)');
+  // 2026-12 v3 port pin update: the unlock control is the concept's "Unlock" PILL (.unlock-pill) at z-index 14 (above the control surface + back FAB; the scrim inside the z-10 control layer can never cover it).
+ok(/\.unlock-pill\b[\s\S]*?z-index:\s*14/.test(shell), '2e. the unlock-pill stays above the loading-card (z-index 14 — always tappable while locked)')
   // The embed-veil stays below the loading-card.
   ok(/\.embed-veil\b[\s\S]*?z-index:\s*6/.test(shell), '2f. the embed-veil stays at z-index 6 (below the loading-card at 7)');
 }
@@ -93,14 +94,14 @@ console.log('\n4 — spinner redesigned: compact 22px WHITE ring (round 54 G3)')
 {
   const loadingRingRule = shell.slice(shell.indexOf('.loading-ring {'));
   // Border-style ring (not conic-gradient).
-  ok(/border:\s*2px solid rgba\(255, 255, 255, 0\.12\)/.test(loadingRingRule), '4a. the spinner uses a 2px solid border (compact Material/iOS style, round 54)');
+  ok(/border: 3px solid transparent;/.test(shell.match(/\.loading-rings span \{[^}]*\}/)?.[0] ?? ''), '4a. the spinner uses the concept\'s 3px dual-ring border')
   ok(!/conic-gradient/.test(loadingRingRule), '4b. the previous conic-gradient ring is GONE (was nearly invisible: --ink-soft on dark)');
   // WHITE leading edge (round 54 G3 — the spinner is white, not accent).
-  ok(/border-top-color:\s*#fff/.test(loadingRingRule), '4c. the spinner leading edge is WHITE (round 54 G3 — the card\'s glassy white-on-black language)');
+  ok(/border-top-color:\s*#fff/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '4c. the outer ring leading edge is WHITE (the concept\'s dual-ring)')
   // Sensible compact dimensions.
-  ok(/width:\s*22px;\s*height:\s*22px;/.test(loadingRingRule), '4d. the spinner is a compact 22px ring (round 54 G3)');
+  ok(/width:\s*54px;\s*height:\s*54px;/.test(shell.match(/\.loading-rings \{[^}]*\}/)?.[0] ?? ''), '4d. the spinner is the concept\'s 54px dual-ring (38px for the buffering variant)')
   // The spin animation is reused, 900ms linear.
-  ok(/animation:\s*spin 0\.9s linear infinite;/.test(loadingRingRule), '4e. the spinner runs the existing spin animation at 900ms linear');
+  ok(/animation:\s*spin 0\.85s linear infinite;/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '4e. the outer ring runs the spin animation at 850ms linear (the concept\'s dual-ring timing)')
   // The loading-ring no longer has the inner `<span>` "hole" (the markup change).
   ok(!/<span class="loading-ring"[\s\S]*?<span><\/span><\/span>/.test(shell), '4f. the loading-ring markup no longer has the inner span (the conic-gradient "hole" is no longer needed)');
 }
@@ -125,10 +126,10 @@ console.log('\n5 — loading message stays concise and visually secondary');
   // The loading-card markup keeps the strong + small structure (heading + subtext).
   ok(/<span class="loading-copy"><strong>/.test(shell), '5a. the loading card keeps the strong heading element');
   ok(/<span class="loading-copy">[\s\S]*?<small>/.test(shell), '5b. the loading card keeps the small subtext element (concise, visually secondary)');
-  // The loading-ring comes BEFORE the loading-copy in the markup — the spinner leads.
-  const ringIdx = shell.indexOf('class="loading-ring"');
+  // 2026-12 v3 port pin update: the spinner is the concept's dual-ring (.loading-rings) — still precedes the loading-copy in the markup (the indicator leads).
+  const ringIdx = shell.indexOf('class="loading-rings"');
   const copyIdx = shell.indexOf('class="loading-copy"');
-  ok(ringIdx > -1 && copyIdx > -1 && ringIdx < copyIdx, '5c. the spinner precedes the message copy in the markup (the indicator is the primary affordance)');
+  ok(ringIdx > -1 && copyIdx > -1 && ringIdx < copyIdx, '5c. the spinner precedes the message copy in the markup (the dual-ring indicator is the primary affordance)');
 }
 
 console.log('\n6 — bounded direct-load timeout + stale-request protections preserved');

@@ -52,96 +52,71 @@ const servers = [
   { url: 'https://v12.example.com/m12.m3u8', label: 'Auto', server: 'VidMovies' },
 ];
 try {
-  // round 58 — the sheet is CONTENT-DRIVEN: the panes carry the 430 px cap
-  // (300 px under 560 px of viewport height) and the body has no height of its
-  // own, so the assertions check a MINIMUM body height plus the real overflow,
-  // never an exact body height.
-  // round 59 — the sheet now mirrors the compact Quality/Subtitles surface
-  // (auto height, body scroll) and the two panes carry a 380 px cap (260 px on
-  // short viewports). Assertions therefore check a MINIMUM body height, the
-  // pane cap, and real overflow — never an exact body height.
-  // round 60 — the two-pane sheet is bounded by the VIEWPORT (max-height
-  // min(70vh,560) / min(78vh,300)) and the panes are bounded by the BODY (flex),
-  // not by a px cap. Assertions: the sheet fits the viewport, the list is the
-  // pane's height and actually overflows (scrolls), the rail stays independent.
-  for (const { width, height, minimumBody, minimumSheet } of [
-    { width: 390, height: 844, minimumBody: 350, minimumSheet: 380 },
-    { width: 390, height: 430, minimumBody: 200, minimumSheet: 240 },
+  // 2026-12 v3 port: the server sheet is now THREE COLUMNS (Server | Source |
+  // Quality) opened from the top-left SERVER PILL (the V2 .select-control.server
+  // chip is retired). Mounts the REAL PlayerControls, opens via the pill, and
+  // proves the three-column structure + the viewport fit + the empty state.
+  const sourceOptions = [
+    { id: 'src-vidcat', name: 'VidCat', status: 'active' },
+    { id: 'src-vidfly', name: 'VidFly', status: 'active' },
+    { id: 'src-vidblue', name: 'VidBlue', status: 'maintenance' },
+    { id: 'src-vidtv', name: 'VidTV', status: 'active' },
+  ];
+  for (const { width, height, label } of [
+    { width: 390, height: 844, label: 'portrait phone' },
+    { width: 844, height: 390, label: 'landscape phone' },
   ]) {
-    console.log(`\n§ Server sheet layout (${width}×${height})`);
+    console.log(`\n§ v3 server sheet — ${label} (${width}×${height})`);
     const page = await browser.newPage({ viewport: { width, height } });
     await page.goto(`${base}/index.html`, { waitUntil: 'networkidle' });
-    await page.evaluate((items) => window.mountControls({ servers: items, selectedServer: items[0].url }), servers);
+    await page.evaluate(({ items, srvs }) => window.mountControls({ sourceOptions: items, activeSourceId: items[0].id, servers: srvs, selectedServer: srvs[0].url }), { items: sourceOptions, srvs: servers });
     await page.waitForTimeout(100);
-    await page.click('.select-control.server');
-    await page.waitForTimeout(120);
-    const metrics = await page.evaluate(() => {
-      const sheet = document.querySelector('.player-option-sheet');
-      const body = sheet?.querySelector('.sheet-body');
-      const pane = sheet?.querySelector('.server-pane');
-      const rail = sheet?.querySelector('.server-rail-wrap');
-      const list = sheet?.querySelector('.server-list');
-      const firstRow = sheet?.querySelector('.option-row');
-      const rect = (el) => el?.getBoundingClientRect() ?? null;
-      const sr = rect(sheet), br = rect(body), pr = rect(pane), rr = rect(rail), lr = rect(list), row = rect(firstRow);
+    await page.click('.server-pill');
+    await page.waitForTimeout(140);
+    const m = await page.evaluate(() => {
+      const sheet = document.querySelector('.glass-sheet');
+      const cols = sheet ? [...sheet.querySelectorAll('.col')] : [];
+      const titles = cols.map((c) => c.querySelector('.col-title')?.textContent?.trim() ?? '');
+      const serverRows = sheet ? [...sheet.querySelectorAll('.col:nth-child(1) .row')] : [];
+      const sourceRows = sheet ? [...sheet.querySelectorAll('.col:nth-child(2) .row')] : [];
+      const qualityRows = sheet ? [...sheet.querySelectorAll('.col:nth-child(3) .row')] : [];
+      const r = (el) => el?.getBoundingClientRect() ?? null;
+      const sr = r(sheet);
       return {
-        sheetHeight: sr?.height ?? -1, bodyHeight: br?.height ?? -1,
-        bodyCssHeight: body ? getComputedStyle(body).height : '', paneHeight: pr?.height ?? -1,
-        railWidth: rr?.width ?? -1, listWidth: lr?.width ?? -1,
-        listHeight: lr?.height ?? -1, listScrollHeight: list?.scrollHeight ?? -1,
-        listClientHeight: list?.clientHeight ?? -1,
-        rowInside: Boolean(row && sr && row.top >= sr.top && row.bottom <= sr.bottom && row.left >= sr.left && row.right <= sr.right),
-        rowTop: row?.top ?? -1, rowBottom: row?.bottom ?? -1,
-        sheetTop: sr?.top ?? -1, sheetBottom: sr?.bottom ?? -1,
+        sheetPresent: Boolean(sheet), sheetHeight: sr?.height ?? -1, sheetBottom: sr?.bottom ?? -1,
+        colCount: cols.length, titles,
+        serverRows: serverRows.length, sourceRows: sourceRows.length, qualityRows: qualityRows.length,
+        firstServerName: serverRows[0]?.querySelector('.rn')?.textContent?.trim() ?? '',
       };
     });
-    console.log('  DOM metrics:', JSON.stringify(metrics));
-    check(`${width}×${height}: sheet height > ${minimumSheet}px`, metrics.sheetHeight > minimumSheet, `sheet=${metrics.sheetHeight}px`);
-    check(`${width}×${height}: body height > ${minimumBody}px`, metrics.bodyHeight > minimumBody, `CSS=${metrics.bodyCssHeight} rect=${metrics.bodyHeight}px`);
-    // Content-driven sheet: the BODY wraps the pane plus its own bottom padding
-    // (14px), so pane ≈ body is wrong by design. What must hold is that the pane
-    // fills the list's client box and the body is at least as tall as the pane.
-    // Content-driven sheet: the body is the pane plus its 14px bottom padding,
-    // and on a short viewport the 300px surface cap can clip it by a few px. Both
-    // are correct, so the tolerance covers them; the real guarantees are the list
-    // cap + the overflow checks below.
-    check(`${width}×${height}: body tracks the pane (within 20px)`, Math.abs(metrics.bodyHeight - metrics.paneHeight) <= 20, `pane=${metrics.paneHeight}px body=${metrics.bodyHeight}px`);
-    check(`${width}×${height}: list client height matches the pane`, Math.abs(metrics.listClientHeight - metrics.paneHeight) <= 2, `list=${metrics.listClientHeight}px pane=${metrics.paneHeight}px`);
-    check(`${width}×${height}: list fills the pane`, Math.abs(metrics.listClientHeight - metrics.paneHeight) <= 2, `list=${metrics.listClientHeight}px pane=${metrics.paneHeight}px`);
-    check(`${width}×${height}: sheet fits the viewport`, metrics.sheetHeight <= height - 8, `sheet=${metrics.sheetHeight}px viewport=${height}px`);
-    const expectedRail = width <= 640 ? 96 : 120;
-    check(`${width}×${height}: rail width ${expectedRail}px`, Math.abs(metrics.railWidth - expectedRail) <= 1, `rail=${metrics.railWidth}px`);
-    check(`${width}×${height}: server list width > 150px`, metrics.listWidth > 150, `list=${metrics.listWidth}px`);
-    check(`${width}×${height}: server list content overflows`, metrics.listScrollHeight > metrics.listClientHeight, `scrollHeight=${metrics.listScrollHeight}px clientHeight=${metrics.listClientHeight}px`);
-    check(`${width}×${height}: first row is fully inside sheet`, metrics.rowInside, `row=${metrics.rowTop}..${metrics.rowBottom}px sheet=${metrics.sheetTop}..${metrics.sheetBottom}px`);
-    const counts = await page.evaluate(() => ({ rows: document.querySelectorAll('.server-list .option-row').length, railItems: document.querySelectorAll('.server-rail .rail-item').length }));
-    check(`${width}×${height}: renders all 12 servers across 5 groups`, counts.rows === 12 && counts.railItems === 6, `rows=${counts.rows} groups=${counts.railItems - 1}`);
-    await page.evaluate(() => { document.querySelector('.server-list').scrollTop = 200; });
-    await page.waitForTimeout(50);
-    const scroll = await page.evaluate(() => ({ list: document.querySelector('.server-list')?.scrollTop ?? -1, rail: document.querySelector('.server-rail-wrap')?.scrollTop ?? -1 }));
-    console.log('  Scroll metrics:', JSON.stringify(scroll));
-    check(`${width}×${height}: list scrolls independently of rail`, scroll.list > 0 && scroll.rail === 0, `list.scrollTop=${scroll.list}px rail.scrollTop=${scroll.rail}px`);
+    console.log('  DOM metrics:', JSON.stringify(m));
+    check(`${label}: the glass-sheet opens from the server pill`, m.sheetPresent, `sheet=${m.sheetPresent}`);
+    check(`${label}: three columns render (Server | Source | Quality)`, m.colCount === 3 && m.titles.join('|') === 'Server|Source|Quality', `cols=${m.colCount} titles=${m.titles.join('|')}`);
+    check(`${label}: SERVER column lists the sourceOptions`, m.serverRows === sourceOptions.length, `rows=${m.serverRows} expected=${sourceOptions.length}`);
+    check(`${label}: SOURCE column lists the active source's server entries`, m.sourceRows === servers.length, `rows=${m.sourceRows} expected=${servers.length}`);
+    check(`${label}: QUALITY column lists the engine levels + Auto`, m.qualityRows === 4, `rows=${m.qualityRows} expected=4 (Auto+3)`);
+    check(`${label}: the sheet fits the viewport`, m.sheetHeight <= height - 8 && m.sheetBottom <= height, `sheet=${m.sheetHeight}px bottom=${m.sheetBottom}px viewport=${height}px`);
     await page.close();
   }
-  console.log('\n§ Empty state');
+  console.log('\n§ v3 server sheet — empty Source column');
   {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.goto(`${base}/index.html`, { waitUntil: 'networkidle' });
-    await page.evaluate((items) => window.mountControls({ servers: [items[0]], selectedServer: items[0].url }), servers);
+    await page.evaluate((items) => window.mountControls({ sourceOptions: items, activeSourceId: items[0].id, servers: [], selectedServer: '' }), sourceOptions);
     await page.waitForTimeout(100);
-    await page.click('.select-control.server');
-    await page.waitForTimeout(80);
-    await page.evaluate(() => window.updateControlsProps({ servers: [], selectedServer: '' }));
-    await page.waitForTimeout(120);
-    const state = await page.evaluate(() => ({
-      sourceVisible: [...document.querySelectorAll('.source-label')].some((el) => el.textContent?.trim() === 'SOURCE' && el.getBoundingClientRect().height > 0),
-      emptyVisible: [...document.querySelectorAll('.server-empty')].some((el) => el.textContent?.trim() === 'No sources for this title yet.' && el.getBoundingClientRect().height > 0),
-      sourceText: document.querySelector('.source-label')?.textContent?.trim() ?? '',
-      emptyText: document.querySelector('.server-empty')?.textContent?.trim() ?? '',
-    }));
+    await page.click('.server-pill');
+    await page.waitForTimeout(140);
+    const state = await page.evaluate(() => {
+      const sheet = document.querySelector('.glass-sheet');
+      const sourceCol = sheet?.querySelector('.col:nth-child(2)');
+      const empty = sourceCol?.querySelector('.empty')?.textContent?.trim() ?? '';
+      const qualityCol = sheet?.querySelector('.col:nth-child(3)');
+      const qualityEmpty = qualityCol?.querySelector('.empty')?.textContent?.trim() ?? '';
+      return { sourceEmpty: empty, qualityEmpty, serverRows: sheet?.querySelectorAll('.col:nth-child(1) .row').length ?? 0 };
+    });
     console.log('  Empty-state metrics:', JSON.stringify(state));
-    check('empty state: SOURCE label is visible', state.sourceVisible, state.sourceText);
-    check('empty state: “No sources for this title yet.” is visible', state.emptyVisible, state.emptyText);
+    check('empty Source column: honest empty state renders', state.sourceEmpty === 'Single source — nothing to switch.', state.sourceEmpty);
+    check('empty Source column: SERVER column still lists the providers', state.serverRows === sourceOptions.length, `rows=${state.serverRows}`);
     await page.close();
   }
 } catch (error) {

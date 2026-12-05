@@ -230,21 +230,23 @@ console.log('\n§3 — Blue Velvet master variant discovery');
 // ===========================================================================
 console.log('\n§4 — landscape control alignment');
 {
-  // SUPERSESSION (round 25): landscape keeps the row non-wrapping; the
-  // right-packing lives on .right-controls (the LEFT group owns play/seek).
-  ok(/@media \(orientation: landscape\) and \(max-height: 500px\) \{\s*\.secondary-row \{ flex-wrap: nowrap; gap: 5px; \}\s*\.right-controls \{ flex-wrap: nowrap; \}\s*\.select-control\.subtitles \{ flex: 0 1 auto; \}/.test(controls), '4a. landscape: ONE non-wrapping right-packed group via .right-controls (subtitle select stops flexing)');
-  // SUPERSESSION (round 25): the portrait base row is a single NOWRAP
-  // space-between row (LEFT play/seek group vs RIGHT controls group).
-  ok(/\.secondary-row \{ display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 8px; \}/.test(controls), '4b. portrait/base rule = ONE space-between nowrap row (round 25 approved layout)');
-  // Round 53 (B1) — the portrait ≤640px .utility-zone gains justify-content:
-  // flex-end so the utility chips RIGHT-align. The count is now 2 (the
-  // original .right-controls base rule + the portrait .utility-zone override).
-  ok((controls.match(/justify-content: flex-end/g) ?? []).length === 2, '4c. exactly TWO flex-end rules (the .right-controls base + the portrait .utility-zone override added in round 53 B1)');
-  // Back FAB + center cluster untouched (top-left + centered).
+  // 2026-12 v3 port pin update: the V2 secondary-row/right-controls/
+  // utility-zone layout became the v3 chrome (server pill + top-right pill +
+  // centre transport + bottom bar). The landscape contract is now: the BOTTOM
+  // BAR stays pinned at max(8px, env(safe-area-inset-bottom)) in EVERY state
+  // (the concept's landscape rule — the bar never vanishes).
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.bar \{ bottom: max\(8px, env\(safe-area-inset-bottom\)\)/.test(controls), '4a. landscape: the bottom bar stays PINNED at the safe-area floor (the concept\'s landscape rule — bar visible in every state)');
+  // The portrait/base bar is the concept's glass pill (radius 999, one row).
+  ok(/\.bar \{[\s\S]{0,500}border-radius: 999px;/.test(controls), '4b. portrait/base bar is the concept\'s glass pill row (radius 999)');
+  // The v3 top-right pill RIGHT-aligns (the lock/cast/PiP cluster).
+  ok(/\.top-right \{[\s\S]{0,300}right: max\(12px, env\(safe-area-inset-right\)\)/.test(controls), '4c. the top-right pill anchors to the RIGHT edge (the lock/cast/PiP cluster)');
+  // Back FAB stays top-left with the safe-area floor (unchanged).
   ok(/\.back-fab \{ position: absolute; z-index: 12; top: max\(12px, env\(safe-area-inset-top\)\); left: max\(12px, env\(safe-area-inset-left\)\);/.test(shell), '4d. Back FAB stays top-left with the safe-area floor');
-  // SUPERSESSION (round 20): the center cluster is REMOVED — Play/Pause and
-  // the ±10s seek buttons live in the bottom secondary row (left group).
-  ok(!/\.center-cluster \{/.test(controls) && /class="control-button play-inline"/.test(controls) && /onStep\(-10\)/.test(controls), '4e. the center cluster is gone (round 20) — play/seek live in the bottom row\'s left group');
+  // SUPERSESSION (v3): the centre TRANSPORT carries Play/Pause + ±10 s (the
+  // concept's centre cluster — large white play circle between the skip
+  // buttons). The old center-cluster overlay and the play-inline chip are
+  // both retired.
+  ok(/class="transport"/.test(controls) && /class="tbtn main"/.test(controls) && /onStep\(-10\)/.test(controls) && /onStep\(10\)/.test(controls), '4e. the centre transport carries Play/Pause + ±10 s (the concept\'s cluster — replaced the secondary-row left group)');
 }
 
 // ===========================================================================

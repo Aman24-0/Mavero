@@ -104,7 +104,11 @@ ok(/progressReady && selectedSourceId && resolutionState === 'idle'/.test(watchP
 ok(!viewport.includes('Preparing playback'), 'A12. duplicate viewport preparation label removed');
 ok(!viewport.includes('Loading embed'), 'A13. duplicate viewport embed-loading label removed');
 ok(!viewport.includes('Switching source'), 'A14. duplicate viewport switching label removed');
-ok(/\{#if state === 'buffering'\}<div class="state-label" aria-live="polite">Buffering…<\/div>\{\/if\}/.test(viewport), 'A15. viewport label kept for buffering status only');
+// 2026-12 v3 port pin update: the viewport's buffering corner label is
+// RETIRED — the shell's v3 buffering card (the concept's smaller dual ring)
+// is now the single coherent buffering surface (same one-surface principle
+// A13/A14 established for the loading states).
+ok(!viewport.includes('state-label'), 'A15. viewport label retired — the shell v3 buffering card owns buffering (single surface, never two at once)');
 ok(/effectiveState === 'preparing' \|\| effectiveState === 'resolving' \|\| effectiveState === 'switching-source' \|\| effectiveState === 'embed-loading'/.test(shell), 'A16. shell loading card owns all preparation states');
 ok(/let state: PlayerPlaybackState = 'preparing';/.test(shell), 'A17. shell mounts in preparing state (no mount-time error-card flash)');
 
@@ -398,7 +402,10 @@ ok(/enterpictureinpicture/.test(shell) && /leavepictureinpicture/.test(shell), '
 // paused local element while the receiver plays would be misleading UI).
 // The capability gate itself is unchanged — now asserted together with the
 // cast gate as one stronger behavior-level assertion.
-ok(/\{#if !castActive && pictureInPictureSupported\}\s*<button class="control-button"[^>]*aria-label=\{pictureInPicture \? 'Exit Picture-in-Picture' : 'Enter Picture-in-Picture'\}/.test(read('../src/lib/components/player/PlayerControls.svelte')), 'G4. PiP button is capability-driven AND hidden while casting (renders only when supported + no active cast session; Player V2 corrections moved it to the top-right utility zone — class list updated, gate unchanged)');
+// 2026-12 v3 port pin update: the button class is "ib" (the v3 top-right
+// pill's icon-button class) — the GATE (capability + no active cast) is
+// byte-identical.
+ok(/\{#if !castActive && pictureInPictureSupported\}\s*<button class="ib"[^>]*aria-label=\{pictureInPicture \? 'Exit Picture-in-Picture' : 'Enter Picture-in-Picture'\}/.test(read('../src/lib/components/player/PlayerControls.svelte')), 'G4. PiP button is capability-driven AND hidden while casting (renders only when supported + no active cast session; the v3 top-right pill — gate unchanged)');
 ok(/allow="autoplay; picture-in-picture; encrypted-media"/.test(viewport), 'G5. provider PiP stays in the allow list; fullscreen removed (Mavero owns fullscreen)');
 ok(detectDocumentPipApi(undefined) === false, 'G6. Document PiP detector safe without a browser context');
 ok(detectDocumentPipApi({}) === false, 'G7. Document PiP detector returns false when the API is absent');

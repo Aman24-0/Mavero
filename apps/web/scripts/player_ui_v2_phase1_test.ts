@@ -7,20 +7,28 @@ import type { ResolverContext } from '$lib/server/resolver/types';
 
 // Player UI V2 — Part 1, PHASE 1 regression suite.
 //
-// §1/§2 SUPERSEDED (Player V2 corrections, approved real-device layout): the
-// Part 1 compact 3-group BOTTOM control row and the Blue Velvet-only in-row
-// Back/Fullscreen exceptions were replaced by the approved three-zone layout
-// — top-right utility zone (Cast/PiP/Lock), a DOMINANT center cluster
-// (−10 s / Play/Pause / +10 s) centered on the VIDEO VIEWPORT, and a bottom
-// zone (time + timeline + subtitles + quality + display mode + speed +
-// fullscreen). Back is the shell's top-left FAB for EVERY provider; the
-// floating Landscape FAB remains only for embed sources. Every superseded
-// assertion below preserves the ORIGINAL INTENT (centered cluster, ±10 s
-// adjacency, single speed display, no mobile hiding, one Back/one fullscreen)
-// and strengthens it with the approved placement contract.
+// 2026-12 PLAYER V3 CONCEPT PORT — §1/§2 re-pinned to the v3 chrome map
+// (source of truth: Mavero-Player-Concept.html v3). The supersession
+// history: Part 1 compact bottom row → V2 three-zone layout (top-right
+// utility chips + bottom zone) → V3 WHITE FROSTED-GLASS chrome:
+//   TOP-LEFT    server pill (status dot + name + "lang · quality" + chevron)
+//               → opens the SERVER SHEET (three columns: Server/Source/
+//               Quality).
+//   TOP-RIGHT   lock · cast · picture-in-picture pill (fullscreen is NOT
+//               here — it lives only in the bottom bar).
+//   CENTRE      back-10 · play/pause (large white circle) · forward-10.
+//   BOTTOM      play · volume (hover slider) · current time · progress ·
+//               remaining time · settings gear · fullscreen.
+// Subtitles/scaling/audio/behaviour live INSIDE the settings sheet; quality
+// lives in the server sheet's QUALITY column (the settings sheet has NO
+// quality row — one quality control, one place). Every superseded assertion
+// preserves its ORIGINAL INTENT (±10 s adjacency + ordering, single speed
+// display, no mobile hiding, one Back/one fullscreen, cast/lock retention)
+// and re-pins it to the v3 placement contract.
 //
 // Covers:
-//   §1  Approved three-zone control layout — PlayerControls source contracts.
+//   §1  v3 chrome layout — PlayerControls + ServerSheet + SettingsSheet
+//       source contracts.
 //   §2  Approved Back/Fullscreen placement — shell contracts.
 //   §3  Resolver-to-UI error classification — TITLE_NOT_AVAILABLE vocabulary,
 //       the client mapping (title-unavailable state), the Blue Velvet
@@ -30,6 +38,9 @@ import type { ResolverContext } from '$lib/server/resolver/types';
 
 const shell = readFileSync(resolve('src/lib/components/player/PlayerShell.svelte'), 'utf-8');
 const controls = readFileSync(resolve('src/lib/components/player/PlayerControls.svelte'), 'utf-8');
+const serverSheet = readFileSync(resolve('src/lib/components/player/ServerSheet.svelte'), 'utf-8');
+const settingsSheet = readFileSync(resolve('src/lib/components/player/SettingsSheet.svelte'), 'utf-8');
+const glassSheet = readFileSync(resolve('src/lib/components/player/PlayerGlassSheet.svelte'), 'utf-8');
 const sharedPlayer = readFileSync(resolve('src/lib/shared/player.ts'), 'utf-8');
 const manager = readFileSync(resolve('src/lib/client/player/PlaybackManager.ts'), 'utf-8');
 const watchPage = readFileSync(resolve('src/routes/watch/[type]/[id]/+page.svelte'), 'utf-8');
@@ -44,83 +55,76 @@ function ok(condition: boolean, label: string) {
 }
 
 // ============================================================
-// §1 — APPROVED three-zone layout (Player V2 corrections)
+// §1 — v3 WHITE FROSTED-GLASS CHROME (concept port; 2026-12)
 // ============================================================
 
-// 1a. 2026-10 round 20 — the center cluster overlay is REMOVED entirely.
-// Play/Pause + ±10s seek buttons are ALL in the bottom secondary row now.
-// The center overlay was overlapping with error messages + loading cards on mobile.
-ok(!/class="center-cluster"/.test(controls), '1a. the center cluster overlay is removed (2026-10 round 20)');
-ok(!/\.center-cluster \{/.test(controls), '1a. the center cluster CSS is removed (2026-10 round 20)');
-// Play/Pause + ±10s buttons are all in the secondary row.
-const secondaryRow = controls.slice(controls.indexOf('class="secondary-row"'), controls.indexOf('</div>') !== -1 ? controls.indexOf('class="sheet-overlay"') : controls.length);
-ok(secondaryRow.includes('Seek backward 10 seconds') && secondaryRow.includes('Seek forward 10 seconds'), '1a. the ±10 s seek buttons are in the secondary row');
-ok(secondaryRow.indexOf('Seek backward 10 seconds') < secondaryRow.indexOf('Seek forward 10 seconds'), '1a. −10s comes before +10s in the secondary row');
-ok(secondaryRow.includes("aria-label={playing ? 'Pause' : 'Play'}"), '1a. Play/Pause is in the secondary row (2026-10 round 20)');
-ok(secondaryRow.indexOf('Seek backward 10 seconds') < secondaryRow.indexOf("aria-label={playing ? 'Pause' : 'Play'}"), '1a. −10s comes before Play/Pause in the secondary row');
-ok(secondaryRow.indexOf("aria-label={playing ? 'Pause' : 'Play'}") < secondaryRow.indexOf('Seek forward 10 seconds'), '1a. Play/Pause sits BETWEEN the seek buttons (round 53 F5: −10 · Play · +10)');
-// 1b. Play/Pause is an inline control button (no longer a large center cluster button).
-ok(/class="control-button play-inline"/.test(controls), '1b. Play/Pause is an inline control button in the secondary row (2026-10 round 20)');
+// 1a. The v3 CHROME MAP: the CENTRE transport carries the ±10 s buttons and
+// the LARGE white play/pause circle, in the fixed order −10 · Play · +10
+// (the concept's centre cluster). The slice boundary is the bottom bar.
+const transport = controls.slice(controls.indexOf('class="transport"'), controls.indexOf('class="bar"'));
+ok(transport.includes('Seek backward 10 seconds') && transport.includes('Seek forward 10 seconds'), '1a. the ±10 s seek buttons are in the centre transport');
+ok(transport.indexOf('Seek backward 10 seconds') < transport.indexOf('Seek forward 10 seconds'), '1a. −10s comes before +10s in the transport');
+ok(transport.includes("aria-label={playing ? 'Pause' : 'Play'}"), '1a. Play/Pause is in the centre transport (the large white circle)');
+ok(transport.indexOf('Seek backward 10 seconds') < transport.indexOf("aria-label={playing ? 'Pause' : 'Play'}"), '1a. −10s comes before Play/Pause in the transport');
+ok(transport.indexOf("aria-label={playing ? 'Pause' : 'Play'}") < transport.indexOf('Seek forward 10 seconds'), '1a. Play/Pause sits BETWEEN the seek buttons (−10 · Play · +10)');
+ok(/class="tbtn main"/.test(transport), '1a. the main play button is the concept\'s large white circle (tbtn main)');
+// 1b. The bottom bar carries a SECOND compact play/pause (the v3 bar row).
+ok(/<button class="ib" type="button" aria-label=\{playing \? 'Pause' : 'Play'\}/.test(controls), '1b. the bottom bar carries the compact play/pause control');
 // 1c. The ±10s controls are NOT hidden on mobile (they are part of the contract).
-ok(!/\.skip \{ display: none !important; \}/.test(controls), '1c. skip controls are not display:none on compact viewports');
-// 1d. Single speed display — the duplicated `{playbackRate}×` label span is gone;
-//     CONTRACT CHANGE (focused fixes, Issue 3): the speed <select> became a
-//     BUTTON that opens the Mavero speed sheet — still the ONE renderer of
-//     the selected speed.
-ok(!/<span>\{playbackRate\}×<\/span>/.test(controls), '1d. the duplicated speed label span is removed (fixes "1× 1×")');
-ok(/class="select-control speed sheet-trigger"[^>]*aria-label=\{`Playback speed: \$\{playbackRate\}×`\}/.test(controls), '1d. the speed control remains the single selected-speed renderer (sheet-trigger button contract)');
-ok(/function chooseSpeed\(id: string\) \{[\s\S]*?onPlaybackRate\(value\);/.test(controls), '1d. playback-rate behavior unchanged (sheet selection drives onPlaybackRate)');
-// 1e. The in-row source button is REMOVED; source selection stays with the chip.
-ok(!/source-button/.test(controls), '1e. the in-row source button is removed from PlayerControls');
+ok(!/\.tbtn[\s\S]{0,120}display: none !important;/.test(controls), '1c. the transport buttons are not display:none on compact viewports');
+// 1d. Single speed display — the ONE speed renderer is the settings sheet's
+//     Speed row; the sheet selection drives the shell\'s onPlaybackRate.
+//     v3: the speed control moved from a top-row chip into the settings
+//     sheet's Playback group (nothing else renders the playback rate).
+ok(!/<span>\{playbackRate\}×<\/span>/.test(controls), '1d. no duplicated speed label span in the chrome (fixes "1× 1×")');
+ok(settingsSheet.includes('onPlaybackRate(next)'), '1d. the settings sheet\'s Speed row is the single selected-speed renderer (cycles the playbackSpeeds allowlist)');
+ok(/onPlaybackRate=\{onPlaybackRate\}/.test(controls), '1d. playback-rate behavior unchanged (the settings sheet drives onPlaybackRate through the chrome)');
+// 1e. Source selection: the v3 SERVER pill + SERVER SHEET (direct) and the
+//     shell's source chip (embed). No in-row source button exists.
+ok(!/source-button/.test(controls), '1e. no in-row source button in PlayerControls');
 ok(!/export let sourceCount|export let onSources/.test(controls), '1e. sourceCount/onSources props are removed from PlayerControls');
-ok(/class="source-chip"/.test(shell) && /aria-label="Choose source"/.test(shell), '1e. the right-edge source chip is preserved in the shell');
-ok(/chooseSource\(option\.id\)/.test(shell), '1e. source switching (chooseSource) is preserved');
-// 1f. Retained controls: timeline, time labels, volume, subtitles, quality (internal + per-stream), PiP.
-ok(/class="timeline-input" type="range"/.test(controls), '1f. progress timeline retained');
-ok(/class="time-label" aria-live="off">\{formatPlayerTime\(currentTime\)\}<\/span>/.test(controls), '1f. current time label retained (bottom zone)');
-// Round 53 (F6) — the RIGHT time label is now a real toggle BUTTON (total ↔
-// remaining, aria-pressed state); the old plain duration span is gone.
-ok(/<button class="time-label duration-toggle" type="button" aria-pressed=\{durationMode === 'remaining'\}[^>]*>\{durationLabelText\}<\/button>/.test(controls), '1f. the total duration label became a toggle button (round 53 F6: total ↔ remaining, aria-pressed)');
-ok(/class="volume-input" type="range"/.test(controls), '1f. volume control retained');
-ok(/aria-label=\{`Subtitles: \$\{subtitleButtonLabel\}/.test(controls), '1f. subtitles control retained (sheet-trigger contract, Issue 3)');
-ok(/aria-label="Playback quality"/.test(controls) && /internalQualities\.length > 1/.test(controls), '1f. quality selection (engine internal + per-stream fallback) retained');
+ok(/class="server-pill"/.test(controls) && /aria-haspopup="dialog"/.test(controls.slice(controls.indexOf('class="server-pill"'), controls.indexOf('class="top-right"'))), '1e. the top-left SERVER pill opens the server sheet (direct sources)');
+ok(/class="source-chip"/.test(shell) && /aria-label="Choose source"/.test(shell) && /source\?\.type !== 'direct'/.test(shell), '1e. the right-edge source chip is preserved in the shell for EMBED sources (direct uses the pill)');
+ok(/chooseSource\(option\.id\)/.test(shell) || /onChooseSource=\{chooseSource\}/.test(shell), '1e. source switching (chooseSource) is preserved and wired to the server sheet');
+// 1f. Retained controls: progress, time labels, volume, subtitles (settings
+//     sheet), quality (server sheet), PiP (top-right pill).
+ok(/class="progress-input" type="range"/.test(controls), '1f. progress timeline retained (the transparent range input drives the dark-on-light track)');
+ok(/class="time now" aria-live="off">\{formatPlayerTime\(currentTime\)\}<\/span>/.test(controls), '1f. current time label retained (bottom bar)');
+// Round 53 (F6) — the RIGHT time label is a real toggle BUTTON (total ↔
+// remaining, aria-pressed state); the v3 bar keeps the contract.
+ok(/<button class="time duration-toggle" type="button" aria-pressed=\{durationMode === 'remaining'\}[^>]*>\{durationLabelText\}<\/button>/.test(controls), '1f. the total duration label remains a toggle button (total ↔ remaining, aria-pressed)');
+ok(/class="volume-slider"/.test(controls) && /\.volume-wrap:hover \.volume-slider, \.volume-wrap:focus-within \.volume-slider \{ width: 80px; opacity: 1; \}/.test(controls), '1f. volume control retained (the concept\'s hover-reveal slider)');
+ok(/Subtitles/.test(settingsSheet) && /onSubtitle\(next\?\.url/.test(settingsSheet) || /onSubtitle\(url\)/.test(settingsSheet), '1f. subtitles control retained (the settings sheet\'s Subtitles group)');
+ok(serverSheet.includes('Quality') && /internalQualities\.length > 1 \? 'internal' : qualities\.length > 1 \? 'stream' : 'none'/.test(controls), '1f. quality selection retained (engine internal + per-stream fallback — the server sheet\'s Quality column)');
 ok(/Enter Picture-in-Picture/.test(controls), '1f. Picture-in-Picture retained');
-// 1g. APPROVED LAYOUT (rounds 37B/51/49): top-right utility zone = Subtitles,
-//     Quality, Server, Cast, Lock — Display-mode (round 51) and PiP (round 52)
-//     live in the bottom row's right group so the top row fits 360 px portrait.
-ok(/class="utility-zone"/.test(controls), '1g. a dedicated top-right utility zone exists');
-// Round 52 (F2) supersession: the slice boundary is the bottom zone (the
-// center cluster was removed 2026-10 round 20 — indexOf returns -1 and the
-// old slice silently spanned to EOF). PiP moved OUT of the utility zone into
-// the bottom row's RIGHT group (immediately LEFT of Fullscreen) so the top
-// row fits a 360 px portrait width; the utility zone keeps Subtitles,
-// Quality, Server, Cast, Lock (Display-mode already moved down in round 51).
-const utilityZone = controls.slice(controls.indexOf('class="utility-zone"'), controls.indexOf('class="bottom-zone"'));
-ok(utilityZone.indexOf('Cast to a device') > -1 && utilityZone.indexOf('Lock player controls') > -1 && utilityZone.indexOf('Enter Picture-in-Picture') === -1, '1g. Cast + Lock stay in the utility zone; PiP moved to the bottom row\'s right group, immediately LEFT of Fullscreen (round 52 portrait-fit contract)');
-ok(/aria-pressed=\{castActive\}/.test(utilityZone) && utilityZone.indexOf('Disconnect cast session') > -1, '1g. the Cast control mirrors the session state (aria-pressed + distinct labels)');
-// 1h. APPROVED LAYOUT: bottom zone = time + timeline + secondary row.
-ok(/class="bottom-zone"/.test(controls) && /class="timeline-row"/.test(controls) && /class="secondary-row"/.test(controls), '1h. the bottom zone carries the timeline row and the secondary control row');
-// CONTRACT CHANGE (2026-10 round 25): portrait uses a single NOWRAP row — the
-// right group packs tightly (flex-shrink labels, 36px+ targets) instead of
-// wrapping; the space-between layout keeps the two groups from overlapping.
-ok(/\.secondary-row \{ display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between;/.test(controls), '1h. the secondary row is a single space-between row (nowrap, no overlap on narrow portrait)');
-// 1i. APPROVED LAYOUT: display mode (Fit/Fill/Stretch).
-// CONTRACT CHANGE (focused fixes, Issue 3): the select became a button that
-// opens the Mavero display-mode sheet — the same three typed modes flow
-// through onDisplayMode.
-ok(/aria-label=\{`Display mode: \$\{displayMode\}`\}/.test(controls), '1i. a display-mode control exists');
-ok(/const displayOptions: ReadonlyArray<\{ id: 'fit' \| 'fill' \| 'stretch'; label: string \}> = \[[\s\S]*?\{ id: 'fit', label: 'Fit' \},[\s\S]*?\{ id: 'fill', label: 'Fill' \},[\s\S]*?\{ id: 'stretch', label: 'Stretch' \}/.test(controls), '1i. Fit/Fill/Stretch are the three display modes');
-ok(/if \(id === 'fit' \|\| id === 'fill' \|\| id === 'stretch'\) onDisplayMode\(id\);/.test(controls), '1i. the display-mode sheet drives onDisplayMode with the typed mode');
-// 1j. APPROVED LAYOUT: the quality control is NEVER hidden on phones (the
-//     reported "no usable quality selector" regression).
-ok(!/\.quality \{ display: none/.test(controls), '1j. the quality control is not display:none on any viewport');
-ok(!/max-width: 840px[^}]*\.quality/.test(controls), '1j. no compact-viewport rule hides the quality control');
-// 1k. APPROVED LAYOUT: seek icons are the recognizable rotate-square pair
-//     with the 10-second count (replaces the ambiguous chevrons).
+// 1g. v3 TOP-RIGHT pill: lock · cast · picture-in-picture (the concept\'s
+//     chrome map — fullscreen is NOT here, it lives only in the bottom bar).
+const topRight = controls.slice(controls.indexOf('class="top-right"'), controls.indexOf('class="transport"'));
+ok(topRight.indexOf('Lock player controls') > -1 && topRight.indexOf('Cast to a device') > -1 && topRight.indexOf('Enter Picture-in-Picture') > -1, '1g. the top-right pill carries lock · cast · PiP (v3 chrome map)');
+ok(topRight.indexOf('Enter fullscreen') === -1 && topRight.indexOf('Exit fullscreen') === -1, '1g. fullscreen is NOT in the top-right pill — it lives only in the bottom bar (v3 rule)');
+ok(/aria-pressed=\{castActive\}/.test(topRight) && topRight.indexOf('Disconnect cast session') > -1, '1g. the Cast control mirrors the session state (aria-pressed + distinct labels)');
+// 1h. v3 BOTTOM bar: play · volume · current time · progress · time toggle ·
+//     gear · fullscreen — ONE nowrap pill row (the concept\'s bar).
+ok(/class="bar"/.test(controls) && /class="progress-wrap"/.test(controls) && /aria-label="Settings"/.test(controls), '1h. the bottom bar carries the progress and the settings gear');
+ok(/\.bar \{[\s\S]{0,400}border-radius: 999px;/.test(controls), '1h. the bottom bar is the concept\'s glass pill (radius 999)');
+const barZone = controls.slice(controls.indexOf('class="bar"'), controls.indexOf('<!-- Round 52 (F4)'));
+ok(barZone.indexOf('aria-label="Settings"') < barZone.indexOf("'Exit fullscreen' : 'Enter fullscreen'"), '1h. order inside the bar: gear before fullscreen (the concept\'s map)');
+// 1i. Display mode (Fit/Fill/Stretch): the v3 settings sheet\'s Video group
+//     segmented control — the same three typed modes flow through
+//     onDisplayMode.
+ok(settingsSheet.includes("const displayOptions: ReadonlyArray<{ id: 'fit' | 'fill' | 'stretch'; label: string }>"), '1i. Fit/Fill/Stretch are the three display modes (settings sheet segmented control)');
+ok(/onDisplayMode\(option\.id\)/.test(settingsSheet), '1i. the scaling segmented control drives onDisplayMode with the typed mode');
+// 1j. v3: quality lives ONLY in the server sheet\'s QUALITY column — the
+//     settings sheet carries NO quality row (one quality control, one place).
+ok(!/Quality/.test(settingsSheet.replace(/quality capability/g, '')) || !settingsSheet.match(/sgroup-title">[^<]*Quality/g), '1j. the settings sheet has NO quality row (removed per the operator\'s rule)');
+ok((serverSheet.match(/col-title">Quality/g) ?? []).length === 1, '1j. the server sheet carries exactly ONE quality column (the concept\'s third column)');
+// 1k. The seek icons stay the recognizable rotate-square pair with the
+//     10-second count overlaid (the concept\'s skip buttons).
 ok(/RotateCcwSquare/.test(controls) && /RotateCwSquare/.test(controls), '1k. backward/forward use RotateCcwSquare/RotateCwSquare (correctly oriented seek icons)');
 ok(!/ChevronLeft|ChevronRight/.test(controls), '1k. the ambiguous chevron seek icons are gone');
-// 2026-10 round 19 — the seek-count span was removed when the buttons moved
-// to the secondary row (the inline buttons use icon-only display, no overlay count).
+ok(/class="num"[^>]*>10<\/span>/.test(transport) || transport.includes('<span class="num" aria-hidden="true">10</span>'), '1k. the 10-second count overlays the skip buttons (the concept\'s numeral badge)');
+// v3: the top-left pill\'s chevron is the sheet affordance (ChevronDown).
+ok(/ChevronDown/.test(controls), '1k. the server pill carries the sheet-chevron (ChevronDown)');
 
 // ============================================================
 // §2 — Approved Back / Fullscreen placement (Player V2 corrections)

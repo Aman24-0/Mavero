@@ -37,6 +37,7 @@
   export let poster = '';
   export let title = 'MAVERO playback';
   export let sandboxEnabled = true;
+  // svelte-ignore export_let_unused -- the shell's playback-state contract: kept for API compatibility (the v3 port moved the buffering presentation to the shell's card; the viewport no longer renders state text itself).
   export let state: PlayerPlaybackState = 'initial-loading';
   export let videoElement: HTMLVideoElement | undefined;
   export let iframeElement: HTMLIFrameElement | undefined;
@@ -804,11 +805,10 @@
   {#if source?.type === 'direct'}
     <PlayerSubtitleOverlay track={selectedTextTrack} video={videoElement} suppressed={subtitleOverlaySuppressed} offsetSeconds={subtitlePrefs.offsetSeconds} sizeScale={subtitlePrefs.sizeScale} position={subtitlePrefs.position} color={subtitlePrefs.color} borderStyle={subtitlePrefs.borderStyle} />
   {/if}
-  <!-- Player startup redesign: this corner label is now a PLAYBACK-status note
-       only (buffering). Preparation/resolution/source-switch/embed-load states
-       are shown exclusively by the shell's single lightweight loading card —
-       the previous duplicate label set rendered both at once. -->
-  {#if state === 'buffering'}<div class="state-label" aria-live="polite">Buffering…</div>{/if}
+  <!-- Player v3 (states): the corner label is RETIRED — the shell's v3
+       buffering card (the concept's smaller ring + mono label) is the single
+       coherent buffering presentation, exactly as this file's loading
+       principle already required (one loading/buffering surface at a time). -->
 </div>
 
 <style>
@@ -823,7 +823,6 @@
   .viewport.embed { min-height: 0; }
   .viewport.embed iframe { aspect-ratio: 16 / 9; }
   .viewport-shade { position: absolute; z-index: 2; inset: auto 0 0; height: 38%; pointer-events: none; background: linear-gradient(0deg, rgba(0,0,0,.72), transparent); }
-  .state-label { position: absolute; z-index: 3; top: 18px; left: 18px; color: var(--muted); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: .58rem; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 12px #000; }
   .empty-viewport { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 43%, rgba(255,255,255,.06), transparent 26%), linear-gradient(145deg, var(--surface), var(--base) 70%); }
-  @media (max-width: 640px) { .viewport { min-height: 56.25vw; max-height: 76dvh; } .state-label { top: 12px; left: 12px; font-size: .51rem; } }
+  @media (max-width: 640px) { .viewport { min-height: 56.25vw; max-height: 76dvh; } }
 </style>

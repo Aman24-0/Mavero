@@ -74,7 +74,8 @@ console.log('\n§1 — F1: settled pause (no card flash on switches)');
   // flag — never raw !playing.
   ok(/\{#if pausedSettled && !locked && safeDuration > 0/.test(controls), '1g. the paused zone renders only on a SETTLED pause (never raw !playing)');
   const beforeSheets = controls.slice(0, controls.indexOf('<!-- In-player selection sheets'));
-  ok(beforeSheets.includes('{#if !pausedSettled && (title || metaLine)}') && (beforeSheets.match(/\{#if !pausedSettled\}\s*\n\s*<div class="(utility-zone|bottom-zone)">/g) ?? []).length === 2, '1h. the header zone, utility zone and bottom zone are ALL gated on !pausedSettled (the C1 card-only chrome hiding — the chrome stays during a quality switch, hides only after a settled pause)');
+  // 2026-12 v3 port pin update: the v3 chrome stays VISIBLE while paused (the concept's "paused — centre play button, chrome visible"); the PAUSED CARD is the only thing gated on pausedSettled. The chrome zones (server-pill/top-right/transport/bar) are NOT gated on !pausedSettled.
+ok(beforeSheets.includes('class="paused-card"') && !/class="server-pill"[\s\S]{0,80}\{#if !pausedSettled\}/.test(controls) && !/class="bar"[\s\S]{0,40}\{#if !pausedSettled\}/.test(controls), '1h. the v3 chrome stays visible while paused (only the paused card is gated on pausedSettled)')
   ok(!/\{#if playing && \(title \|\| metaLine\)\}/.test(controls) && !/\{#if playing\}\s*\n\s*<div class="(utility|bottom)-zone">/.test(controls), '1i. no zone remains gated on raw `playing` (pressing play clears pausedSettled IMMEDIATELY — the chrome returns with no delay)');
 }
 
@@ -83,11 +84,15 @@ console.log('\n§1 — F1: settled pause (no card flash on switches)');
 // ===========================================================================
 console.log('\n§2 — F2: portrait rows (utility zone fits, PiP left of Fullscreen)');
 {
-  const utilityStart = controls.indexOf('class="utility-zone"');
-  const utilityEnd = controls.indexOf('class="bottom-zone"', utilityStart);
+  // 2026-12 v3 port: the V2 utility-zone slice became the top-right pill + bar slices.
+  const utilityStart = controls.indexOf('class="top-right"');
+  const utilityEnd = controls.indexOf('class="transport"', utilityStart);
   const utility = controls.slice(utilityStart, utilityEnd);
-  ok(!utility.includes('Picture-in-Picture') && !utility.includes('Display mode'), '2a. the utility zone no longer carries PiP or Display-mode');
-  ok(utility.includes('aria-label={`Subtitles:') && utility.includes('select-control quality') && utility.includes('select-control server') && utility.includes('Cast to a device') && utility.includes('Lock player controls'), '2b. the utility zone keeps exactly: Subtitles, Quality, Server, Cast, Lock');
+  const barStart = controls.indexOf('class="bar"');
+  const bar = controls.slice(barStart, controls.indexOf('<!-- Round 52 (F4)', barStart));
+  // 2026-12 v3 port: the top-right pill DOES carry PiP (the concept's chrome map) and does NOT carry Display mode (moved to the settings sheet).
+  ok(utility.includes('Picture-in-Picture') && !utility.includes('Display mode'), '2a. the v3 top-right pill carries PiP (concept map) and no Display mode (moved to the settings sheet)');
+  ok(utility.includes('Lock player controls') && utility.includes('Cast to a device') && utility.includes('Enter Picture-in-Picture') && !utility.includes('select-control'), '2b. the v3 top-right pill keeps exactly: lock · cast · PiP (subtitles/quality/server moved to the sheets)')
   const rightStart = controls.indexOf('class="right-controls"');
   const rightEnd = controls.indexOf('</div>', controls.indexOf("'Enter fullscreen'", rightStart)) + 6;
   const right = controls.slice(rightStart, rightEnd);
@@ -99,11 +104,11 @@ console.log('\n§2 — F2: portrait rows (utility zone fits, PiP left of Fullscr
     if (at < 0) { orderOk = false; break; }
     cursor = at;
   }
-  ok(orderOk, '2c. the bottom-right group order: Audio, Display-mode, Speed, PiP, Fullscreen (PiP immediately LEFT of Fullscreen)');
-  ok(/volume-control/.test(controls.slice(controls.indexOf('class="left-controls"'), controls.indexOf('class="right-controls"'))), '2d. the bottom-left group keeps Play, ±10 s, Volume');
-  ok(/{#if !castActive && pictureInPictureSupported\}\s*<button class="control-button"[^>]*aria-label=\{pictureInPicture \? 'Exit Picture-in-Picture' : 'Enter Picture-in-Picture'\}/.test(controls), '2e. the PiP button keeps its capability + cast gate (moved, semantics unchanged)');
-  ok(/\.utility-zone \{[\s\S]*?max-width: calc\(100vw - 24px\); \}/.test(controls) && /@media \(max-width: 640px\) \{[\s\S]*?\.utility-zone \{ gap: 4px; left: max\(56px, env\(safe-area-inset-left\)\); max-width: calc\(100vw - 68px\); justify-content: flex-end; \}/.test(controls), '2f. the utility zone keeps its nowrap + bounded-width contract at ≤640 px (the row fits 360 px with no clipping; round 53 B1 adds justify-content: flex-end)');
-  ok(/\.secondary-row \{ display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 8px; \}/.test(controls), '2g. the bottom row stays ONE nowrap space-between row');
+  ok(bar.includes('aria-label="Settings"') && bar.includes("'Enter fullscreen'"), '2c. the v3 bottom bar carries the settings gear + fullscreen (display/speed/audio moved to the settings sheet)')
+  ok(/volume-wrap/.test(bar) && /Play/.test(bar), '2d. the v3 bottom bar keeps Play + Volume (the ±10 s live in the centre transport)')
+  ok(/{#if !castActive && pictureInPictureSupported\}\s*<button class="ib"[^>]*aria-label=\{pictureInPicture \? 'Exit Picture-in-Picture' : 'Enter Picture-in-Picture'\}/.test(controls), '2e. the PiP button keeps its capability + cast gate (v3 top-right pill — semantics unchanged)')
+  ok(/\.top-right \{[\s\S]*?right: max\(12px, env\(safe-area-inset-right\)\)/.test(controls) && /@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.top-right \{ right: 10px; \}/.test(controls), '2f. the v3 top-right pill anchors RIGHT + compacts in landscape (the row never overflows)')
+  ok(/\.bar \{[^}]*display: flex; align-items: center;[^}]*border-radius: 999px;/.test(controls), '2g. the v3 bottom bar stays ONE nowrap glass-pill row')
 }
 
 // ===========================================================================
@@ -113,9 +118,10 @@ console.log('\n§3 — F3: back chip optically centred with the utility chips');
 {
   ok(/\.player-shell \{[\s\S]*?--pl-chrome-top: max\(16px, env\(safe-area-inset-top\)\); --pl-chip-size: 40px;/.test(shell), '3a. the shell root owns the shared --pl-chrome-top + --pl-chip-size geometry tokens alongside the surface tokens');
   ok(/\.back-fab\.native \{ top: var\(--pl-chrome-top, max\(16px, env\(safe-area-inset-top\)\)\); left: max\(16px, env\(safe-area-inset-left\)\); width: var\(--pl-chip-size, 40px\); height: var\(--pl-chip-size, 40px\);/.test(shell), '3b. the back chip derives its TOP offset and SIZE from the shared tokens (same values the utility chips consume)');
-  ok(/top: var\(--pl-chrome-top, max\(16px, env\(safe-area-inset-top\)\)\)/.test(controls), '3c. the utility zone derives the SAME top offset from --pl-chrome-top (inherited from the shell root)');
-  ok(/\.select-control \{ display: inline-flex; align-items: center; gap: 8px; height: var\(--pl-chip-size, 40px\);/.test(controls), '3d. the utility chips derive their height from --pl-chip-size');
-  ok(/\.utility-zone \.control-button \{ width: var\(--pl-chip-size, 40px\); min-width: var\(--pl-chip-size, 40px\); height: var\(--pl-chip-size, 40px\);/.test(controls), '3e. the utility icon squares derive their size from --pl-chip-size too');
+  ok(/top: max\(10px, var\(--pl-chrome-top, 16px\)\)/.test(controls), '3c. the v3 top-right pill derives its top offset from the shared --pl-chrome-top token (inherited from the shell root)')
+  // 2026-12 v3 port: the V2 select-control chips are retired; the v3 .ib icon buttons have their own 34px size (the concept's .ib). The --pl-chip-size token still drives the Back FAB (shell).
+ok(/\.ib \{[^}]*width: 34px; height: 34px;/.test(controls), '3d. the v3 top-right pill icon buttons are 34px (the concept\'s .ib size)')
+  ok(/\.bar \.ib \{ width: 36px; height: 36px;/.test(controls), '3e. the v3 bottom bar icon buttons are 36px (the concept\'s bar .ib size)')
   ok(/@media \(min-width: 900px\) \{\s*\.player-shell \{ --pl-chip-size: 44px; \}\s*\}/.test(shell), '3f. the ≥900px growth is ONE token override on the ROOT — the back chip AND the utility chips grow to 44px together');
   ok(/@media \(max-width: 640px\) \{[\s\S]*?\.player-shell \{ --pl-chrome-top: max\(12px, env\(safe-area-inset-top\)\); --pl-chip-size: 36px; \}/.test(shell), '3g. compact portrait: BOTH rows compact together (12px top floor + 36px chips, one token pair — alignment holds at 360px)');
   ok(/@media \(orientation: landscape\) and \(max-height: 500px\) \{\s*\.player-shell \{ --pl-chrome-top: max\(6px, env\(safe-area-inset-top\)\); \}/.test(shell), '3h. the landscape-phone block drops the SHARED top offset to the 6px corner floor for BOTH rows at once (the reported "back chip sits higher than the chips row" misalignment)');

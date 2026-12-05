@@ -36,6 +36,7 @@ const read = (p: string) => readFileSync(resolve(root, p), 'utf-8');
 const shell = read('src/lib/components/player/PlayerShell.svelte');
 const controls = read('src/lib/components/player/PlayerControls.svelte');
 const optionSheet = read('src/lib/components/player/PlayerOptionSheet.svelte');
+const serverSheet = read('src/lib/components/player/ServerSheet.svelte');
 
 let passed = 0;
 let failed = 0;
@@ -98,17 +99,20 @@ console.log('\n§2 — G2: server sheet glass treatment (two-pane layout unchang
   // Round 59 — the sheet is content-driven (it mirrors the compact Quality
   // sheet), so the pane is a plain flex ROW and the two panes carry the only
   // cap. The old 'flex: 1 1 auto + body height' contract is gone on purpose.
-  ok(/\.server-pane \{ display: flex; align-items: flex-start; gap: 8px; \}/.test(controls) && /\.server-rail-wrap \{ flex: 0 0 120px; max-height: min\(50vh, 360px\); overflow-y: auto; overflow-x: hidden;/.test(controls), '2c. plain flex row; the rail is a viewport-capped scroller (round 61)');
-  ok(/class="server-rail" role="tablist" aria-label="Server groups"/.test(controls) && /server-rail-wrap/.test(controls) && /\.server-list \{ flex: 1 1 auto; min-width: 0; max-height: min\(50vh, 360px\); overflow-y: auto; overflow-x: hidden;/.test(controls), '2d. the rail tablist stays + the SOURCE list scrolls on its own (round 61)');
-  // The rail items adopt the G1 chip language.
-  ok(/\.rail-item \{ position: relative; display: block; min-height: 36px; padding: 8px 10px 8px 14px; border: 0; border-radius: 12px; color: rgba\(255, 255, 255, 0\.72\);/.test(controls), '2e. the rail items: 36px tall, radius 12, 72% white — the G1 chip language');
-  ok(/font-size: 13px;\s*font-weight: 600;/.test(controls.slice(controls.indexOf('.rail-item {'), controls.indexOf('.rail-item.active::before'))), '2f. the rail label is 13px/600');
-  ok(/\.rail-item:hover, \.rail-item:focus-visible \{ color: #fff; background: rgba\(255, 255, 255, 0\.05\); \}/.test(controls), '2g. the rail hover is the quiet white wash');
-  ok(/\.rail-item\.active::before \{ content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 1px; background: #fff; \}/.test(controls), '2h. the active rail item keeps its 2px white bar');
+  // 2026-12 v3 port: the V2 two-pane server sheet (rail + list) became the
+  // v3 THREE-COLUMN ServerSheet (Server | Source | Quality) — a frosted glass
+  // panel with three viewport-capped column scrollers. The G1 typography +
+  // hairline + active-row language carry over to the column rows.
+  ok(/\.cols \{ display: grid; grid-template-columns: 1fr 1fr 0\.95fr; gap: 8px;/.test(serverSheet), '2c. the v3 server sheet is a three-column grid (Server | Source | Quality)');
+  ok(/col-title">Server/.test(serverSheet) && /col-title">Source/.test(serverSheet) && /col-title">Quality/.test(serverSheet), '2d. the three column titles are Server / Source / Quality (round 61 → v3 three-column)');
+  ok(/\.row \{[^}]*padding: 8px 9px; border-radius: 10px;/.test(serverSheet) && /\.row\[aria-selected='true'\] \{ background: rgba\(255, 77, 125, 0\.13\);/.test(serverSheet), '2e. the column rows: 10px radius, 8px padding, the accent selected wash (the v3 row language)');
+  ok(/\.col-title \{[^}]*font-size: 9\.5px;[^}]*letter-spacing: 0\.16em;[^}]*text-transform: uppercase;/.test(serverSheet), '2f. the column titles are 9.5px mono uppercase (the v3 sheet label language)');
+  ok(/\.row:hover \{ background: rgba\(12, 16, 24, 0\.06\); \}/.test(serverSheet), '2g. the row hover is the quiet dark wash (the v3 glass language)');
+  ok(serverSheet.includes('background: #16a34a') && serverSheet.includes('.dot.warn { background: #d97706') && serverSheet.includes('.dot.off { background: #b6bec9'), '2h. the server status dot carries the ok/warn/off states (green/amber/grey)');
   // The rows adopt the G1 typography + dividers.
-  ok(/\.server-list \.option-row \+ \.option-row \{ box-shadow: 0 -1px 0 rgba\(255, 255, 255, 0\.08\); \}/.test(controls), '2i. hairline dividers between the server rows');
-  ok(/\.server-list \.row-copy strong \{ display: block; color: #fff; font-size: 15px; font-weight: 600;/.test(controls) && /\.server-list \.row-copy small \{ display: block; margin-top: 2px; color: var\(--pl-ink-3\); font-size: 12\.5px; \}/.test(controls), '2j. the server rows share the G1 typography (15px/600 title + 12.5px tertiary meta)');
-  ok(/\.server-list \.option-row:hover, \.server-list \.option-row:focus-visible, \.server-list \.option-row\.selected \{ border-color: transparent; background: rgba\(255, 255, 255, 0\.05\); \}/.test(controls), '2k. the server row hover/selected states are quiet washes, not boxes');
+  ok(/\.col-list \{[^}]*gap: 2px;/.test(serverSheet), '2i. the v3 column rows use a 2px gap (the concept\'s column lists — no hairline dividers)')
+  ok(/\.rn \{[^}]*font-size: 12\.5px;/.test(serverSheet) && /\.rm \{[^}]*font-family: 'Azeret Mono'[^}]*font-size: 9\.5px;/.test(serverSheet), '2j. the v3 server rows: 12.5px name + 9.5px mono meta (the concept\'s row typography)')
+  ok(/\.row:hover \{ background: rgba\(12, 16, 24, 0\.06\); \}/.test(serverSheet) && /\.row\[aria-selected='true'\] \{ background: rgba\(255, 77, 125, 0\.13\);/.test(serverSheet), '2k. the v3 row hover/selected states are quiet washes (dark hover + accent selected)')
 }
 
 // ===========================================================================
@@ -122,11 +126,12 @@ console.log('\n§3 — G3: the compact centre loading card');
   ok(/backdrop-filter: blur\(18px\);/.test(loadingRule), '3c. the card\'s single 18px blur layer');
   ok(/box-shadow: 0 16px 48px rgba\(0, 0, 0, 0\.45\), 0 2px 8px rgba\(0, 0, 0, 0\.3\);/.test(loadingRule), '3d. a soft shadow — NO full-screen dark overlay (just the card)');
   const ringRule = shell.slice(shell.indexOf('.loading-ring {'));
-  ok(/width: 22px; height: 22px;/.test(ringRule) && /border: 2px solid/.test(ringRule) && /border-top-color: #fff;/.test(ringRule), '3e. the 22px WHITE spinner ring (2px stroke) on the left');
-  ok(/animation: spin 0\.9s linear infinite;/.test(ringRule), '3f. the spinner runs 900ms linear');
+  // 2026-12 v3 port: the spinner is the concept's DUAL-RING (54px, 3px border, white outer leading edge + accent inner trailing edge).
+ok(/width: 54px; height: 54px;/.test(shell.match(/\.loading-rings \{[^}]*\}/)?.[0] ?? '') && /border: 3px solid transparent;/.test(shell.match(/\.loading-rings span \{[^}]*\}/)?.[0] ?? '') && /border-top-color: #fff;/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? ''), '3e. the 54px dual-ring (3px stroke) with a WHITE outer leading edge')
+  ok(/animation: spin 0\.85s linear infinite;/.test(shell.match(/\.loading-rings span:nth-child\(1\) \{[^}]*\}/)?.[0] ?? '') && /animation: spin 1\.15s linear infinite reverse;/.test(shell.match(/\.loading-rings span:nth-child\(2\) \{[^}]*\}/)?.[0] ?? ''), '3f. the dual-ring runs 850ms (outer) + 1150ms reverse (inner) — the concept\'s counter-rotating rings')
   ok(/\.loading-copy strong \{ color: var\(--ink\); font-size: 14\.5px; font-weight: 600; \}/.test(shell), '3g. the title line is 14.5px/600');
   ok(/\.loading-copy small \{[^}]*font-size: 12\.5px; \}/.test(shell), '3h. the status line is 12.5px tertiary');
-  ok(/<span class="loading-ring" aria-hidden="true"><\/span><span class="loading-copy">/.test(shell), '3i. the spinner leads on the LEFT, the copy on the right');
+  ok(/<div class="loading-rings" aria-hidden="true"><span><\/span><span><\/span><\/div><span class="loading-copy">/.test(shell), '3i. the spinner (dual-ring) leads on the LEFT, the copy on the right (v3)');
   // The status strings + the error state are untouched.
   ok(/Switching source…|Starting your stream…|Loading player…/.test(shell), '3j. the existing status strings are untouched');
   ok(/This source isn't available\./.test(shell) && /class="message-card" role="alert"/.test(shell), '3k. the error state\'s copy/handlers are untouched (separate message card)');

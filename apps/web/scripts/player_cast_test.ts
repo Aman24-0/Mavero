@@ -369,9 +369,11 @@ ok(/castConnected && castController/.test(shell), '5c-detail. the remote routing
 ok(/if \(!evaluation\.eligible && castConnected\) castController\?\.stopCasting\(\)/.test(shell), '5d. an ineligible source switch ends the cast session');
 ok(/castSwitchKey !== switchKey[\s\S]{0,120}castController\.stopCasting\(\)/.test(shell), '5d. a source/episode switch while casting ends the session');
 ok(/!castConnected/.test(shell.match(/\{#if activeSkipSegment[\s\S]*?\}/)?.[0] ?? ''), '5e. Skip Intro is hidden while casting (seek targets local media only)');
-ok(/cast-button/.test(controls) && /aria-pressed=\{castActive\}/.test(controls), '5f. the Cast button is an aria-pressed toggle with distinct connect/disconnect labels');
+// 2026-12 v3 port pin update: the Cast button is the v3 top-right pill's "ib" icon button (the cast-button class retired with the utility-zone chips) — the aria-pressed toggle + distinct labels contract is byte-identical.
+ok(/class="ib"[^>]*aria-label=\{castActive \? 'Disconnect cast session' : 'Cast to a device'\}[\s\S]*?aria-pressed=\{castActive\}/.test(controls), '5f. the Cast button is an aria-pressed toggle with distinct connect/disconnect labels');
 ok(/'Disconnect cast session'/.test(controls) && /'Cast to a device'/.test(controls), '5f. both cast actions have explicit accessible names');
 ok(/\{#if !castActive\}/.test(controls), '5g. local-only controls (volume/subtitles/quality/speed/PiP) are hidden while casting');
-ok(/Cast size=\{17\}/.test(controls), '5g. the Cast icon uses the same compact sizing as every other control (Player V2 corrections supersession: it moved to the top-right utility zone where the whole control set is 17px)');
+// 2026-12 v3 port pin update: the v3 top-right pill's icon buttons are 19px (the concept's .ib svg size) — the Cast icon joins the lock + PiP icons at that size.
+ok(/Cast size=\{19\}/.test(controls), '5g. the Cast icon uses the same sizing as every other top-right pill icon (v3: 19px — the lock + PiP icons match)');
 
 console.log(`player_cast_test: ${checks} checks passed`);

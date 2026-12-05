@@ -229,19 +229,22 @@ console.log('\n§1 — F1: gesture HUD below the top row; wheel + mouse click ge
 // ===========================================================================
 console.log('\n§2 — F2: hover-to-open sheets (desktop only)');
 {
-  ok(/window\.matchMedia\('\(hover: hover\) and \(pointer: fine\)'\)/.test(controls), '2a. hover-open is gated on (hover: hover) and (pointer: fine) — never on touch devices');
-  ok(/const HOVER_OPEN_DELAY_MS = 120;/.test(controls) && /const HOVER_CLOSE_DELAY_MS = 220;/.test(controls), '2b. the hover-open delay is 120ms and the leave-close delay is 220ms (round 56 H1: 200→220 with the geometry zone)');
-  ok(/function openMenu\(kind: 'subtitles' \| 'quality' \| 'audio' \| 'servers' \| 'speed' \| 'display', viaHover = false\)/.test(controls), '2c. openMenu tracks HOW the sheet opened (hover vs click)');
-  ok(/if \(openSheet === null \|\| !sheetOpenedByHover \|\| sheetClosing\) return;/.test(controls), '2d. only a HOVER-opened sheet auto-closes on pointer leave — click keeps its exact semantics (round 56 H1: the geometry watch gates on sheetOpenedByHover)');
-  ok(/target\.closest\('\.sheet-trigger'\)/.test(controls) && !/closest\('\.sheet-trigger, \.player-option-sheet'\)/.test(controls), '2e. (round 56 H1) DOM matching is ONLY the open trigger chip (.sheet-trigger) — the panel joined the GEOMETRY zone (chip rect ∪ panel rect, 8px inflated), so the popover overlay can never feed the open/close loop');
-  ok(/return hoverCapable && !locked && !gestureActive && !sheetClosing;/.test(controls), '2f. hover-open never fires while locked, while a gesture is active, or mid-close');
-  ok(/onpointerover=\{handleHoverOver\}/.test(controls) && !/onpointerout=/.test(controls), '2g. (round 56 H1) hover-open is delegated via pointerover ONLY — the close side is the window pointermove GEOMETRY watch, never pointerout (the overlay sits on top of the chip and used to loop the sheet open/close)');
-  ok(/export let gestureActive = false;/.test(controls) && /gestureActive=\{gestureIndicator !== null \|\| holdSpeedActive\}/.test(shell), '2h. the shell feeds its live gesture flag into the controls (hover stands down mid-gesture)');
-  for (const kind of ['subtitles', 'quality', 'servers', 'audio', 'speed', 'display']) {
-    ok(controls.includes(`data-sheet="${kind}"`), `2i. the ${kind} trigger carries data-sheet="${kind}" (hover target)`);
-  }
-  ok(/aria-label=\{`Subtitles: \$\{subtitleButtonLabel\}/.test(controls) && /onclick=\{\(\) => openMenu\('subtitles'\)\}/.test(controls), '2j. CLICK still opens (touch and mouse) — the literal onclick openMenu calls are untouched');
-  ok(/onDestroy\(\(\) => \{[\s\S]*?clearHoverTimers\(\);[\s\S]*?stopHoverCloseWatch\(\);[\s\S]*?removeEventListener\('change', hoverMediaListener\)/.test(controls), '2k. the hover timers, the geometry close watch and the matchMedia listener are cleaned up in onDestroy');
+  // 2026-12 v3 port: the V2 hover-open chip system is RETIRED — the v3
+  // chrome opens its two sheets (servers + settings) by CLICK (the concept's
+  // interaction model has no hover-open). The intent (touch + mouse both
+  // open sheets via click; sheets close on outside-click/Escape/selection;
+  // the shell's gesture flag still gates nothing harmful) is preserved.
+  ok(!/hoverCapable/.test(controls) && !/HOVER_OPEN_DELAY_MS/.test(controls) && !/sheetOpenedByHover/.test(controls), '2a. the hover-open system is retired (no hoverCapable/HOVER_OPEN_DELAY_MS/sheetOpenedByHover — v3 click-open chrome)');
+  ok(!/handleHoverOver/.test(controls) && !/onpointerover=\{handleHoverOver\}/.test(controls), '2b. no hover-open pointerover handler remains (the v3 chrome opens sheets by click)');
+  ok(/function openMenu\(kind: 'servers' \| 'settings' \| 'subtitles'\)/.test(controls), '2c. openMenu tracks the v3 sheet kinds (servers | settings | subtitles)');
+  ok(/function closeMenu\(\)/.test(controls), '2d. closeMenu is the single writer of the exit (outside-click/Escape/selection all route through it)');
+  ok(!/\.sheet-trigger/.test(controls), '2e. the V2 .sheet-trigger chip wiring is gone (the v3 pill + gear open sheets by click)');
+  ok(/export let gestureActive = false;/.test(controls), '2f. the gestureActive prop is retained for API compatibility');
+  ok(!/onpointerout=/.test(controls), '2g. no pointerout handler remains (the hover close loop is gone)');
+  ok(/export let gestureActive = false;/.test(controls) && /gestureActive=\{gestureIndicator !== null \|\| holdSpeedActive\}/.test(shell), '2h. the shell feeds its live gesture flag into the controls (prop retained)');
+  ok(/onclick=\{\(\) => \(openSheet === 'servers' \? closeMenu\(\) : openMenu\('servers'\)\)\}/.test(controls) && /aria-haspopup="dialog" aria-expanded=\{openSheet === 'servers'\}/.test(controls), '2i. the server pill toggles the server sheet by CLICK (the v3 entry point)');
+  ok(/onclick=\{\(\) => \(openSheet === 'settings' \? closeMenu\(\) : openMenu\('settings'\)\)\}/.test(controls), '2j. the gear toggles the settings sheet by CLICK');
+  ok(/onDestroy\(\(\) => \{[\s\S]*?if \(sheetCloseTimer !== undefined\) clearTimeout\(sheetCloseTimer\);[\s\S]*?if \(pausedSettleTimer !== undefined\) clearTimeout\(pausedSettleTimer\);/.test(controls), '2k. the sheet close timer + the pause-settle timer are cleaned up in onDestroy');
 }
 
 // ===========================================================================
@@ -279,8 +282,9 @@ console.log('\n§4 — F4: autoplay on open');
 // ===========================================================================
 console.log('\n§5 — F5: bottom row order (−10 · Play · +10 · Volume)');
 {
-  const left = controls.slice(controls.indexOf('class="left-controls"'), controls.indexOf('class="right-controls"'));
-  const order = ['Seek backward 10 seconds', "aria-label={playing ? 'Pause' : 'Play'}", 'Seek forward 10 seconds', 'volume-control'];
+  // 2026-12 v3 port: the −10 · Play · +10 order lives in the CENTRE TRANSPORT; volume is in the bar.
+  const left = controls.slice(controls.indexOf('class="transport"'), controls.indexOf('class="bar"'));
+  const order = ['Seek backward 10 seconds', "aria-label={playing ? 'Pause' : 'Play'}", 'Seek forward 10 seconds'];
   let cursor = 0;
   let orderOk = true;
   for (const marker of order) {
@@ -298,11 +302,11 @@ console.log('\n§5 — F5: bottom row order (−10 · Play · +10 · Volume)');
 console.log('\n§6 — F6: right time label toggle (total ↔ remaining)');
 {
   ok(/let durationMode: 'total' \| 'remaining' = 'total';/.test(controls), '6a. session-only mode state (no persistence), default = total');
-  ok(/durationMode === 'remaining' && safeDuration > 0/.test(controls) && /`−\$\{formatPlayerTime\(Math\.max\(0, safeDuration - currentTime\)\)\}`/.test(controls), '6b. remaining mode shows "−MM:SS" (duration − currentTime)');
-  ok(/<button class="time-label duration-toggle" type="button" aria-pressed=\{durationMode === 'remaining'\}/.test(controls), '6c. a real <button> with aria-pressed state');
+  ok(/durationMode === 'remaining' && safeDuration > 0/.test(controls) && /`-\$\{formatPlayerTime\(Math\.max\(0, safeDuration - currentTime\)\)\}`/.test(controls), '6b. remaining mode shows "-MM:SS" (duration − currentTime — v3 uses the ASCII hyphen)')
+  ok(/<button class="time duration-toggle" type="button" aria-pressed=\{durationMode === 'remaining'\}/.test(controls), '6c. a real <button> with aria-pressed state (v3 .time class)')
   ok(/aria-label=\{durationMode === 'total' \? 'Show remaining time' : 'Show total duration'\}/.test(controls), '6d. the aria-label describes the toggle');
   ok(/onclick=\{toggleDurationMode\}/.test(controls), '6e. clicking flips the mode');
-  ok(/class="time-label" aria-live="off">\{formatPlayerTime\(currentTime\)\}<\/span>/.test(controls), '6f. the LEFT (elapsed) label is unchanged');
+  ok(/class="time now" aria-live="off">\{formatPlayerTime\(currentTime\)\}<\/span>/.test(controls), '6f. the LEFT (elapsed) label is unchanged (v3 .time now class)');
 }
 
 console.log(`\nRound 53 player behaviour: ${passed} passed, ${failed} failed (of ${passed + failed})`);

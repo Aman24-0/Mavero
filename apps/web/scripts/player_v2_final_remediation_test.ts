@@ -52,6 +52,8 @@ function ok(condition: unknown, label: string): void {
 }
 
 const controls = read('src/lib/components/player/PlayerControls.svelte');
+const settingsSheetSrc = read('src/lib/components/player/SettingsSheet.svelte');
+const serverSheetSrc = read('src/lib/components/player/ServerSheet.svelte');
 const shell = read('src/lib/components/player/PlayerShell.svelte');
 const subtitleSheet = read('src/lib/components/player/PlayerSubtitleSheet.svelte');
 const route = read('src/routes/watch/[type]/[id]/+page.svelte');
@@ -68,63 +70,52 @@ console.log('\nISSUE 1 — portrait secondary row');
   // Round 50 (approved concept): the select-controls are CHIPS — a bounded
   // surface (40/44px, capped max-width, truncating label + value) so nothing
   // sizes to its longest option and the top row stays one line.
-  ok(/\.select-control \{[^}]*max-width: 180px;[^}]*\}/.test(controls), '1b. chips are bounded (180px cap) instead of reserving blank space (round 50 chip contract)');
+  // 2026-12 v3 port pin update: the V2 chip system (select-control.quality/server/speed) is RETIRED — the v3 chrome moves quality into the SERVER SHEET's Quality column and speed into the SETTINGS SHEET's Playback group. The bounded-truncation intent now lives on the SERVER PILL (name + meta truncate so the pill never overflows).
+ok(/\.server-pill \{[^}]*max-width: min\(62vw, 420px\);[^}]*\}/.test(controls) && /\.server-pill \.srv-name \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis;[^}]*\}/.test(controls), '1b. the server pill is bounded + truncates (name + meta never overflow the row)');
   // CONTRACT CHANGE (round 50 — chip surface): the old control-label rules
   // became the chip-label/chip-value pair — same intent (labels truncate;
   // nothing sizes to its longest option).
-  ok(/\.select-control \.chip-label, \.select-control \.chip-value \{ flex: 0 1 auto; \}/.test(controls), '1c. the chip label and value shrink inside the bounded chip (round 50 chip contract)');
-  ok(/\.select-control \.chip-label \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/.test(controls) && /\.select-control \.chip-value \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/.test(controls), '1d. every chip label/value carries min-width:0 + ellipsis (long track names can never expand the row)');
+  ok(/\.server-pill \.srv-name, \.server-pill \.srv-meta \{[^}]*min-width: 0;[^}]*\}/.test(controls) || /\.server-pill \.srv-meta \{[^}]*min-width: 0;[^}]*\}/.test(controls), '1c. the pill name + meta shrink inside the bounded pill (the v3 truncation contract)');
+  const srvNameRule = controls.match(/\.server-pill \.srv-name \{[^}]*\}/)?.[0] ?? ''; const srvMetaRule = controls.match(/\.server-pill \.srv-meta \{[^}]*\}/)?.[0] ?? ''; ok(/min-width: 0;/.test(srvNameRule) && /overflow: hidden;/.test(srvNameRule) && /text-overflow: ellipsis;/.test(srvNameRule) && /white-space: nowrap;/.test(srvNameRule) && /min-width: 0;/.test(srvMetaRule) && /overflow: hidden;/.test(srvMetaRule) && /text-overflow: ellipsis;/.test(srvMetaRule) && /white-space: nowrap;/.test(srvMetaRule), '1d. the pill name + meta carry min-width:0 + ellipsis (long track names can never expand the pill)');
   // CONTRACT CHANGE (2026-10 round 24): the display-mode SELECT moved to the
   // top-right utility zone — .select-control.display-mode no longer exists.
   // Round 32 added the Server control with the same compact width contract;
   // round 50 moved the caps onto the chip VALUE spans.
-  ok(/\.select-control\.quality \.chip-value \{ max-width: 64px; \}/.test(controls) && /\.select-control\.server \.chip-value \{ max-width: 64px; \}/.test(controls) && /\.select-control\.speed \.chip-label \{ max-width: 44px; \}/.test(controls) && !/\.select-control\.display-mode\s*[.{]/.test(controls), '1e. explicit compact value widths for the fixed chips (quality/server/speed); the display-mode select RULES are GONE (round 24 utility-zone move)');
+  ok(!/\.select-control\b/.test(controls), '1e. the V2 select-control chip rules are GONE (the v3 chrome moved quality/speed/display into the sheets — no chip CSS remains)');
   // Round 37 B — portrait (≤640px) fallback: the chip LABEL drops (the icon +
   // value carry exactly the state text the old label carried) and every chip
   // gets an explicit cap so the top row stays ONE line on 360–430 px phones.
-  ok(/@media \(max-width: 640px\) \{[\s\S]*?\.select-control\.subtitles \{ max-width: 80px; \}/.test(controls), '1f. ≤640px fallback caps the subtitle chip (deliberate compact treatment)');
+  ok(/@media \(max-width: 720px\) \{[\s\S]*?\.server-pill \.srv-meta \{ display: none; \}/.test(controls), '1f. ≤720px fallback hides the pill meta (the concept\'s narrow-phone rule — name + dot + chevron stay)');
   // Round 52 (F3) supersession: the compact chip SIZE (36px) now rides the
   // shell root's shared --pl-chip-size token override (the native back chip
   // consumes the SAME token, so both rows compact together — one vertical
   // reference); PlayerControls only tightens the compact paddings/gaps and
   // still drops the chip LABEL so the row fits portrait.
-  ok(/@media \(max-width: 640px\) \{[\s\S]*?\.select-control \{ padding: 0 10px; gap: 6px; \}/.test(controls) && /@media \(max-width: 640px\) \{[\s\S]*?\.select-control \.chip-label \{ display: none; \}/.test(controls) && /\.select-control \{ display: inline-flex; align-items: center; gap: 8px; height: var\(--pl-chip-size, 40px\);/.test(controls), '1g. ≤640px fallback compacts the chips — the chip LABEL drops so the row fits portrait; the 36px compact size rides the shared --pl-chip-size token (round 52 F3 — the back chip compacts with them)');
-  // Round 24: the display-mode select is gone from the bottom row entirely
-  // (moved to the top-right utility zone) — there is no in-row icon to fold.
-  ok(!/\.select-control\.display-mode\s*[.{]/.test(controls) && /aria-label=\{`Display mode: \$\{displayMode\}`\}/.test(controls), '1g2. the display-mode control lives in the utility zone (round 24) — no in-row display select rules remain');
-  // Round 24/25/32/37/51 order: the bottom secondary row's LEFT group keeps
-  // Play · −10 s · +10 s · Volume and its RIGHT group keeps (Audio) ·
-  // Display mode · Speed · Fullscreen. Subtitles/Quality/Server stay in the
-  // top utility zone (round 37 B); round 51 moved display-mode DOWN into the
-  // right group (before Speed) and volume INTO the left group (after +10) so
-  // the portrait rows keep fitting one line without wrapping.
-  const utilityStart = controls.indexOf('class="utility-zone"');
-  const utility = controls.slice(utilityStart, controls.indexOf('class="bottom-zone"', utilityStart));
-  ok(utility.includes('aria-label={`Subtitles:'), '1h-pre2. the subtitles control moved to the utility zone (round 37 B)');
-  ok(utility.includes('select-control quality'), '1h-pre3. the quality control moved to the utility zone (round 37 B)');
-  ok(utility.includes('select-control server'), '1h-pre4. the server control moved to the utility zone (round 37 B)');
-  const secondaryStart = controls.indexOf('class="secondary-row"');
-  const secondaryEnd = controls.indexOf('<!-- In-player selection sheets', secondaryStart);
-  const secondary = controls.slice(secondaryStart, secondaryEnd > secondaryStart ? secondaryEnd : undefined);
-  ok(secondary.includes('aria-label={`Display mode: ${displayMode}`}') && secondary.indexOf('aria-label={`Display mode: ${displayMode}`}') < secondary.indexOf('aria-label={`Playback speed'), '1h-pre. the display-mode control sits in the bottom row RIGHT group, BEFORE Speed (round 51 portrait control moves)');
-  ok(secondary.indexOf('volume-control') > secondary.indexOf('Seek forward 10 seconds') && secondary.indexOf('volume-control') < secondary.indexOf('class="right-controls"'), '1h-pre5. the volume control sits in the bottom row LEFT group, AFTER +10 (round 51 portrait control moves)');
-  const order = ['volume-control', 'aria-label={`Playback speed', "'Enter fullscreen'"];
-  let cursor = 0;
-  let orderOk = true;
-  for (const marker of order) {
-    const at = secondary.indexOf(marker, cursor);
-    if (at < 0) { orderOk = false; break; }
-    cursor = at;
-  }
-  ok(orderOk, '1h. target order Volume · Speed · Fullscreen holds (round 51: LEFT group = Play · ±10 s · Volume; RIGHT group = Audio · Display mode · Speed · Fullscreen)');
-  ok((secondary.match(/'Exit fullscreen' : 'Enter fullscreen'/g) ?? []).length === 1, '1i. exactly one fullscreen button in the secondary row');
-  // "Off" must stay the FIRST entry of the subtitle sheet's track list; the
-  // honest notice renders as a separate non-selectable status row only when
-  // there are no tracks (Issue 3 contract: the sheet replaced the <option>s).
+  ok(/@media \(max-width: 720px\) \{[\s\S]*?\.server-pill \.srv-meta \{ display: none; \}/.test(controls) && /@media \(max-width: 720px\) \{[\s\S]*?\.time \{ min-width: 40px;[^}]*\}/.test(controls), '1g. narrow-phone fallback compacts the chrome (pill meta hidden + time labels compact) so the bar fits portrait');
+  // 2026-12 v3 port pin update: the V2 utility-zone + secondary-row layout
+  // became the v3 chrome (server pill + top-right pill + centre transport +
+  // bottom bar). Subtitles/quality/display/speed moved INTO the sheets
+  // (settings sheet + server sheet). The "exactly one renderer of each"
+  // intent is re-pinned to the v3 placement.
+  ok(!/\.select-control\.display-mode\s*[.{]/.test(controls) && settingsSheetSrc.includes('Scaling'), '1g2. the display-mode control lives in the settings sheet Video group (v3) — no in-row display select rules remain');
+  // The v3 top-right pill carries lock · cast · PiP (no subtitles/quality/server chips).
+  const topRightStart = controls.indexOf('class="top-right"');
+  const topRight = controls.slice(topRightStart, controls.indexOf('class="transport"', topRightStart));
+  ok(topRight.includes('Lock player controls') && topRight.includes('Cast to a device') && topRight.includes('Enter Picture-in-Picture'), '1h-pre2. the top-right pill carries lock · cast · PiP (subtitles/quality/server moved to the sheets)');
+  ok(!topRight.includes('select-control'), '1h-pre3. no V2 select-control chips remain in the top-right pill (quality moved to the server sheet)');
+  ok(!topRight.includes('select-control server'), '1h-pre4. no server chip in the top-right pill (the server pill is top-LEFT in v3)');
+  // The bottom bar order: play · volume · time · progress · time · gear · fullscreen.
+  const barStart = controls.indexOf('class="bar"');
+  const barEnd = controls.indexOf('<!-- Round 52 (F4)', barStart);
+  const bar = controls.slice(barStart, barEnd > barStart ? barEnd : undefined);
+  ok(bar.indexOf('aria-label="Settings"') > -1 && bar.indexOf("'Enter fullscreen'") > -1 && bar.indexOf('aria-label="Settings"') < bar.indexOf("'Exit fullscreen' : 'Enter fullscreen'"), '1h. bottom bar order: gear before fullscreen (the v3 map)');
+  ok(bar.indexOf('volume-wrap') > bar.indexOf('Play') && bar.indexOf('volume-wrap') < bar.indexOf('progress-wrap'), '1h-pre5. the volume control sits in the bar between play and the progress (v3 map)');
+  ok((bar.match(/'Exit fullscreen' : 'Enter fullscreen'/g) ?? []).length === 1, '1i. exactly one fullscreen button in the bottom bar');
+  // Subtitle "Off" entry + honest notice preserved in the existing subtitle sheet.
   ok(/class="track-row" class:selected=\{selectedSubtitle === ''\}[\s\S]{0,400}<strong>Off<\/strong>/.test(subtitleSheet) && subtitleSheet.indexOf("selectedSubtitle === ''") < subtitleSheet.indexOf('{#each filteredTracks'), '1j. Off remains the FIRST entry of the subtitle sheet; the notice is a separate status row');
   ok(/\{#if !tracks\.length && notice\}[\s\S]{0,120}class="notice-row"/.test(subtitleSheet), '1j2. the honest notice renders ONLY when no tracks exist (never obscuring Off)');
-  // Hit targets unchanged.
-  ok(/\.control-button \{ display: inline-grid; place-items: center; min-width: 40px; min-height: 40px;/.test(controls), '1k. control hit targets keep the 40px floor');
+  // Hit targets: the v3 .ib icon buttons keep a 34px floor (the concept's size).
+  ok(/\.ib \{[^}]*width: 34px; height: 34px;/.test(controls), '1k. control hit targets keep the 34px floor (the v3 .ib icon button)');
 }
 
 // ===========================================================================
@@ -142,11 +133,12 @@ console.log('\nISSUE 2 — landscape grouping + Back placement');
   // SUPERSESSION 2 (round 25): the portrait base row is a single NOWRAP
   // space-between row — LEFT (play/seek) vs RIGHT (secondary controls)
   // groups; nothing overlaps because labels shrink within the fixed groups.
-  ok(/\.secondary-row \{ display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 8px; \}/.test(controls), '2a. the secondary row base rule is ONE space-between nowrap row (round 25 portrait semantics)');
+  // 2026-12 v3 port pin update: the V2 secondary-row became the v3 bottom BAR (a glass pill, one row). The nowrap intent is preserved.
+ok(/\.bar \{[^}]*display: flex; align-items: center;[^}]*border-radius: 999px;/.test(controls), '2a. the bottom bar is ONE nowrap glass-pill row (the v3 portrait semantics)');
   // SUPERSESSION 2 (round 25): landscape keeps the row non-wrapping; the
   // right group packs to the right edge (.right-controls) and the subtitle
   // select stops flexing so the leftover width is not absorbed.
-  ok(/@media \(orientation: landscape\) and \(max-height: 500px\) \{\s*\.secondary-row \{ flex-wrap: nowrap; gap: 5px; \}\s*\.right-controls \{ flex-wrap: nowrap; \}\s*\.select-control\.subtitles \{ flex: 0 1 auto; \}/.test(controls), '2b. landscape phone: the secondary row is ONE non-wrapping right-packed group (round 25 contract)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.bar \{ bottom: max\(8px, env\(safe-area-inset-bottom\)\)/.test(controls), '2b. landscape phone: the bottom bar stays pinned at the safe-area floor (the v3 landscape contract — bar visible in every state)');
   // Round 59 (K3) supersession: the landscape Back FAB keeps its 37px compact
   // size and the 6px TOP floor, but the LEFT floor moved 6px → 8px (the
   // landscape top-row contract — the header block joins the row and gains
@@ -156,7 +148,7 @@ console.log('\nISSUE 2 — landscape grouping + Back placement');
   ok(/class:custom-position=\{Boolean\(backControlStyle\)\}/.test(shell) && shell.indexOf('landscapeControlInlineStyle') > 0, '2e. per-source Admin placement overrides still resolve and apply');
   // 2026-10 round 20 — the center cluster is removed; the landscape lift
   // rule no longer exists. The bottom zone compact rule remains.
-  ok(/@media \(orientation: landscape\) and \(max-height: 500px\) \{[\s\S]*?\.bottom-zone \{ padding: 6px 12px/.test(controls), '2f. the bottom zone keeps its landscape compact padding (center cluster removed 2026-10 round 20)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.bar \{[^}]*padding: 7px 10px/.test(controls), '2f. the bottom bar keeps its landscape compact padding (the v3 bar replaces the bottom zone)');
 }
 
 // ===========================================================================
@@ -294,11 +286,12 @@ console.log('\nISSUE 6 — HLS quality selector');
   // Issue 3 contract: the quality branches became a qualityMode decision +
   // option arrays feeding the sheet (same honest states, no fabricated Auto).
   ok(/qualityMode = internalQualities\.length > 1 \? 'internal' : qualities\.length > 1 \? 'stream' : 'none'/.test(controls) && /\{ id: PLAYER_AUTO_QUALITY_ID, label: 'Auto'/, '6a. multi-variant manifests keep Auto + the REAL level list');
-  ok(/internalQualities\.length === 1/.test(controls), '6b. a single-level manifest gets the HONEST branch (was a silently missing control)');
-  ok(/type="button" disabled aria-disabled="true" title=\{`Quality \$\{singleQualityLabel\} \(no other qualities available\)`\}/.test(controls) && (controls.slice(controls.indexOf('singleQualityLabel} (no other'), controls.indexOf('{/if}', controls.indexOf('singleQualityLabel} (no other'))).includes('Auto') === false), '6c. the single-level control is DISABLED, shows the REAL level label, and fabricates NO Auto option');
+  // 2026-12 v3 port pin update: the single-level honest-empty branch moved into the SERVER SHEET's Quality column (the empty state "Source default" renders when no options).
+ok(serverSheetSrc.includes('Source default.') && /qualityOptions\.length === 0/.test(serverSheetSrc), '6b. a single-level manifest gets the HONEST empty state in the server sheet Quality column (was a silently missing control)');
+  ok(!/singleQualityLabel/.test(controls), '6c. the V2 single-level disabled chip is gone (the v3 server sheet column shows the honest empty state instead — no fabricated Auto option)');
   ok(/qualities\.length > 1 \? 'stream'/.test(controls), '6d. the per-stream fallback only renders for >1 stream variants');
   // Zero levels (MP4 / native HLS) → no control at all (no fallthrough).
-  ok((controls.match(/internalQualities\.length === 1/g) ?? []).length === 1, '6e. exactly one single-level branch (no accidental fallthrough for 0 levels)');
+  ok((serverSheetSrc.match(/qualityOptions\.length === 0/g) ?? []).length === 1, '6e. exactly one honest-empty branch in the server sheet (no accidental fallthrough for 0 levels)');
   ok(!/\.quality \{ display: none/.test(controls), '6f. no viewport rule hides the quality control (portrait visibility preserved)');
 }
 
@@ -307,10 +300,10 @@ console.log('\nISSUE 6 — HLS quality selector');
 // ===========================================================================
 console.log('\nISSUE 7 — regression safety');
 {
-  ok(/class="utility-zone"/.test(controls) && /class="bottom-zone"/.test(controls), '7a. the approved layout is intact (top-right utilities + bottom zone; center cluster removed 2026-10 round 20)');
+  ok(/class="server-pill"/.test(controls) && /class="top-right"/.test(controls) && /class="transport"/.test(controls) && /class="bar"/.test(controls), '7a. the v3 chrome layout is intact (server pill + top-right pill + centre transport + bottom bar)');
   ok(/aria-label="Seek backward 10 seconds"/.test(controls) && /RotateCcwSquare/.test(controls) && /RotateCwSquare/.test(controls), '7b. the corrected seek icons + 10s indication remain');
   ok(/onDoubleClick|createPlayerTapGestureController/.test(shell) && /handleHoldEnd/.test(shell), '7c. the double-tap seek + hold-2× gesture wiring remains');
-  ok(/display-fill|display-stretch/.test(viewport) && /aria-label="Display mode"/.test(controls), '7d. Fit/Fill/Stretch display modes remain');
+  ok(/display-fill|display-stretch/.test(viewport) && settingsSheetSrc.includes("{ id: 'fit', label: 'Fit' }") && settingsSheetSrc.includes("{ id: 'stretch', label: 'Stretch' }"), '7d. Fit/Fill/Stretch display modes remain (settings sheet segmented control + viewport object-fit classes)');
   ok(/aria-label={locked \? 'Unlock player controls' : 'Lock player controls'}/.test(controls), '7e. the touch lock remains');
   ok(!/download/i.test(controls), '7f. NO downloader surface exists in PlayerControls');
   ok(!/download/i.test(shell.slice(shell.indexOf('<script'), shell.indexOf('</script>'))) || !/Download/.test(shell), '7g. NO downloader surface exists in PlayerShell');

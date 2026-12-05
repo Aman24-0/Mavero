@@ -111,7 +111,11 @@ console.log('\n§1 — J1: source auto-fallback, no dead-end errors');
   ok(/Round 58 \(J1\): the server-fallback notice dies with the shell\.\s*\n\s*clearServerFallbackNotice\(\);/.test(shell), '1y. the notice timers are cleared on destroy');
 
   // (f) The ledger contract is preserved (reset on playing / manual pick / source change).
-  ok(/function handlePlaying\(\) \{ state = 'playing'; errorMessage = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = \[\]; \}/.test(shell), '1z. successful playback resets the ledger (the next failure streak walks fresh)');
+  // 2026-12 pin update: handlePlaying's reset line was rewritten by the
+  // error-class separation commit (de7b57d4 — castHint/sourceError/fatalError
+  // replace the single errorMessage string); the ledger semantics are
+  // identical, so the pin follows the new reset line.
+  ok(/function handlePlaying\(\) \{ state = 'playing'; castHint = ''; sourceError = ''; fatalError = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = \[\]; \}/.test(shell), '1z. successful playback resets the ledger (the next failure streak walks fresh)');
   ok(/function setServer\(url: string\) \{[\s\S]{0,300}serverFallbackTried = \[\];/.test(shell), '1aa. a manual pick resets the ledger (the user made an explicit choice)');
 }
 

@@ -274,8 +274,9 @@ ok(/onVolumeDelta: \(delta\) => \{ setVolume\(volume \+ delta\); \}/.test(shell)
 // 3e. Touch lock — one toggle, controls suppressed, persistent unlock FAB.
 ok(/function toggleTouchLock\(\)/.test(shell) && (shell.match(/function toggleTouchLock\(/g) ?? []).length === 1, '3e. exactly one lock toggle implementation');
 ok(/function revealControls\(\) \{[\s\S]{0,500}?if \(touchLocked\) return;/.test(shell), '3e. auto-reveal is suppressed while locked');
-ok(/\{#if touchLocked\}[\s\S]*?class="unlock-fab"/.test(shell), '3e. the unlock FAB renders while locked — the user can never be stranded');
-ok(!/controls-hidden[\s\S]{0,40}unlock-fab/.test(shell), '3e. the unlock FAB is independent of the auto-hide cycle');
+// 2026-12 v3 port pin update: the unlock control is the concept's "Unlock" PILL (class="unlock-pill") — same always-tappable-while-locked contract, restyled to the glass language.
+ok(/\{#if touchLocked\}[\s\S]*?class="unlock-pill"/.test(shell), '3e. the unlock pill renders while locked — the user can never be stranded');
+ok(!/controls-hidden[\s\S]{0,40}unlock-pill/.test(shell), '3e. the unlock pill is independent of the auto-hide cycle');
 // 3f. Back is never blocked by the lock.
 ok(/\.player-shell\.touch-locked \.back-fab \{ opacity: 1; visibility: visible; pointer-events: auto; \}/.test(shell), '3f. the Back FAB stays visible/clickable while locked');
 // 3g. Keyboard shortcuts are disabled while locked (Escape fullscreen-exit kept).
@@ -284,6 +285,7 @@ ok(/if \(touchLocked\) \{[\s\S]*?event\.key === 'Escape'[\s\S]*?exitMaveroFullsc
 ok(/class="gesture-indicator" aria-hidden="true"/.test(shell), '3h. the visual indicator is aria-hidden');
 ok(/class="gesture-announcement" role="status" aria-live="polite"/.test(shell), '3h. completed gestures announce once through a polite live region');
 // 3i. Skip Intro never renders while locked; gestures hide with sheets via enabled().
-ok(/activeSkipSegment && source\?\.type === 'direct' && !touchLocked/.test(shell), '3i. the Skip Intro button is suppressed while touch-locked');
+// 2026-12 v3 port pin update: the v3 Behaviour setting (skip intro toggle) joins the gate — the button is suppressed while touch-locked AND when the user disabled it.
+ok(/activeSkipSegment && skipIntroEnabled && source\?\.type === 'direct' && !touchLocked/.test(shell), '3i. the Skip Intro button is suppressed while touch-locked (and respects the v3 Skip-intro toggle)');
 
 console.log(`player_ui_v2_phase2_test: ${checks} checks passed`);

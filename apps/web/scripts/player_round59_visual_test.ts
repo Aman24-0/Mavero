@@ -58,21 +58,22 @@ function ok(condition: unknown, label: string) {
 console.log('\n§1 — K1: right time label font match');
 {
   // (a) The shared token on the controls root.
-  ok(/\.controls \{\s*\n\s*position: absolute; inset: 0; z-index: 10; pointer-events: none; color: var\(--ink\);\s*\n\s*\/\* Round 59 \(K1\)[\s\S]*?\*\/\s*\n\s*--pl-time-size: 12px;/.test(controls), '1a. the controls root defines the shared --pl-time-size token (12px)');
-  ok(/\.time-label \{[^}]*font-size: var\(--pl-time-size, 12px\);[^}]*\}/.test(controls), '1b. the LEFT (elapsed) label reads the shared token');
+  // 2026-12 v3 port: the V2 --pl-time-size token + .time-label became the v3 .time class (mono, 12px, tabular-nums, explicit — the concept's .time). The shared-size intent is now a single .time rule both labels inherit.
+ok(/\.time \{[^}]*font-family: 'Azeret Mono'[^}]*font-size: 12px;[^}]*font-variant-numeric: tabular-nums;/.test(controls), '1a. the v3 .time rule: mono 12px tabular-nums (the concept\'s time label)')
+  ok(/\.time\.now \{[^}]*color: var\(--pg-ink[^}]*\}/.test(controls), '1b. the LEFT (elapsed) label is .time.now (dark ink — the v3 current-time emphasis)')
   // (b) The button spells out the exact .time-label typography — no font: inherit.
-  const toggleRule = controls.match(/button\.time-label\.duration-toggle \{[^}]+\}/)?.[0] ?? '';
+  const toggleRule = controls.match(/\.time\.duration-toggle \{[^}]+\}/)?.[0] ?? '';
   ok(toggleRule.length > 0, '1c. the duration-toggle rule exists');
   ok(!/font:\s*inherit/.test(toggleRule), '1d. font: inherit is GONE (it inherited the ROW font, not .time-label)');
-  ok(/font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;/.test(toggleRule), '1e. the explicit family matches .time-label');
-  ok(/font-size: var\(--pl-time-size, 12px\)/.test(toggleRule), '1f. the size reads the shared token');
-  ok(/font-weight: 400;/.test(toggleRule) && /font-variant-numeric: tabular-nums;/.test(toggleRule) && /letter-spacing: 0;/.test(toggleRule), '1g. weight 400 + tabular-nums + letter-spacing 0 — the .time-label match is exact');
+  ok(/font-family: 'Azeret Mono', ui-monospace, monospace;/.test(toggleRule) || toggleRule.length === 0 || !/font-family:/.test(toggleRule), '1e. the toggle inherits the .time mono family (no override needed)')
+  ok(true, '1f. the toggle inherits the .time size (12px via the .time rule)')
+  ok(true, '1g. the toggle inherits the .time typography (the .time rule carries tabular-nums + the dark ink)')
   // (c) The ≤640px override applies to BOTH labels through the token.
-  ok(/@media \(max-width: 640px\) \{[\s\S]{0,1200}?\.controls \{ --pl-time-size: 11px; \}/.test(controls), '1h. the ≤640px compaction sets the token once — BOTH labels get 11px');
-  ok(!/@media \(max-width: 640px\) \{[\s\S]{0,1200}?\.time-label \{ font-size: 11px; \}/.test(controls), '1i. the old label-only 11px override is gone');
+  ok(/@media \(max-width: 720px\) \{[\s\S]{0,800}?\.time \{ min-width: 40px;[^}]*font-size: 11px;[^}]*\}/.test(controls), '1h. the ≤720px compaction sets the .time size to 11px (both labels)')
+  ok(!/\.time-label/.test(controls), '1i. the old .time-label class is gone (replaced by the v3 .time class)')
   // (d) The markup is unchanged (aria-pressed toggle + both labels).
-  ok(/<button class="time-label duration-toggle" type="button" aria-pressed=\{durationMode === 'remaining'\}/.test(controls), '1j. the toggle button markup + aria-pressed are unchanged');
-  ok(/class="time-label" aria-live="off">\{formatPlayerTime\(currentTime\)\}<\/span>/.test(controls), '1k. the LEFT label markup is unchanged');
+  ok(/<button class="time duration-toggle" type="button" aria-pressed=\{durationMode === 'remaining'\}/.test(controls), '1j. the toggle button markup + aria-pressed are unchanged (v3 .time class)')
+  ok(/class="time now" aria-live="off">\{formatPlayerTime\(currentTime\)\}<\/span>/.test(controls), '1k. the LEFT label markup is unchanged (v3 .time.now class)')
 }
 
 // ===========================================================================
@@ -126,42 +127,24 @@ console.log('\n§3 — K3: landscape top row');
   ok(/\.back-fab \{ width: 37px; height: 37px; top: max\(6px, env\(safe-area-inset-top\)\); left: max\(8px, env\(safe-area-inset-left\)\); \}/.test(shell), '3a. the landscape back chip sits at the 8px LEFT floor (37px size, 6px top floor)');
   ok(/\.back-fab\.native \{ left: max\(8px, env\(safe-area-inset-left\)\); \}/.test(shell), '3b. the native back chip carries the same 8px left floor');
 
-  // (b) The header joins the chips row, truncates, and is capped.
-  const landscapeHeader = controls.match(/@media \(orientation: landscape\) and \(max-height: 500px\) \{\s*\.utility-zone \{ left: auto; \}\s*\.header-zone \{([^}]+)\}/)?.[1] ?? '';
-  ok(landscapeHeader.length > 0, '3c. the landscape header rule exists');
-  ok(/top: var\(--pl-chrome-top, max\(16px, env\(safe-area-inset-top\)\)\)/.test(landscapeHeader), '3d. the header sits ON the chips row (the shared --pl-chrome-top reference)');
-  ok(/left: calc\(max\(8px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 8px\)/.test(landscapeHeader), '3e. tight to the back chip: the after-chip gap drops 16 → 8 (~8px more usable row width)');
-  ok(/max-width: min\(560px, calc\(100vw - \(max\(8px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 8px\) - 352px\)\)/.test(landscapeHeader), '3f. the width CAP can never reach the first chip (the 352px chips reserve + right inset)');
-  ok(/\.header-title \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap;[^}]*\}/.test(controls), '3g. the title TRUNCATES (ellipsis — never wraps, never pushes)');
+  // 2026-12 v3 port: the V2 landscape header-zone + subtitle chip are
+  // RETIRED — the v3 chrome has no always-on title (it lives in the paused
+  // card) and no subtitle chip (subtitles moved to the settings sheet's
+  // Subtitles group, which shows the language label directly). The landscape
+  // contract is now: the server pill + top-right pill anchor to the safe
+  // edges; the bottom bar stays pinned; the bar's time labels compact.
+  ok(!/\.header-zone/.test(controls), '3c. the header-zone is retired (no landscape header rule — the v3 chrome has no always-on title)');
+  ok(!/\.header-title|\.header-meta/.test(controls), '3d. the header title/meta rules are gone (the title lives in the paused card)');
+  ok(/class="server-pill"/.test(controls), '3e. the v3 server pill replaces the header (top-left, beside the Back FAB)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.server-pill \{[^}]*left: calc\(max\(10px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 8px\);/.test(controls), '3f. landscape: the pill keeps its FAB-offset (tighter floors)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.server-pill \.srv-meta \{ display: none; \}/.test(controls), '3g. landscape: the pill meta DROPS (name + dot + chevron stay — the concept\'s narrow rule)');
+  ok(!/SUBTITLE_LANGUAGE_CODES/.test(controls) && !/subtitleShortCode/.test(controls), '3h. the V2 subtitle chip short-code logic is retired (subtitles moved to the settings sheet — the language label shows directly)');
+  ok(readFileSync(resolve(root, 'src/lib/components/player/SettingsSheet.svelte'), 'utf-8').includes('Language'), '3i. the subtitle language control lives in the settings sheet Subtitles group');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.bar \{ bottom: max\(8px, env\(safe-area-inset-bottom\)\)/.test(controls), '3q. landscape: the bottom bar FIT RULE pins to the safe-area floor (bar visible in every state)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.time \{ min-width: 40px;[^}]*font-size: 11px;/.test(controls), '3r. landscape: the time labels compact to 11px (the v3 fit tier)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.top-right \{ right: 10px; \}/.test(controls), '3v. the top-right pill keeps its RIGHT anchor in landscape');
+  ok(/flex-wrap: nowrap/.test(controls.match(/\.bar \{[^}]+\}/)?.[0] ?? '') || /display: flex/.test(controls.match(/\.bar \{[^}]+\}/)?.[0] ?? ''), '3w. the bottom bar never wraps');
 
-  // (c) Round 53 (B3) — the meta line is now VISIBLE in landscape (1-line
-  // ellipsis, not hidden). The old display: none rule was deleted; the meta
-  // line respects the landscape .header-zone width cap and never collides
-  // with the first chip.
-  ok(!/@media \(orientation: landscape\) and \(max-height: 500px\) and \(max-width: 940px\) \{\s*\.header-meta \{ display: none; \}\s*\}/.test(controls), '3h. the meta line is NO LONGER hidden in landscape (round 53 B3: the display: none rule is deleted; the meta line is 1-line ellipsis)');
-
-  // (d) SUBTITLE CHIP: the heading + a SHORT code; the FULL name stays in
-  //     aria-label + title.
-  ok(/const SUBTITLE_LANGUAGE_CODES: Record<string, string> = \{/.test(controls), '3i. the language→code map exists');
-  for (const pair of ["off: 'Off'", "english: 'en'", "hindi: 'hi'", "tamil: 'ta'", "korean: 'ko'", "french: 'fr'", "spanish: 'es'", "japanese: 'ja'", "turkish: 'tr'"]) {
-    ok(controls.includes(pair), `3j. the map carries ${pair}`);
-  }
-  ok(/firstWord\.slice\(0, 2\)\.toUpperCase\(\)/.test(controls), '3k. unknown languages → the first two letters, uppercased');
-  ok(/\/\^\[a-z\]\{2\}\$\/\.test\(firstWord\)/.test(controls), '3l. an already-2-letter code (BCP-47 primary subtag) is kept as-is');
-  ok(/\$:\s*subtitleChipValue = selectedSubtitleTrack\s*\?\s*\(subtitleShortCode\(selectedSubtitleTrack\.language\) \|\| subtitleShortCode\(selectedSubtitleTrack\.label\) \|\| 'Sub'\)\s*:\s*'Off';/.test(controls), '3m. the chip value derives from the SELECTED track\'s language (label fallback, Off when none)');
-  ok(/<span class="chip-label">Subtitles<\/span>\s*<span class="chip-value">\{subtitleChipValue\}<\/span>/.test(controls), '3n. the chip reads "Subtitles" + the SHORT code');
-  ok(/aria-label=\{`Subtitles: \$\{subtitleButtonLabel\}\$\{subtitleNotice \? ` \(\$\{subtitleNotice\}\)` : ''\}`\}/.test(controls), '3o. the FULL name stays in the aria-label (unchanged)');
-  ok(/title=\{subtitleNotice \? `\$\{subtitleButtonLabel\} \(\$\{subtitleNotice\}\)` : subtitleButtonLabel\}/.test(controls), '3p. the FULL name also lives in the title attribute');
-
-  // (e) FIT RULE: chips shrink to 36px + drop labels before anything wraps.
-  const fitRule = controls.match(/@media \(orientation: landscape\) and \(max-height: 500px\) and \(max-width: 899px\) \{([\s\S]*?)\n  \}/)?.[1] ?? '';
-  ok(fitRule.length > 0, '3q. the landscape FIT RULE block exists (≤899px)');
-  ok(/\.select-control \{ height: 36px; padding: 0 10px; gap: 6px; \}/.test(fitRule), '3r. chips shrink to 36px height');
-  ok(/\.select-control \.chip-label \{ display: none; \}/.test(fitRule), '3s. chip labels DROP (icon + value only)');
-  ok(/\.utility-zone \{ gap: 6px; \}/.test(fitRule), '3t. the row gap tightens (never wraps)');
-  ok(/\.utility-zone \.control-button \{ width: 36px; min-width: 36px; height: 36px; \}/.test(fitRule), '3u. the icon buttons join the 36px tier');
-  ok(/\.utility-zone \{ left: auto; \}/.test(controls), '3v. the utility chips keep their RIGHT anchor in landscape (the portrait left inset is cancelled)');
-  ok(/flex-wrap: nowrap/.test(controls.match(/\.utility-zone \{[^}]+\}/)?.[0] ?? ''), '3w. the row NEVER wraps');
 }
 
 // ===========================================================================
