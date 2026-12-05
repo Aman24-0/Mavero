@@ -61,11 +61,24 @@
   })();
 
   // The adapter of the currently-playing source row (fallback: the first
-  // adapter so the SOURCE column is never empty on open).
-  $: selectedAdapter = servers.find((entry) => entry.url === selectedServer)?.server ?? adapters[0] ?? '';
+  // adapter so the SOURCE column is never empty on open). Part C — this is
+  // a LOCAL selection state, NOT derived from selectedServer. Tapping a
+  // server (adapter) only updates this local state + repopulates SOURCE;
+  // it does NOT trigger onServer/playback. Only tapping a SOURCE row calls
+  // onServer (which switches the stream + closes the sheet).
+  let selectedAdapterLocal = '';
+  // Part C — only sync the local adapter when selectedServer actually changes
+  // (sheet open / source switch). chooseAdapter can freely override it without
+  // the reactive statement overwriting it.
+  let lastSyncedServer = '';
+  $: if (selectedServer !== lastSyncedServer) {
+    lastSyncedServer = selectedServer;
+    selectedAdapterLocal = servers.find((entry) => entry.url === selectedServer)?.server ?? adapters[0] ?? '';
+  }
 
-  // SOURCE column = the selected adapter's URL rows.
-  $: sourceRows = servers.filter((entry) => (entry.server ?? 'Source') === selectedAdapter);
+  // SOURCE column = the selected adapter's URL rows (Part C — uses the LOCAL
+  // selection, not the playing source's adapter).
+  $: sourceRows = servers.filter((entry) => (entry.server ?? 'Source') === selectedAdapterLocal);
 
   function sourceRowName(entry: PlayerServerOption): string {
     return entry.language ?? entry.label ?? 'Source';
@@ -76,12 +89,11 @@
     return entry.server ?? '';
   }
 
-  // Selecting an adapter switches playback to that adapter's first URL (the
-  // sheet stays open; SOURCE repopulates reactively through selectedServer).
+  // Part C — selecting a server (adapter) ONLY updates the local selection
+  // scope + repopulates the SOURCE column. It does NOT trigger onServer or
+  // playback. The sheet stays open so the user can pick a source.
   function chooseAdapter(adapter: string): void {
-    if (adapter === selectedAdapter) return;
-    const first = servers.find((entry) => (entry.server ?? 'Source') === adapter);
-    if (first && first.url !== selectedServer) onServer(first.url);
+    selectedAdapterLocal = adapter;
   }
   function chooseSourceEntry(entry: PlayerServerOption): void {
     if (entry.url !== selectedServer) {
@@ -105,10 +117,10 @@
           <p class="empty">No adapters available for this title yet.</p>
         {:else}
           {#each adapters as adapter (adapter)}
-            <button class="row" role="option" aria-selected={adapter === selectedAdapter} type="button" onclick={() => chooseAdapter(adapter)}>
+            <button class="row" role="option" aria-selected={adapter === selectedAdapterLocal} type="button" onclick={() => chooseAdapter(adapter)}>
               <span class="dot" aria-hidden="true"></span>
               <span class="rn">{adapter}</span>
-              {#if adapter === selectedAdapter}<span class="rm"><Check size={13} strokeWidth={2.2} aria-hidden="true" /></span>{/if}
+              {#if adapter === selectedAdapterLocal}<span class="rm"><Check size={13} strokeWidth={2.2} aria-hidden="true" /></span>{/if}
             </button>
           {/each}
         {/if}
