@@ -320,6 +320,9 @@
   // established) keep the existing fallback/auto-retry walk — the hls engine
   // path is unchanged.
   let playbackEstablished = false;
+  // Part B — tracks whether the user was playing before a source/quality/server
+  // switch, so handleLoadedMetadata can resume playback on the new stream.
+  let wasPlayingBeforeSwitch = false;
   let selectedSubtitle = '';
   // Focused fixes (Issues 1+2): subtitle appearance + sync preferences.
   // Loaded once on mount from the versioned local store; every change is
@@ -2044,7 +2047,27 @@
     videoElement.volume = volume;
     videoElement.muted = muted;
     videoElement.playbackRate = playbackRate;
-    state = 'paused';
+    // Part B — derive the real state from the element instead of unconditionally
+    // setting 'paused'. After a source switch the new element may already be
+    // playing (browser autoplay after user interaction). If it's paused and the
+    // user was playing before the switch, resume playback.
+    if (!videoElement.paused) {
+      playing = true;
+      state = 'playing';
+    } else {
+      state = 'paused';
+      // Part B — after a source/quality/server switch, resume if the user was
+      // playing before. attemptOpenAutoplay only fires on INITIAL mount (its
+      // flag is set once), so source switches need their own play attempt.
+      if (wasPlayingBeforeSwitch) {
+        wasPlayingBeforeSwitch = false;
+        void videoElement.play().then(() => {
+          // handlePlay will set playing=true, state='playing'.
+        }).catch(() => {
+          // Autoplay rejected — stay paused. The user can press Play.
+        });
+      }
+    }
     // Round 45 — the media genuinely arrived: this prepare session has
     // playback, so a LATER failure may use the fallback/auto-retry walk.
     playbackEstablished = true;
@@ -2486,6 +2509,8 @@
     // Phase 9: capture (re-stamp) the position for the next stream — the
     // token invalidates any earlier pending capture.
     capturePendingSeek(pendingSeekState, currentTime, Date.now());
+    // Part B — capture the playing state before the switch.
+    wasPlayingBeforeSwitch = playing;
     selectedQuality = url;
     state = 'preparing';
     playing = false;
@@ -2506,6 +2531,9 @@
     if (source?.type !== 'direct') return;
     if (!source.metadata?.servers?.some((server) => server.url === url)) return;
     capturePendingSeek(pendingSeekState, currentTime, Date.now());
+    // Part B — capture the playing state before the switch so the new stream
+    // can resume if the user was watching.
+    wasPlayingBeforeSwitch = playing;
     selectedServer = url;
     serverFallbackTried = [];
     state = 'preparing';
