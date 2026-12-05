@@ -149,7 +149,7 @@
      the bottom bar's right end (mockup v3 geometry: 16px / 60px top; 74px
      above the shell bottom). */
   .glass-sheet.left { left: max(16px, env(safe-area-inset-left, 0px)); top: calc(60px + env(safe-area-inset-top, 0px)); max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
-  .glass-sheet.right { right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(74px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
+  .glass-sheet.right { right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(74px + env(safe-area-inset-bottom, 0px)); top: auto; max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); max-height: min(400px, calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))); }
 
   .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 0 4px; }
   .sheet-head-copy { display: flex; flex-direction: column; min-width: 0; }
@@ -165,7 +165,7 @@
   .sheet-close:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
 
   .sheet-body { min-width: 0; min-height: 0; }
-  .glass-sheet.scroll-body .sheet-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; max-height: calc(100dvh - 200px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  .glass-sheet.scroll-body .sheet-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; max-height: 100%; }
   .sheet-body::-webkit-scrollbar { width: 5px; }
   .sheet-body::-webkit-scrollbar-thumb { background: rgba(12, 16, 24, 0.18); border-radius: 99px; }
 
@@ -178,7 +178,7 @@
      scrolls — it can never overflow the short viewport. */
   @media (orientation: landscape) and (max-height: 560px) {
     .glass-sheet.left { top: 52px; left: 10px; }
-    .glass-sheet.right { right: 10px; bottom: 60px; }
+    .glass-sheet.right { right: 10px; bottom: 60px; top: auto; max-height: calc(100dvh - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
     .glass-sheet.scroll-body .sheet-body { max-height: calc(100% - 100px); }
   }
   @media (prefers-reduced-transparency: reduce) {

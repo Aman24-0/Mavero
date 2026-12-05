@@ -4235,16 +4235,16 @@
   /* Task 13: user-facing source badge — visually small and secondary to the
      source name. Existing design tokens only; the amber tint re-uses the
      sheet's existing failed-state tone. */
-  .source-badge { flex: 0 0 auto; border: 1px solid var(--pg-line, rgba(12, 16, 24, 0.14)); border-radius: 999px; padding: 1px 7px; color: var(--pg-ink-dim, #5b6573); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: .48rem; font-weight: 700; letter-spacing: .08em; line-height: 1.5; text-transform: uppercase; }
-  .source-badge[data-badge='ads'] { color: #d97706; border-color: rgba(217, 119, 6, .35); background: rgba(217, 119, 6, .08); }
-  .source-badge[data-badge='ad-free'] { color: var(--pg-accent-ink, #c81f52); border-color: rgba(255, 77, 125, .35); background: rgba(255, 77, 125, .08); }
+  .source-badge { flex: 0 0 auto; border: 0; border-radius: 999px; padding: 2px 8px; color: var(--pg-ink-dim, #5b6573); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; line-height: 1.4; text-transform: uppercase; }
+  .source-badge[data-badge='ads'] { color: #fff; background: #d97706; }
+  .source-badge[data-badge='ad-free'] { color: #fff; background: #16a34a; }
   /* MAVP-4 Issue 4: extensible badge VARIANTS — theme tokens only (accent
      renders on the secondary accent so 4K/Ad-Free/Ads stay visually distinct;
      the legacy single-badge rules above are kept for backward compatibility). */
-  .source-badge[data-variant='accent'] { color: var(--pg-accent-ink, #c81f52); border-color: rgba(255, 77, 125, .35); background: rgba(255, 77, 125, .08); }
-  .source-badge[data-variant='positive'] { color: var(--success, #16a34a); border-color: rgba(22, 163, 74, .35); background: rgba(22, 163, 74, .08); }
-  .source-badge[data-variant='warning'] { color: var(--warning, #d97706); border-color: color-mix(in srgb, var(--warning, #d97706) 35%, transparent); background: rgba(217, 119, 6, .08); }
-  .source-badge[data-variant='neutral'] { color: var(--pg-ink-deep, #8b95a3); border-color: var(--pg-line, rgba(12, 16, 24, 0.1)); }
+  .source-badge[data-variant='accent'] { color: #fff; background: var(--pg-accent, #ff4d7d); }
+  .source-badge[data-variant='positive'] { color: #fff; background: #16a34a; }
+  .source-badge[data-variant='warning'] { color: #fff; background: #d97706; }
+  .source-badge[data-variant='neutral'] { color: var(--pg-ink, #0e1218); background: rgba(12, 16, 24, 0.08); }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 
@@ -4299,18 +4299,19 @@
   .episode-number { flex: 0 0 24px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--pg-ink-dim, #5b6573); background: rgba(12, 16, 24, 0.06); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12px; font-weight: 600; }
   .episode-copy { min-width: 0; flex: 1; }
   .now-playing-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--pg-accent, #ff4d7d); box-shadow: 0 0 8px rgba(255, 77, 125, 0.65); }
-  /* Fix 1 — the image-card episode row: fixed geometry (no overlap). The
-     still is a FIXED 96×54 box (16:9, flex:0 0 auto, never grows). The copy
-     column has min-width:0 so the text ellipsises. Title = 1 line ellipsis;
-     meta = 1 line; overview = 2 lines clamped. Active = full opacity +
-     accent border; inactive = dimmed but readable (opacity:0.7, never
-     dark-on-dark). */
-  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; }
+  /* Fix 1/E — the image-card episode row: bounded geometry (no overlap).
+     The row is a flex-start row with gap + padding. The copy column is a
+     flex column with min-width:0 + overflow:hidden. The overview gets an
+     EXPLICIT max-height (2 × line-height) so the clamp is enforced inside
+     the flex column. The list uses gap (not margin) so rows never overlap. */
+  .episode-sheet .sheet-list { gap: 4px; }
+  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; min-height: 0; }
   .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 77, 125, 0.35); background: rgba(255, 77, 125, 0.06); }
   .episode-sheet .sheet-option.episode-row:hover { opacity: 0.95; }
   .episode-still { flex: 0 0 96px; width: 96px; height: 54px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 24, 0.06); }
   .episode-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--pg-ink-dim, #5b6573); }
+  .episode-copy { min-width: 0; flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-height: 2.6em; margin-top: 0; font-size: 12px; line-height: 1.3; color: var(--pg-ink-dim, #5b6573); }
   @keyframes sheet-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
   /* Round 59 (K2) — the source sheet's RIGHT-side entry (the episode sheet's
      sheet-left twin) — global, because the source sheet is the right drawer
