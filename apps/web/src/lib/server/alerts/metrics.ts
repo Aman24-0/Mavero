@@ -12,7 +12,7 @@ import { incrWithTtl, getCounter, setJson, getJson } from '$lib/server/redis';
 import { sendAlert } from './telegram';
 
 const WINDOW_SECONDS = 10 * 60; // 10-minute rolling-ish window (fixed bucket)
-const MIN_SAMPLES = 10; // never alert on a tiny sample
+const MIN_SAMPLES = 20; // never alert on a tiny sample (raised from 10 — Part A)
 const FAILURE_RATE_THRESHOLD = 0.3; // 30%
 
 function bucket(prefix: string, spanSeconds: number): string {
@@ -20,7 +20,9 @@ function bucket(prefix: string, spanSeconds: number): string {
   return `mavero:${prefix}:${slot}`;
 }
 
-/** Records one resolve outcome ('ok' | 'fail'). Fire-and-forget. */
+/** Records one resolve outcome ('ok' | 'fail'). Fire-and-forget.
+ * Part A — also tracks the EXCLUDED count (prefetch/warm/abort/4xx) so the
+ * alert text can report how many were filtered. */
 export async function recordResolveOutcome(outcome: 'ok' | 'fail'): Promise<void> {
   if (!redisConfigured()) return;
   const key = bucket('resolve', WINDOW_SECONDS);
@@ -28,6 +30,13 @@ export async function recordResolveOutcome(outcome: 'ok' | 'fail'): Promise<void
     incrWithTtl(`${key}:total`, WINDOW_SECONDS * 2),
     outcome === 'fail' ? incrWithTtl(`${key}:fail`, WINDOW_SECONDS * 2) : Promise.resolve(null),
   ]);
+}
+
+/** Part A — records an EXCLUDED resolve (prefetch/warm/abort/4xx). Fire-and-forget. */
+export async function recordResolveExcluded(): Promise<void> {
+  if (!redisConfigured()) return;
+  const key = bucket('resolve', WINDOW_SECONDS);
+  await incrWithTtl(`${key}:excluded`, WINDOW_SECONDS * 2);
 }
 
 /**
@@ -45,10 +54,13 @@ export async function maybeAlertFailureRate(): Promise<void> {
   if (!total || total < MIN_SAMPLES) return;
   const rate = (failed ?? 0) / total;
   if (rate < FAILURE_RATE_THRESHOLD) return;
+  // Part A — include the excluded count (prefetch/warm/abort/4xx) in the alert.
+  const excluded = await getCounter(`${key}:excluded`);
+  const excludedText = excluded ? ` (excluded ${excluded} prefetch/warm)` : '';
   await sendAlert(
     `failrate:${key}`,
     'Resolve failure rate is high',
-    `*${Math.round(rate * 100)}%* of resolves failed in the last ${WINDOW_SECONDS / 60} min (${failed ?? 0}/${total}).\nThis usually means the upstream sources are down or a resolver change broke them.`,
+    `*${Math.round(rate * 100)}%* of resolves failed in the last ${WINDOW_SECONDS / 60} min (${failed ?? 0}/${total})${excludedText}.\nThis usually means the upstream sources are down or a resolver change broke them.`,
     'error',
     0, // the window key already dedupes
   );

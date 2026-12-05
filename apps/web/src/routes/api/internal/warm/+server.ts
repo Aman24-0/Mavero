@@ -30,7 +30,7 @@ export const POST: RequestHandler = async ({ request }) => {
     const baseUrl = request.url.split('/api/internal/warm')[0];
     await fetch(`${baseUrl}/api/playback/resolve`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-mavero-warm': '1' },
       body: JSON.stringify({
         sourceId: '00000000-0000-4000-8000-000000000001',
         contentId: '550',

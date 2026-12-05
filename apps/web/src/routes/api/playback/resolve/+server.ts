@@ -6,7 +6,7 @@ import { resolveSource } from '$lib/server/resolver/service';
 import { maskSourceUrls } from '$lib/server/stream/mask-source';
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimitShared, clientIdentity } from '$lib/server/http/rate-limit';
 import { alertFailure, alertSlowRequest } from '$lib/server/alerts/telegram';
-import { maybeAlertFailureRate, recordResolveOutcome } from '$lib/server/alerts/metrics';
+import { maybeAlertFailureRate, recordResolveOutcome, recordResolveExcluded } from '$lib/server/alerts/metrics';
 import { captureResolveFailure } from '$lib/server/analytics/posthog-server';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
@@ -17,6 +17,12 @@ import type { ResolverRequest, SourceResult } from '$lib/server/resolver/types';
 import { lastAdapterTimings } from '$lib/server/resolver/vidsrc-scrape';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
+  // Part A — prefetch/warm requests carry a header so the resolve route can
+  // skip counting them as user-play outcomes (they pollute the failure-rate
+  // alert). Behaviour is unchanged — only the metric recording is skipped.
+  const isPrefetch = request.headers.get('x-mavero-prefetch') === '1';
+  const isWarm = request.headers.get('x-mavero-warm') === '1';
+  const isInternalProbe = isPrefetch || isWarm;
   const parsed = await readJsonBody<unknown>(request);
   if (!parsed.ok) return json({ ok: false, error: { code: parsed.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_REQUEST', message: parsed.status === 413 ? parsed.message : 'The playback request is invalid.' } }, { status: parsed.status });
   const body = parsed.value;
@@ -54,7 +60,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const totalMs = Date.now() - startedAt;
     console.info('[resolve-timing]', JSON.stringify({ totalMs, fast: wantsFast, ok: true }));
     alertSlowRequest('POST /api/playback/resolve', totalMs);
-    void recordResolveOutcome('ok');
+    // Part A — skip counting for prefetch/warm probes.
+    if (isInternalProbe) void recordResolveExcluded();
+    else void recordResolveOutcome('ok');
     return json({ ok: true, source: maskSourceUrls(source) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
@@ -113,7 +121,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       ].filter(Boolean).join('\n');
       if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, detail);
     }
-    void recordResolveOutcome('fail').then(() => maybeAlertFailureRate());
+    // Part A — skip counting for prefetch/warm probes, aborted requests, and
+    // 4xx outcomes (400/401/403/429 are NOT "sources are down").
+    const isAborted = (request as Request & { signal?: AbortSignal }).signal?.aborted === true;
+    const isClientError = resolverError.status >= 400 && resolverError.status < 500;
+    if (isInternalProbe || isAborted || isClientError) {
+      void recordResolveExcluded();
+    } else {
+      void recordResolveOutcome('fail').then(() => maybeAlertFailureRate());
+    }
     // Server-side analytics: an ad-blocker or a closed tab cannot lose this.
     captureResolveFailure({
       code: resolverError.code,

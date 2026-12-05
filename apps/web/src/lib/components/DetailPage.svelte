@@ -566,7 +566,7 @@
     const prefetchTimer = setTimeout(() => {
       fetch('/api/playback/resolve', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-mavero-prefetch': '1' },
         body: JSON.stringify({
           sourceId: '00000000-0000-4000-8000-000000000001',
           contentId: tmdbId,
