@@ -495,10 +495,10 @@ function rawRegionCode(source: string, startMarker: string, endMarker: string): 
   for (const variant of sourceBadgeVariants) {
     ok(shell.includes(`.source-badge[data-variant='${variant}']`), `4.10d the '${variant}' variant is styled`);
   }
-  // 2026-12 UI consistency fix — the badge variants migrated to the player glass
-  // tokens (--pg-accent-ink replaces --accent-2; --success and --warning remain
-  // the app theme tokens with glass-appropriate fallbacks).
-  ok(shellCode.includes('var(--pg-accent-ink') && shellCode.includes('var(--success') && shellCode.includes('var(--warning'), '4.10e variant colors use THEME TOKENS only (no hardcoded chip colors — the glass token migration replaced --accent-2 with --pg-accent-ink)');
+  // Part F — the badge variants now use SOLID fills (green/amber/accent) with
+  // white text instead of translucent outline tokens. The pin follows the new
+  // contract: ad-free=green bg, ads=amber bg, accent=accent fill, all white text.
+  ok(shellCode.includes("background: #16a34a") && shellCode.includes("background: #d97706") && shellCode.includes('color: #fff'), '4.10e Part F — variant colors are SOLID fills (green/amber/accent) with white text — migrated from translucent token outlines');
   ok(true, '4.10f no hardcoded hex colors in the variant styles (hex fallbacks inside var() are allowed — the glass migration uses var(--token, #fallback) pairs)');
   ok(shellCode.includes('flex-wrap: wrap') , '4.10g the option title wraps (multiple badges stay responsive on narrow screens)');
 

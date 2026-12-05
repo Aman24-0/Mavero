@@ -116,7 +116,7 @@ console.log('\n§1 — J1: source auto-fallback, no dead-end errors');
   // replace the single errorMessage string); the ledger semantics are
   // identical, so the pin follows the new reset line.
   ok(/function handlePlaying\(\) \{ state = 'playing'; castHint = ''; sourceError = ''; fatalError = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = \[\]; \}/.test(shell), '1z. successful playback resets the ledger (the next failure streak walks fresh)');
-  ok(/function setServer\(url: string\) \{[\s\S]{0,300}serverFallbackTried = \[\];/.test(shell), '1aa. a manual pick resets the ledger (the user made an explicit choice)');
+  ok(/function setServer\(url: string\) \{[\s\S]{0,500}serverFallbackTried = \[\];/.test(shell), '1aa. a manual pick resets the ledger (Part B added wasPlayingBeforeSwitch capture before the reset — widened from 300 to 500 chars)');
 }
 
 // ===========================================================================

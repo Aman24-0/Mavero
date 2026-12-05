@@ -80,7 +80,7 @@ console.log('\n§2 — landscape: bottom bar pinned at the safe-area floor');
   ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.server-pill[^}]*left: calc\(max\(10px, env\(safe-area-inset-left\)\) \+ var\(--pl-chip-size, 40px\) \+ 8px\)/.test(controls), '2e. landscape: the server pill keeps its FAB-offset (no collision with the Back FAB)');
   // The sheets shrink + scroll in landscape (never overflow).
   ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.glass-sheet\.left \{ top: 52px; left: 10px; \}/.test(glassSheet), '2f. landscape: the server sheet shrinks (tighter offsets)');
-  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.glass-sheet\.right \{ right: 10px; bottom: 60px; \}/.test(glassSheet), '2g. landscape: the settings sheet shrinks (tighter offsets)');
+  ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.glass-sheet\.right \{ right: 10px; bottom: 60px; top: auto; max-height:/.test(glassSheet), '2g. landscape: the settings sheet shrinks (tighter offsets + max-height clamp — Part D)');
   ok(/@media \(orientation: landscape\) and \(max-height: 560px\)[\s\S]*?\.col-list \{ max-height: 140px; \}/.test(serverSheet), '2h. landscape: the server sheet column lists shrink + scroll (never overflow)');
 }
 
