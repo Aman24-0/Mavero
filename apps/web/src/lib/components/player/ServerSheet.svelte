@@ -39,6 +39,18 @@
   export let qualityOptions: Array<{ id: string; label: string; selected: boolean }> = [];
   export let qualityMode: 'internal' | 'stream' | 'none' = 'none';
   export let onChooseQuality: (id: string, mode: 'internal' | 'stream') => void = () => {};
+  // PART 3 — the QUALITY column shows the SELECTED SOURCE ROW's own qualities,
+  // not whatever is currently playing. The selected source row is the one
+  // matching selectedServer (highlighted in the SOURCE column). If the playing
+  // source is in a different adapter, fall back to the first row in the list.
+  // If the row has its own qualities[] ladder, use those. Otherwise fall back
+  // to the pre-computed qualityOptions from PlayerControls (engine/stream
+  // levels). If neither → "Source default."
+  $: selectedSourceRow = sourceRows.find((entry) => entry.url === selectedServer) ?? sourceRows[0];
+  $: rowQualities = selectedSourceRow?.qualities ?? [];
+  $: effectiveQualityOptions = rowQualities.length > 0
+    ? [{ id: '', label: 'Auto', selected: selectedServer === selectedSourceRow?.url }, ...rowQualities.map((q) => ({ id: q.url, label: q.label, selected: q.url === selectedServer }))]
+    : qualityOptions;
   /** 'split' = one URL per language (audio decided in Source); 'hls' = one
    *  stream with a quality ladder + real audio tracks. Drives the sub-label. */
   export let serverKind: 'split' | 'hls' = 'split';
@@ -144,10 +156,10 @@
     <div class="col">
       <div class="col-title">Quality</div>
       <div class="col-list" role="listbox" aria-label="Quality">
-        {#if qualityOptions.length === 0}
+        {#if effectiveQualityOptions.length === 0}
           <p class="empty">Source default.</p>
         {:else}
-          {#each qualityOptions as option (option.id)}
+          {#each effectiveQualityOptions as option (option.id)}
             <button class="row" role="option" aria-selected={option.selected} type="button" onclick={() => chooseQualityRow(option)}>
               <span class="rn">{option.label}</span>
               {#if option.id === '' || option.id === 'auto'}<span class="rm">auto</span>{/if}
