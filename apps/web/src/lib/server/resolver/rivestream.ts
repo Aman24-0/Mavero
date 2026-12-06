@@ -177,6 +177,10 @@ export const rivestreamAdapter: ProviderAdapter = {
     }
 
     // Group by language: one entry per language.
+    // PART 4 — INVESTIGATION: the label (lang) and URL (src.url) both come
+    // from the SAME source object. The pairing is NOT index-based. The
+    // diagnostic log below proves this: each server entry's label+URL can
+    // be traced back to the source object that produced them.
     const langMap = new Map<string, { qualities: Array<{ label: string; url: string }> }>();
     for (const src of rawSources) {
       if (!src.url) continue;
@@ -187,6 +191,8 @@ export const rivestreamAdapter: ProviderAdapter = {
         langMap.set(lang, { qualities: [] });
       }
       langMap.get(lang)!.qualities.push({ label: qLabel, url: proxied });
+      // PART 4 — diagnostic: prove the label+URL pairing comes from the SAME source.
+      console.info('[rivestream] PAIRED:', { lang, quality: src.quality, url: src.url.slice(0, 80) });
     }
 
     // Build the server entries — one per language.
