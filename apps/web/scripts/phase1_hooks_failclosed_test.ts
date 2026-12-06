@@ -53,7 +53,7 @@ const affectedRoutes = [
   '/',
   '/discover',
   '/search',
-  '/my-list',
+  '/library',
   '/profile',
   '/settings',
   '/movie/8633518',

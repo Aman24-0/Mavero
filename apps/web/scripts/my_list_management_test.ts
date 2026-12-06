@@ -357,8 +357,8 @@ async function resetLocal() {
   assert.match(toastSource, /prefers-reduced-motion/, 'respects prefers-reduced-motion');
 
   // Haptic contract: the page imports haptic and calls the right kind.
-  const myListSource = await readFile(new URL('../src/routes/my-list/+page.svelte', import.meta.url), 'utf8');
-  assert.match(myListSource, /import \{ haptic \} from '\$lib\/client\/haptics'/, 'My List imports haptic');
+  const myListSource = await readFile(new URL('../src/routes/library/+page.svelte', import.meta.url), 'utf8');
+  assert.match(myListSource, /import \{ haptic \} from '\$lib\/client\/haptics'/, 'Library imports haptic');
   assert.match(myListSource, /haptic\('success'\)/, 'status change uses success haptic');
   assert.match(myListSource, /haptic\('destructive'\)/, 'delete uses destructive haptic');
   assert.match(myListSource, /haptic\('light'\)/, 'selection toggle uses light haptic');
@@ -383,9 +383,9 @@ async function resetLocal() {
   assert.match(detailSource, /removeFavoriteFromMyList\(type, item\.id\)/, 'DetailPage still calls removeFavoriteFromMyList');
   assert.match(detailSource, /deleteCloudFavorite\(type, item\.id\)/, 'DetailPage still calls deleteCloudFavorite');
   // Toast feedback added.
-  assert.match(detailSource, /showSuccessToast\('Added to My List'\)/, 'add toast added');
+  assert.match(detailSource, /showSuccessToast\('Added to Library'\)/, 'add toast added (Library, not My List — route was renamed)');
   assert.match(detailSource, /showSuccessToast\(`Moved to \$\{label\}`\)/, 'status change toast added');
-  assert.match(detailSource, /showSuccessToast\('Removed from My List'\)/, 'remove toast added');
+  assert.match(detailSource, /showSuccessToast\('Removed from Library'\)/, 'remove toast added');
   // Navigation: the real history.back() must remain — MAV-20 Phase D
   // moved it into the ONE shared back policy, which DetailPage delegates to.
   assert.match(detailSource, /navigateBackOr\(\(\) => \{/, 'DetailPage.goBack delegates to the shared navigateBackOr policy');
@@ -401,12 +401,12 @@ async function resetLocal() {
 // no ScrollRestore, no service-role key on the client.
 // ============================================================================
 {
-  const myListSource = await readFile(new URL('../src/routes/my-list/+page.svelte', import.meta.url), 'utf8');
+  const myListSource = await readFile(new URL('../src/routes/library/+page.svelte', import.meta.url), 'utf8');
   // Header simplified — old "My List" H1 and the marketing subtitle are gone.
-  assert.doesNotMatch(myListSource, /<h1>My List<\/h1>/, 'old H1 removed');
+  assert.doesNotMatch(myListSource, /<h1>Library<\/h1>/, 'old H1 removed');
   assert.doesNotMatch(myListSource, /Your hand-picked library/, 'marketing subtitle removed');
   // Eyebrow promoted to the page heading.
-  assert.match(myListSource, /MAVERO \/ My List/, 'eyebrow retained');
+  assert.match(myListSource, /MAVERO \/ Library/, 'eyebrow retained');
   // Sync status line retained.
   assert.match(myListSource, /Synced across devices|syncStatusLabel/, 'sync status retained');
   // Three status chips retained.
@@ -440,7 +440,7 @@ async function resetLocal() {
   // No service-role key in the browser.
   assert.doesNotMatch(myListSource, /SUPABASE_SERVICE_ROLE_KEY|service_role/, 'no service-role credentials on the client');
   // No ScrollRestore (deleted in the previous commit; must not reappear).
-  assert.doesNotMatch(myListSource, /ScrollRestore/, 'no ScrollRestore in My List');
+  assert.doesNotMatch(myListSource, /ScrollRestore/, 'no ScrollRestore in Library');
   // One operation = one toast (no per-title toast in a loop).
   assert.doesNotMatch(myListSource, /for \(.*\) \{[\s\S]*?showSuccessToast/, 'no per-title toast loop');
 

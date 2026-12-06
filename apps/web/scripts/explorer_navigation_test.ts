@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 //              REMOVED — global navigation is the single provider on
 //              both pages (mobile pill + topbar ≤1024px, desktop
 //              sidebar ≥1025px).
-//   CHANGE 3 — phone/browser Back from /my-list or /settings returns
+//   CHANGE 3 — phone/browser Back from /library or /settings returns
 //              to /discover (no Account/My List/Settings history
 //              loop) via replace-state navigation in the account
 //              surfaces — no global history hacks.
@@ -29,7 +29,7 @@ function ok(message: string) {
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const myList = read('../src/routes/my-list/+page.svelte');
+const myList = read('../src/routes/library/+page.svelte');
 const settings = read('../src/routes/settings/+page.svelte');
 const accountSheet = read('../src/lib/components/AccountSheet.svelte');
 const searchPage = read('../src/routes/search/+page.svelte');
@@ -50,7 +50,7 @@ for (const [name, src] of [['My List', myList], ['Settings', settings]] as const
   assert.doesNotMatch(src, /class="back-row"/, `${name} has NO standalone full-width back row`);
   // The pages keep their header identity + functionality.
 }
-assert.match(myList, /MAVERO \/ My List/, 'My List keeps its page identity header');
+assert.match(myList, /MAVERO \/ Library/, 'My List keeps its page identity header');
 assert.match(myList, /toggleSelectionMode/, 'My List keeps selection mode');
 assert.match(settings, /MAVERO \/ Settings/, 'Settings keeps its page identity header');
 assert.match(settings, /loadSessions/, 'Settings keeps Devices & Sessions');
@@ -66,12 +66,12 @@ ok('1. MAV-21 C+D: page Back controls removed from My List + Settings; global na
 // ============================================================
 // 2. CHANGE 3 — history fix via replace-state on account surfaces
 // ============================================================
-assert.match(accountSheet, /const ACCOUNT_SURFACES = \['\/upcoming', '\/my-list', '\/settings'\]/, 'the account sheet knows the three account surfaces (Upcoming joins via LT-1)');
+assert.match(accountSheet, /const ACCOUNT_SURFACES = \['\/upcoming', '\/library', '\/settings'\]/, 'the account sheet knows the three account surfaces (Upcoming joins via LT-1)');
 assert.match(accountSheet, /ACCOUNT_SURFACES\.includes\(page\.url\.pathname\)/, 'the sheet checks the CURRENT route before choosing push vs replace');
 assert.match(accountSheet, /event\.preventDefault\(\);\s*\n?\s*void goto\(href, \{ replaceState: true \}\)/, 'sheet navigation from an account surface REPLACES the history entry');
-// Discover → Account → My List → Back = Discover is satisfied by the
+// Discover → Account → Library → Back = Discover is satisfied by the
 // normal anchor (push) path — asserted via the unchanged hrefs.
-assert.match(accountSheet, /href="\/my-list"/, 'the My List sheet entry keeps its normal anchor (push from non-account surfaces)');
+assert.match(accountSheet, /href="\/library"/, 'the Library sheet entry keeps its normal anchor (push from non-account surfaces)');
 assert.match(accountSheet, /href="\/settings"/, 'the Settings sheet entry keeps its normal anchor (push from non-account surfaces)');
 // No global history manipulation.
 assert.doesNotMatch(accountSheet, /history\.(back|forward|pushState|replaceState)/, 'the sheet performs NO raw history manipulation');

@@ -64,9 +64,9 @@ assert.match(baseSheetsBody, /bottom: max\(12px, env\(safe-area-inset-bottom\)\)
 assert.match(baseSheetsBody, /left: auto/, 'base sheet is RIGHT-anchored — left auto at every viewport (round 59 K2)');
 assert.match(baseSheetsBody, /right: max\(12px, env\(safe-area-inset-right\)\)/, 'base sheet insets 12px (safe-area) from the right edge');
 assert.match(baseSheetsBody, /border-radius: 20px/, 'rounded top AND bottom corners (radius 20 — no flush bottom sheet)');
-assert.match(baseSheetsBody, /background: rgba\(16, 16, 18, 0\.92\)/, 'the glassy episode-sheet surface (rgba(16,16,18,0.92))');
-assert.match(baseSheetsBody, /backdrop-filter: blur\(24px\)/, 'ONE 24px backdrop blur (the sheet\'s single blur layer)');
-assert.match(baseSheetsBody, /border: 1px solid rgba\(255, 255, 255, 0\.12\)/, 'the 1px rgba(255,255,255,0.12) hairline');
+assert.match(baseSheetsBody, /background: var\(--pg-glass-strong/, 'the glassy episode-sheet surface (v3 glass migration — pg-glass-strong replaces dark rgba(16,16,18,0.92))');
+assert.match(baseSheetsBody, /backdrop-filter: var\(--pg-blur/, 'v3 glass blur (var(--pg-blur) replaces blur(24px))');
+assert.match(baseSheetsBody, /border: 1px solid var\(--pg-line/, 'v3 glass hairline (var(--pg-line) replaces rgba(255,255,255,0.12))');
 assert.match(baseSheetsBody, /max-height: none/, 'no 60dvh cap — the floating panel spans the safe-area insets');
 assert.match(baseSheetsBody, /display: flex; flex-direction: column/, 'flex column: the head fixed, the list scrolls INSIDE the panel');
 assert.match(baseSheetsBody, /overflow: hidden/, 'the panel clips; the LIST scrolls (internal scroll)');

@@ -41,7 +41,7 @@ const read = (relative: string) => readFileSync(path.join(REPO_ROOT, relative), 
 // 1. Library-aware routes — sync SHOULD fire.
 // ============================================================
 const libraryAware = [
-  '/my-list',
+  '/library',
   '/discover',
   // Navigation & Settings Redesign, Phase 1 — the collection destinations
   // moved from /discover/{movies,series,anime} to first-class routes and
@@ -117,21 +117,21 @@ if (retryMatch) {
 // 6. The pure helper is exportable and side-effect-free.
 // ============================================================
 // Calling it multiple times with the same input must produce the same output.
-const a = isLibraryAwareRoute('/my-list');
-const b = isLibraryAwareRoute('/my-list');
+const a = isLibraryAwareRoute('/library');
+const b = isLibraryAwareRoute('/library');
 ok(a === b, '6a. isLibraryAwareRoute is pure (same input -> same output)');
 
 // ============================================================
 // 7. Case-insensitivity — paths are lowercased before matching.
 // ============================================================
-ok(isLibraryAwareRoute('/MY-LIST') === true, '7a. uppercase /MY-LIST classified correctly (case-insensitive)');
-ok(isLibraryAwareRoute('/My-List') === true, '7b. mixed-case /My-List classified correctly (case-insensitive)');
+ok(isLibraryAwareRoute('/LIBRARY') === true, '7a. uppercase /LIBRARY classified correctly (case-insensitive — route renamed my-list → library)');
+ok(isLibraryAwareRoute('/Library') === true, '7b. mixed-case /Library classified correctly (case-insensitive — route renamed)');
 
 // ============================================================
 // 8. Near-miss paths — only the right paths match.
 // ============================================================
-ok(isLibraryAwareRoute('/my-list-item') === true, '8a. /my-list-item matches /my-list prefix (intentional — /my-list-* would be a sub-page)');
-ok(isLibraryAwareRoute('/mylist') === false, '8b. /mylist (no hyphen) does NOT match (prefix is /my-list)');
-ok(isLibraryAwareRoute('/search?q=/my-list') === false, '8c. /search?q=/my-list does NOT match (path is /search, not the query)');
+ok(isLibraryAwareRoute('/library-item') === true, '8a. /library-item matches /library prefix (intentional)');
+ok(isLibraryAwareRoute('/mylist') === false, '8b. /mylist (no hyphen) does NOT match (prefix is /library)');
+ok(isLibraryAwareRoute('/search?q=/library') === false, '8c. /search?q=/library does NOT match (path is /search, not the query)');
 
 console.log(`phase2_sync_gating_test: ${passed} checks passed (Phase 2-F account sync gating)`);

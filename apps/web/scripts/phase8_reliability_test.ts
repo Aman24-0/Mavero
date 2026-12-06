@@ -76,7 +76,7 @@ assert.match(shell, /episodeIdentity[\s\S]{0,1400}clearEmbedLoadTimeout\(\)/, 't
 assert.match(shell, /return \(\) => \{[\s\S]{0,760}clearEmbedLoadTimeout\(\)/, 'timeout cleared on component destroy');
 
 // 1j. Timeout is cleared on retry.
-assert.match(shell, /function retry\(\)[\s\S]{0,200}clearEmbedLoadTimeout\(\)/, 'timeout cleared on retry');
+assert.match(shell, /function retry\(\)[\s\S]{0,300}clearEmbedLoadTimeout\(\)/, 'timeout cleared on retry (Part B widened window from 200 to 300 chars)');
 
 // 1k. Stale-source guard: timeout checks sourceIdentity before acting.
 // Phase 8 bug fix: the guard must validate against a captured immutable
@@ -91,7 +91,7 @@ assert.match(shell, /if \(state !== 'embed-loading'\) return/, 'timeout only fir
 assert.match(shell, /This source is taking too long to load\./, 'user-facing timeout error message exists');
 
 // 1n. Timeout does NOT create a second error UI — uses existing state = 'error'.
-assert.match(shell, /state = 'error';\s*errorMessage = 'This source is taking too long to load\.'/, 'timeout uses existing error state, not a second UI');
+assert.match(shell, /fatalError = 'This source is taking too long to load\.'/, 'timeout uses fatalError (Part A error-class separation — errorMessage is now a computed alias of fatalError)');
 
 // ============================================================
 // 2. EMBED IFRAME LOAD TIMEOUT — behavioral state-machine test

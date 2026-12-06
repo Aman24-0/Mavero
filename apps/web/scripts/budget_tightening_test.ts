@@ -33,7 +33,7 @@ const vidsrc = read('src/lib/server/resolver/vidsrc-scrape.ts');
 console.log('\n§1 — Overall deadline: 8s → 5.5s');
 // ===========================================================================
 {
-  ok(deadline.includes('5_500'), '1a. RESOLVER_OVERALL_DEADLINE_MS = 5_500');
+  ok(deadline.includes('7_000'), '1a. RESOLVER_OVERALL_DEADLINE_MS = 7_000 (raised from 5_500 in Bug 2 — healthy-but-slow resolves were timing out)');
   ok(!deadline.includes('8_000'), '1b. old 8_000 value removed');
   ok(deadline.includes('Part 5'), '1c. Part 5 comment present');
 }
@@ -42,7 +42,7 @@ console.log('\n§1 — Overall deadline: 8s → 5.5s');
 console.log('\n§2 — Fast path: 6.5s → 4.5s');
 // ===========================================================================
 {
-  ok(resolveEndpoint.includes('4_500'), '2a. fast path deadline = 4_500');
+  ok(resolveEndpoint.includes('5_500'), '2a. fast path deadline = 5_500 (raised from 4_500 in Bug 2)');
   ok(!resolveEndpoint.includes('6_500'), '2b. old 6_500 value removed');
 }
 

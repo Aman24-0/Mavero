@@ -34,7 +34,7 @@ console.log('\n§1 — Phase 1: fast path returns default source first');
 // ===========================================================================
 {
   ok(resolveEndpoint.includes('wantsFast'), '1a. resolve endpoint checks the fast flag');
-  ok(resolveEndpoint.includes('6_500'), '1b. fast path uses a 6.5s budget');
+  ok(resolveEndpoint.includes('5_500'), '1b. fast path uses a 5.5s budget (raised from 4.5s in Bug 2 — a cold resolve at 6010ms timed out with 4.5s but was healthy)');
   ok(resolveEndpoint.includes("fast: true"), '1c. the client sends fast: true (via PlaybackManager)');
   ok(manager.includes("if (allowFallback) body.fast = true"), '1d. PlaybackManager sets fast: true only on automatic (fallback) loads');
 }
@@ -56,7 +56,7 @@ console.log('\n§3 — Phase 2 merges servers without touching playback');
 {
   ok(watchPage.includes('metadata.servers'), '3a. phase 2 reads metadata.servers from the enriched response');
   ok(watchPage.includes('resolvedSource = { ...resolvedSource'), '3b. phase 2 spreads resolvedSource (does NOT re-resolve or reload)');
-  ok(watchPage.includes('enriched.metadata.servers.length > currentServers.length'), '3c. only merges when phase 2 has MORE servers (never shrinks)');
+  ok(watchPage.includes('additions.length > 0'), '3c. only merges when phase 2 has ADDITIONS (never shrinks — changed from length check to additions-based union merge)');
   ok(watchPage.includes('enrichGeneration'), '3d. generation guard prevents stale enrich from overwriting a newer episode');
 }
 

@@ -155,15 +155,15 @@ assert.match(accountSheet, /data-account-sheet-open/, 'the sheet toggles the scr
 // 2026-12-03 — Upcoming LEFT the account sheet: it is a primary navigation
 // destination now (Upcoming · Live TV · Discover · Search · Account).
 assert.doesNotMatch(accountSheet, /href="\/upcoming"/, 'Upcoming is NOT in the account sheet (it is a pill destination)');
-assert.match(accountSheet, /href="\/my-list"/, 'My List stays in the account sheet');
+assert.match(accountSheet, /href="\/library"/, 'Library stays in the account sheet');
 assert.match(accountSheet, /href="\/settings"/, 'Settings stays in the account sheet');
-// 2026-12-03 — the sheet is My List → Settings now (Upcoming is in the pill).
-assert.match(accountSheet, /<strong>My List<\/strong>[\s\S]*?<strong>Settings<\/strong>/, 'sheet order: My List then Settings');
-assert.match(accountSheet, /href="\/my-list"/, 'My List entry present');
+// 2026-12-03 — the sheet is Library → Settings now (Upcoming is in the pill).
+assert.match(accountSheet, /<strong>Library<\/strong>[\s\S]*?<strong>Settings<\/strong>/, 'sheet order: Library then Settings');
+assert.match(accountSheet, /href="\/library"/, 'Library entry present');
 assert.match(accountSheet, /href="\/settings"/, 'Settings entry present');
 assert.match(accountSheet, /getSyncStatus\(\)/, 'compact cloud sync status present');
-assert.doesNotMatch(accountSheet, /Devices|Sessions|password|delete|Delete/, 'the sheet contains ONLY identity + Upcoming + My List + Settings (no sections/forms)');
-ok('7b. Account sheet: compact dialog with identity/sync + Upcoming + My List + Settings only');
+assert.doesNotMatch(accountSheet, /Devices|Sessions|password|delete|Delete/, 'the sheet contains ONLY identity + Upcoming + Library + Settings (no sections/forms)');
+ok('7b. Account sheet: compact dialog with identity/sync + Upcoming + Library + Settings only');
 
 // ============================================================
 // 8. NO DEAD LINKS — no internal navigation to legacy routes
@@ -174,7 +174,7 @@ const srcFiles = [
   read('../src/lib/components/AuthShell.svelte'),
   read('../src/routes/upcoming/+page.svelte'),
   read('../src/routes/settings/+page.svelte'),
-  read('../src/routes/my-list/+page.svelte'),
+  read('../src/routes/library/+page.svelte'),
   read('../src/routes/auth/sign-in/+page.svelte'),
   read('../src/routes/auth/sign-up/+page.svelte'),
   read('../src/lib/components/DiscoverPage.svelte')

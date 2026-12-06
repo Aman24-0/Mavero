@@ -313,7 +313,7 @@ const appFooter = await readFile(path.join(repoRoot, 'src/lib/components/AppFoot
   assert.match(discoverPage, /viewAllHref=\{\(fam\.key === 'popular' \|\| fam\.key === 'top-rated'\) && variantType === 'anime' \? '\/anime' : ''\}/, 'anime View-all targets /anime (anime chip only)');
   // Continue watching unchanged.
   assert.match(discoverPage, /ContentRail title="Continue watching"/);
-  assert.match(discoverPage, /href="\/my-list\?status=watching"/);
+  assert.match(discoverPage, /href="\/library\?status=watching"/);
 }
 
 // ============================================================================

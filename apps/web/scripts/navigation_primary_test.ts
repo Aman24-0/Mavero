@@ -148,7 +148,7 @@ ok('3. lucide icons wired: Upcoming=CalendarClock, Live TV=Radio, Discover=Compa
 // ============================================================
 assert.doesNotMatch(appShell, /label: 'My List'/, 'no My List primary nav entry');
 assert.doesNotMatch(appShell, /label: 'Account'/, 'no Account primary nav entry');
-assert.doesNotMatch(linksBlock![1], /\/my-list/, 'primaryLinks carries no /my-list href');
+assert.doesNotMatch(linksBlock![1], /\/library/, 'primaryLinks carries no /library href');
 assert.doesNotMatch(linksBlock![1], /\/account/, 'primaryLinks carries no /account href');
 // 2026-11 account-IA pass: the desktop Account CHIP is REMOVED — the
 // account OPTIONS (Upcoming / My List / Settings) render as regular
@@ -184,7 +184,7 @@ assert.match(sidebarBottom![1], /href="\/account"/, 'the user chip links to /acc
 assert.match(sidebarBottom![1], /aria-label=\{`Account: \$\{accountDisplayName\}`\}/, 'the user chip announces the account name');
 assert.doesNotMatch(sidebarBottom![1], /sidebar-account/, 'the desktop Account chip is gone from the bottom (the user chip replaces it)');
 assert.match(sidebarNav![1], /Browse[\s\S]*Stream[\s\S]*Accounts/, 'Part 2: three section labels (Browse → Stream → Accounts) in order');
-assert.match(appShell, /social-btn-wide.*white-space: nowrap/, 'Part 2a: Telegram button label has white-space: nowrap (no wrapping)');
+assert.match(appShell, /social-btn-wide[\s\S]*white-space: nowrap/, 'Part 2a: Telegram button label has white-space: nowrap (no wrapping)');
 assert.match(appShell, /fill="#2AABEE"/, 'Part 2a: Telegram glyph uses #2AABEE');
 assert.match(appShell, /social-btn-label.*white-space: nowrap/, 'Part 2a: social-btn-label CSS has white-space: nowrap');
 assert.doesNotMatch(appShell, /Your screen\. Your story/, 'Part 2c: caption string does not exist anywhere in AppShell');

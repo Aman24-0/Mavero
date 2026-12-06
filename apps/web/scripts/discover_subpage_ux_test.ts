@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 //   NAV        — the three destinations render INSIDE the consumer
 //                AppShell (sidebar + bottom nav): they are top-level
 //                routes, not Discover children. The "← Discover" back
-//                link is gone. /discover, /search, /my-list, /settings
+//                link is gone. /discover, /search, /library, /settings
 //                keep AppShell; admin/watch/auth bare behavior unchanged.
 //   REDIRECTS  — the legacy /discover/{movies,series,anime} paths are
 //                permanent 308 redirects preserving the query string.

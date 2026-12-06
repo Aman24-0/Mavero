@@ -180,7 +180,7 @@ const discoverPage = await readFile(new URL('../src/lib/components/DiscoverPage.
   // B. The derived chain that feeds the rail conditional stays intact.
   assert.match(discoverPage, /let localContinue = \$derived\(localContinueLoaded \? localContinueItems : \[\]\)/, 'localContinue derived from loaded state');
   assert.match(discoverPage, /\{#if localContinue\.length\}<ContentRail title="Continue watching"/, 'rail renders only from derived records — never hardcoded');
-  assert.match(discoverPage, /href="\/my-list\?status=watching"/, 'rail view-all target unchanged');
+  assert.match(discoverPage, /href="\/library\?status=watching"/, 'rail view-all target unchanged');
 
   // C. Authenticated flow consumes syncAuthenticatedState() and feeds the
   //    canonical derivation — no second Continue Watching algorithm.

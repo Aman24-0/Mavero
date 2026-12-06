@@ -305,8 +305,8 @@ assert.match(shell, /class="direct-controls-overlay"/, 'direct controls overlay 
 assert.match(shell, /class="control-fab landscape-fab"/, 'dedicated landscape/fullscreen control FAB preserved (player redesign; menu FAB replaced)');
 assert.match(shell, /source-sheet/, 'source sheet preserved');
 assert.match(shell, /episode-sheet/, 'episode sheet preserved');
-assert.match(shell, /This source isn't available\./, 'simplified error message preserved');
-assert.match(shell, /Starting your stream/, 'loading message preserved');
+assert.match(shell, /This source isn't playing/, 'error overlay title preserved (v3 — replaced with is not playing)');
+assert.match(shell, /Starting stream/, 'loading message preserved (v3: shortened from Starting your stream)');
 assert.match(shell, /role="application"/, 'role=application preserved');
 assert.match(shell, /role="application"/, 'role=application preserved (immersive redesign)');
 assert.match(shell, /role="dialog"/, 'role=dialog preserved');

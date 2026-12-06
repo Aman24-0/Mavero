@@ -390,9 +390,9 @@ console.log('§5 structural tests — adapter labelling rule');
   // round 60 — VidFlix is MOVIE-ONLY. The gate must return null BEFORE any
   // config read / API call / probe, so a series resolve costs zero requests
   // and never produces a row.
-  const gateIndex = adapterSrc.indexOf("if (context.request.mediaType !== 'movie') return null;");
+  const gateIndex = adapterSrc.indexOf("if (context.request.mediaType !== 'movie')");
   const configIndex = adapterSrc.indexOf('getMoonflixConfig(');
-  ok(gateIndex > -1, '§5.8 adapter has the movie-only gate (series returns null)');
+  ok(gateIndex > -1, '§5.8 adapter has the movie-only gate (series returns null — Part 2 added diagnostic logging, gate logic unchanged)');
   ok(gateIndex > -1 && configIndex > -1 && gateIndex < configIndex, '§5.9 the gate runs BEFORE any config read / API call');
   ok(!adapterSrc.includes('requirePositiveInt('), '§5.10 no dead series season/episode validation remains');
 }

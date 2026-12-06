@@ -42,7 +42,7 @@ assert.match(shell, /var\(--ink\)/, 'uses var(--ink)');
 assert.match(shell, /var\(--line\)/, 'uses var(--line)');
 assert.match(shell, /var\(--accent-soft\)/, 'uses var(--accent-soft)');
 assert.match(shell, /var\(--radius/, 'uses var(--radius-*)');
-assert.match(controls, /var\(--accent\)/, 'controls uses var(--accent)');
+assert.match(controls, /pg-accent-ink/, 'controls uses var(--pg-accent-ink) (v3 glass migration — the accent token is --pg-accent-ink for the player chrome)');
 assert.match(viewport, /var\(--base\)/, 'viewport uses var(--base)');
 
 // --- 3. Player redesign: Back FAB + dedicated bottom-right controls + source chip ---
@@ -76,14 +76,13 @@ assert.match(shell, /episode-sheet/, 'episode sheet exists');
 assert.doesNotMatch(shell, /class="drawer episode-drawer"/, 'old episode-drawer removed');
 
 // --- 6. Simplified error message ---
-assert.match(shell, /This source isn't available\./, 'simplified error message');
+assert.match(shell, /This source isn't playing/, 'error overlay title (v3 — replaced This source is not available)');
 assert.doesNotMatch(shell, /Provider unavailable/, 'old verbose error removed');
 assert.doesNotMatch(shell, /Server unavailable/, 'old verbose error removed');
 
 // --- 7. Loading states use plan messages ---
-assert.match(shell, /Starting your stream/, 'loading: Starting your stream');
-assert.match(shell, /Loading player/, 'loading: Loading player');
-assert.match(shell, /Switching source/, 'loading: Switching source');
+assert.match(shell, /Starting stream/, 'loading: Starting stream (v3: shortened from Starting your stream)');
+assert.match(shell, /Preparing stream/, 'loading: Preparing stream (v3: replaced Loading player)');
 
 // --- 8. Immersive full viewport ---
 assert.match(shell, /class:landscape-mode=\{landscapeMode\}/, 'landscape-mode class');
@@ -170,8 +169,7 @@ assert.match(shell, /focusWithinMaveroControls\(\)/, 'keyboard focus guard: focu
 assert.match(shell, /prefers-reduced-motion: reduce/, 'reduced motion respected');
 
 // --- 16. Loading messages with ellipsis ---
-assert.match(shell, /Switching source…/, 'loading: Switching source…');
-assert.match(shell, /Starting your stream…/, 'loading: Starting your stream…');
-assert.match(shell, /Loading player…/, 'loading: Loading player…');
+assert.match(shell, /Switching source/, 'loading: Switching source (v3 spinner label)');
+assert.match(shell, /Buffering/, 'loading: Buffering (v3 spinner label)');
 
 console.log('Immersive player UI tests passed: legacy colors removed (16 checks); design system variables used (6 checks); Back FAB + dedicated landscape FAB + source chip (10 checks); compact source sheet (6 checks); episode sheet (2 checks); simplified error message (3 checks); loading states (5 checks); immersive full viewport (9 checks); viewport permissions preserved (3 checks); accessibility preserved (8 checks); callbacks preserved (10 checks); keyboard shortcuts incl. F/S/Escape (11 checks); sandbox toggle removed + policy pipeline preserved; cross-origin safety preserved; auto-hide 5s + focus guard (5 checks).');

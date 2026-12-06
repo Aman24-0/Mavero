@@ -540,7 +540,7 @@ function createCountingFetchRail(
   ok(/fetchBatchWithCache\(url, page\.data\.user\?\.id, async \(\) => \{/.test(discoverPage), 'F5. the tier fetches flow through the per-user batch cache (in-flight dedup + TTL)');
 
   // F6. My List's own path is untouched (the fast pattern reference).
-  const myList = await read('src/routes/my-list/+page.svelte');
+  const myList = await read('src/routes/library/+page.svelte');
   ok(/Promise\.all\(\[getLocalFavorites\(\), getLocalProgressRecords\(\), listFavoriteDeletions\(\), statePromise\]\)/.test(myList), 'F6. My List loading path unchanged (still the local-first reference)');
 }
 

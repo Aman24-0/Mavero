@@ -3679,7 +3679,7 @@
                  2-line description. The ACTIVE episode is full opacity with a
                  light border; the rest are faded/dimmed. -->
             <button class="sheet-option episode-row" class:active={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number} aria-current={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number ? 'true' : undefined} type="button" onclick={() => chooseEpisode({ season: episode.season, episode: episode.number, title: episode.title })}>
-              <span class="episode-still" aria-hidden="true">{#if episode.still}<img src={episode.still} alt="" loading="lazy" />{/if}</span>
+              <span class="episode-still" aria-hidden="true">{#if episode.still}<img src={episode.still} alt="" loading="lazy" width="96" height="54" />{/if}</span>
               <span class="episode-copy">
                 <strong>{String(episode.number).padStart(2, '0')}. {episode.title}</strong>
                 <small>{episode.runtime ?? 'Episode'}{episode.airDate ? ` · ${formatAirDate(episode.airDate)}` : ''}</small>

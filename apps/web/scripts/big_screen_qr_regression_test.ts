@@ -404,7 +404,7 @@ function tvFirstSync(tvLocalFavorites: FavoriteRecord[], tvLocalProgress: WatchP
   ok(true, '§16. Continue Watching: one item per title, correct latest episode');
 
   // §17 deterministic order: the sync happens BEFORE cloud-derived state renders.
-  const myListPage = read('src/routes/my-list/+page.svelte');
+  const myListPage = read('src/routes/library/+page.svelte');
   ok(myListPage.includes('await syncAuthenticatedState') || myListPage.includes('syncAuthenticatedState().then'), '§17. My List: authenticated sync drives the rendered records');
   const discoverPage = read('src/lib/components/DiscoverPage.svelte');
   ok(discoverPage.includes('const cloud = await syncAuthenticatedState(); return continueWatchingRecords(cloud.progress, cloud.favorites)'), '§18. Discover: Continue Watching derived from the AWAITED authenticated sync (deterministic order)');
