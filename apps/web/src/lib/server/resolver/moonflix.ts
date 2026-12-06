@@ -176,7 +176,11 @@ export const moonflixAdapter: ProviderAdapter = {
     //    requests. The merge treats a null result as "this group has no rows"
     //    (it only warns on a REJECTION), so the player never sees a VidFlix
     //    row for an episode and nothing is logged as a failure.
-    if (context.request.mediaType !== 'movie') return null;
+    if (context.request.mediaType !== 'movie') {
+      // PART 2 — diagnostic: log WHY VidFlix returns 0 for series.
+      console.info('[moonflix] returning null: movie-only gate (mediaType=' + context.request.mediaType + ')');
+      return null;
+    }
 
     // 1. Identity: TMDB id from the resolver context (never internal DB ids,
     //    never an IMDb id — this source is TMDB-driven). Movies never carry a

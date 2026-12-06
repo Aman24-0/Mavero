@@ -275,8 +275,24 @@ export const nxshaAdapter: ProviderAdapter = {
 
     for (const result of results) {
       const serverName = NXSHA_NAMES[result.provider];
+      // PART 2 — per-source drop diagnostic: log WHY each source is dropped
+      // (isEmbed, no URL) so the operator can see exactly what the API returned.
+      const dropped = result.sources.filter((source) => source.isEmbed === true || !source.url);
+      for (const source of dropped) {
+        let host = 'unknown';
+        try { host = new URL(source.url || '').hostname; } catch { /* malformed */ }
+        console.info('[nxsha] DROPPED source:', serverName, {
+          host,
+          language: source.label ?? source.quality ?? 'unknown',
+          quality: source.quality ?? 'unknown',
+          reason: source.isEmbed === true ? 'isEmbed=true' : (!source.url ? 'no URL' : 'unknown'),
+        });
+      }
       const playable = result.sources.filter((source) => source.isEmbed !== true && source.url);
-      if (playable.length === 0) continue;
+      if (playable.length === 0) {
+        console.info('[nxsha]', result.provider, '0 playable (all embeds/empty out of', result.sources.length, ')');
+        continue;
+      }
 
       const byLanguage = new Map<string, Group>();
       for (const source of playable) {

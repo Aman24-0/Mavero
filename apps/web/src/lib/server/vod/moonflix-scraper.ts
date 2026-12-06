@@ -270,13 +270,25 @@ export function parseMoonflixResponse(json: unknown): MoonflixSource | null {
 export function parseAllMoonflixSources(json: unknown): MoonflixSource[] {
         if (!json || typeof json !== 'object') return [];
         const payload = json as MoonflixApiResponse;
-        if (payload.available === false) return [];
+        if (payload.available === false) {
+                // PART 2 — diagnostic: the API says this title is not available.
+                console.info('[moonflix] API returned available=false — title not on this source');
+                return [];
+        }
         const sources = Array.isArray(payload.sources) ? payload.sources : [];
         const results: MoonflixSource[] = [];
         for (const entry of sources) {
                 if (!entry || typeof entry !== 'object') continue;
                 const url = typeof entry.url === 'string' ? entry.url.trim() : '';
-                if (!url || !isValidHlsUrl(url)) continue;
+                if (!url || !isValidHlsUrl(url)) {
+                        // PART 2 — diagnostic: log WHY each source URL is dropped.
+                        console.info('[moonflix] DROPPED source:', {
+                                host: (() => { try { return new URL(url || '').hostname; } catch { return 'malformed'; } })(),
+                                quality: typeof entry.quality === 'string' ? entry.quality : 'unknown',
+                                reason: !url ? 'no URL' : 'isValidHlsUrl failed (not https or no .m3u8)',
+                        });
+                        continue;
+                }
                 const quality = typeof entry.quality === 'string' && entry.quality.trim() ? entry.quality.trim() : undefined;
                 results.push({ url, quality });
         }
