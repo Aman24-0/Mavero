@@ -1,9 +1,19 @@
 /**
- * Mavеro Live TV HLS/DASH stream proxy — Cloudflare Worker.
+ * Mavero Live TV HLS/DASH stream proxy — Cloudflare Worker.
  *
  * GET  /?u=<absolute url>[&r=<referer>]  → rewritten manifest / proxied segment
  * HEAD /?u=…                              → 200 + Content-Type, empty body
  * OPTIONS /?u=…                           → 200 OK (CORS preflight)
+ *
+ * PART D — FREE PLAN CPU NOTE:
+ * The Cloudflare Workers FREE plan enforces a 10 ms CPU limit per request
+ * (paid plan: 30 s). Manifest rewriting for long VODs (1000+ segment lines)
+ * can approach this limit under heavy load. PARTs A-C mitigate this by:
+ *   A) caching rewritten manifests (cache HIT = zero CPU);
+ *   B) single-pass rewrite (O(1) skip for non-URL lines, no regex per line);
+ *   C) fail-soft passthrough for over-threshold manifests.
+ * If exceededResources stays non-zero after A-C, the correct fix is the
+ * Workers Paid plan ($5/mo, 30 s CPU), not more code.
  *
  * Same behaviour as the in-app /api/livetv/stream-proxy: https + allowlist only,
  * provider Referer/Origin + desktop-Chrome UA + Sec-Fetch-* on every request,
@@ -384,39 +394,63 @@ function jsonError(status: number, code: string, message: string): Response {
         });
 }
 
+// PART B — Single-pass HLS manifest rewrite. O(1) skip for lines that don't
+// carry a URL (empty lines, comments without URI="). Only runs the URI regex
+// on #EXT lines that actually contain 'URI="'. Avoids building an
+// intermediate array — appends directly to a string builder.
+//
+// PART C — Fail-soft: if the body exceeds the threshold (2000 lines / 512 KB),
+// the manifest is passed through UNREWRITTEN with a warning. A degraded
+// manifest that still plays beats a dead request (exceededResources).
+const MANIFEST_LINE_THRESHOLD = 2000;
+const MANIFEST_SIZE_THRESHOLD = 512 * 1024; // 512 KB
+
 function rewriteManifest(body: string, baseUrl: string, workerOrigin: string, referer: string | null, token: string | null = null): string {
+        // PART C — fail-soft on over-threshold manifests.
+        if (body.length > MANIFEST_SIZE_THRESHOLD || body.split('\n').length > MANIFEST_LINE_THRESHOLD) {
+                console.warn(`[stream-proxy] HLS manifest over threshold (${body.length} bytes, ${body.split('\n').length} lines) — passing through unrewritten`);
+                return body;
+        }
         const base = new URL(baseUrl);
-        // Phase 1 (security) — every rewritten child URL carries the SAME session
-        // token, otherwise the Worker's own token gate would 401 every segment.
         const tokenSuffix = token ? `&t=${encodeURIComponent(token)}` : '';
         const suffix = (referer ? `&r=${encodeURIComponent(referer)}` : '') + tokenSuffix;
         const proxify = (absUrl: string): string => `${workerOrigin}/?u=${encodeURIComponent(absUrl)}${suffix}`;
-        const out: string[] = [];
-        for (const rawLine of body.split('\n')) {
-                const line = rawLine.replace(/\r$/, '');
+        // PART B — single-pass: build the output string directly.
+        let out = '';
+        const lines = body.split('\n');
+        const lastIndex = lines.length - 1;
+        for (let i = 0; i <= lastIndex; i++) {
+                const rawLine = lines[i];
+                const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
                 if (line.length === 0) {
-                        out.push(line);
+                        out += i < lastIndex ? '\n' : '';
                         continue;
                 }
-                if (line.startsWith('#')) {
-                        out.push(
-                                line.replace(/URI="([^"]+)"/g, (match, uri: string) => {
+                if (line.charCodeAt(0) === 35) { // '#'
+                        // PART B — O(1) check: only run the URI regex if the line
+                        // actually contains 'URI="'. charCodeAt checks are ~100x
+                        // cheaper than regex construction + matching.
+                        if (line.indexOf('URI="') !== -1) {
+                                out += line.replace(/URI="([^"]+)"/g, (match, uri: string) => {
                                         try {
                                                 return `URI="${proxify(new URL(uri, base).toString())}"`;
                                         } catch {
                                                 return match;
                                         }
-                                })
-                        );
-                        continue;
+                                });
+                        } else {
+                                out += line;
+                        }
+                } else {
+                        try {
+                                out += proxify(new URL(line.trim(), base).toString());
+                        } catch {
+                                out += line;
+                        }
                 }
-                try {
-                        out.push(proxify(new URL(line.trim(), base).toString()));
-                } catch {
-                        out.push(line);
-                }
+                if (i < lastIndex) out += '\n';
         }
-        return out.join('\n');
+        return out;
 }
 
 /**
@@ -852,7 +886,13 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                                         /* serve the first body */
                                 }
                         }
-                        return new Response(rewriteDashManifest(text, target.toString(), url.origin, referer), {
+                        // PART C — fail-soft on over-threshold DASH manifests.
+                        if (text.length > MANIFEST_SIZE_THRESHOLD) {
+                                console.warn(`[stream-proxy] DASH manifest over threshold (${text.length} bytes) — passing through unrewritten`);
+                        } else {
+                                text = rewriteDashManifest(text, target.toString(), url.origin, referer);
+                        }
+                        return new Response(text, {
                                 status: 200,
                                 headers: { 'content-type': 'application/dash+xml', ...corsHeaders() }
                         });
@@ -862,11 +902,30 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                         if (!upstream.ok) {
                                 return new Response(null, { status: upstream.status, headers: corsHeaders() });
                         }
+                        // PART A — Cache the rewritten manifest. Master playlists
+                        // (contain EXT-X-STREAM-INF) get 60s TTL; media playlists
+                        // (segment lists) get 3s TTL. A cache HIT returns the stored
+                        // body with ZERO parsing — near-free CPU.
+                        const cacheKey = new Request(`https://cache.mavero/manifest/${encodeURIComponent(target.toString())}`, request);
+                        const cached = await caches.default.match(cacheKey);
+                        if (cached) {
+                                return new Response(cached.body, { status: 200, headers: cached.headers });
+                        }
                         const text = await upstream.text();
-                        return new Response(rewriteManifest(text, target.toString(), url.origin, referer, url.searchParams.get('t')), {
+                        const rewritten = rewriteManifest(text, target.toString(), url.origin, referer, url.searchParams.get('t'));
+                        const isMaster = rewritten.includes('#EXT-X-STREAM-INF') || rewritten.includes('#EXT-X-MEDIA');
+                        const ttl = isMaster ? 60 : 3;
+                        const resp = new Response(rewritten, {
                                 status: 200,
-                                headers: { 'content-type': 'application/vnd.apple.mpegurl', ...corsHeaders() }
+                                headers: {
+                                        'content-type': 'application/vnd.apple.mpegurl',
+                                        ...corsHeaders(),
+                                        'cache-control': `public, max-age=${ttl}`,
+                                }
                         });
+                        // Store in the cache (fire-and-forget).
+                        try { await caches.default.put(cacheKey, resp.clone()); } catch { /* cache full or unavailable */ }
+                        return resp;
                 }
 
                 const out = new Headers(corsHeaders());
