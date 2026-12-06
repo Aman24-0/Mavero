@@ -4126,6 +4126,8 @@
          so the fixed chip height cannot stretch to the rail cross
          size. */
   .season-row {
+    /* FIX 1 — horizontal scroll for season chips so the last chip is reachable. */
+    overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: none;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -4285,7 +4287,7 @@
   .episode-sheet .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: var(--pg-ink, #0e1218); background: rgba(12, 16, 24, 0.06); cursor: pointer; }
   .episode-sheet .close-button:hover, .episode-sheet .close-button:focus-visible { background: rgba(12, 16, 24, 0.12); }
   .episode-sheet .close-button:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
-  .episode-sheet .sheet-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; padding-bottom: max(14px, env(safe-area-inset-bottom)); gap: 0; }
+  .episode-sheet .sheet-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overflow-x: hidden; width: 100%; box-sizing: border-box; padding-bottom: max(14px, env(safe-area-inset-bottom)); gap: 4px; }
   /* Round 54 (G1) — the episode rows: ≥64px tall, 24px number badge in a
      rounded square, 15px/600 white title + 12.5px tertiary meta, hover =
      a quiet white wash, hairline dividers BETWEEN rows (not boxes). */
@@ -4294,7 +4296,7 @@
   .episode-sheet .sheet-list .sheet-option:hover, .episode-sheet .sheet-list .sheet-option:focus-visible { border-color: transparent; background: rgba(12, 16, 24, 0.06); }
   .episode-sheet .sheet-list .sheet-option.active { background: rgba(255, 77, 125, 0.13); }
   .episode-sheet .sheet-list .sheet-option.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: var(--pg-accent, #ff4d7d); }
-  .episode-sheet .sheet-list .sheet-option strong { display: block; color: var(--pg-ink, #0e1218); font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .episode-sheet .sheet-list .sheet-option strong { display: block; color: var(--pg-ink, #0e1218); font-size: 15px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .episode-sheet .sheet-list .sheet-option small { display: block; margin-top: 2px; color: var(--pg-ink-dim, #5b6573); font-size: 12.5px; }
   .episode-number { flex: 0 0 24px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--pg-ink-dim, #5b6573); background: rgba(12, 16, 24, 0.06); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12px; font-weight: 600; }
   .episode-copy { min-width: 0; flex: 1; }
@@ -4305,13 +4307,15 @@
      EXPLICIT max-height (2 × line-height) so the clamp is enforced inside
      the flex column. The list uses gap (not margin) so rows never overlap. */
   .episode-sheet .sheet-list { gap: 4px; }
-  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; min-height: 0; }
+  /* FIX 1 — episode row bounded: width 100%, max-width 100%, box-sizing border-box,
+     min-width: 0, right padding so text never touches the edge. */
+  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; min-height: 0; width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; }
   .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 77, 125, 0.35); background: rgba(255, 77, 125, 0.06); }
   .episode-sheet .sheet-option.episode-row:hover { opacity: 0.95; }
   .episode-still { flex: 0 0 96px; width: 96px; height: 54px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 24, 0.06); }
   .episode-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .episode-copy { min-width: 0; flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
-  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-height: 2.6em; margin-top: 0; font-size: 12px; line-height: 1.3; color: var(--pg-ink-dim, #5b6573); }
+  .episode-copy { min-width: 0; flex: 1 1 auto; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-width: 100%; max-height: 2.6em; margin-top: 0; font-size: 12px; line-height: 1.3; color: var(--pg-ink-dim, #5b6573); }
   @keyframes sheet-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
   /* Round 59 (K2) — the source sheet's RIGHT-side entry (the episode sheet's
      sheet-left twin) — global, because the source sheet is the right drawer
