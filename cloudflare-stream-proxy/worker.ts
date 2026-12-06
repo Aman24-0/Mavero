@@ -85,34 +85,34 @@
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
 const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
-	// 2026-12-03 — Nxsha streams (per-scraper Cloudflare Workers).
-	'alessiorizzo0127.workers.dev', 'workers.dev',
-	// 2026-12-03 — every Nxsha scraper's CDN (read off the resolver's host log).
-	// Without these the Worker answered URL_NOT_ALLOWED and the source died
-	// right after 'loading'. Only VidCat/VidFly/VidVix worked because they live
-	// on *.workers.dev, which was already listed.
-	'itsnitrox.tech', 'hakunaymatata.com', 'contentpublishing.site',
-	'lizer123.site', 'quske451vub.com', 'finepulfe.xyz', 'kvp1202.com',
-	// 2026-12-04 — remaining Nxsha scraper CDNs (from the resolver host log).
-	's1q2105.com', 'phim1280.tv', 'kkphimplayer7.com', 'dramahot.top', 'futuretravelroute.space', 'homechefrecipes.sbs'];
+        // 2026-12-03 — Nxsha streams (per-scraper Cloudflare Workers).
+        'alessiorizzo0127.workers.dev', 'workers.dev',
+        // 2026-12-03 — every Nxsha scraper's CDN (read off the resolver's host log).
+        // Without these the Worker answered URL_NOT_ALLOWED and the source died
+        // right after 'loading'. Only VidCat/VidFly/VidVix worked because they live
+        // on *.workers.dev, which was already listed.
+        'itsnitrox.tech', 'hakunaymatata.com', 'contentpublishing.site',
+        'lizer123.site', 'quske451vub.com', 'finepulfe.xyz', 'kvp1202.com',
+        // 2026-12-04 — remaining Nxsha scraper CDNs (from the resolver host log).
+        's1q2105.com', 'phim1280.tv', 'kkphimplayer7.com', 'dramahot.top', 'futuretravelroute.space', 'homechefrecipes.sbs'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
-	// 2026-12-03 — Nxsha CDN expects the Nxsha origin as referer.
-	{ suffix: 'workers.dev', referer: 'https://nxsha.space/' },
-	// Same identity for the Nxsha CDNs that are not on workers.dev.
-	{ suffix: 'itsnitrox.tech', referer: 'https://nxsha.space/' },
-	{ suffix: 'hakunaymatata.com', referer: 'https://nxsha.space/' },
-	{ suffix: 'contentpublishing.site', referer: 'https://nxsha.space/' },
-	{ suffix: 'lizer123.site', referer: 'https://nxsha.space/' },
-	{ suffix: 'quske451vub.com', referer: 'https://nxsha.space/' },
-	{ suffix: 'finepulfe.xyz', referer: 'https://nxsha.space/' },
-	{ suffix: 'kvp1202.com', referer: 'https://nxsha.space/' },
-	{ suffix: 's1q2105.com', referer: 'https://nxsha.space/' },
-	{ suffix: 'phim1280.tv', referer: 'https://nxsha.space/' },
-	{ suffix: 'kkphimplayer7.com', referer: 'https://nxsha.space/' },
-	{ suffix: 'dramahot.top', referer: 'https://nxsha.space/' },
-	{ suffix: 'futuretravelroute.space', referer: 'https://nxsha.space/' },
-	{ suffix: 'homechefrecipes.sbs', referer: 'https://nxsha.space/' },
+        // 2026-12-03 — Nxsha CDN expects the Nxsha origin as referer.
+        { suffix: 'workers.dev', referer: 'https://nxsha.space/' },
+        // Same identity for the Nxsha CDNs that are not on workers.dev.
+        { suffix: 'itsnitrox.tech', referer: 'https://nxsha.space/' },
+        { suffix: 'hakunaymatata.com', referer: 'https://nxsha.space/' },
+        { suffix: 'contentpublishing.site', referer: 'https://nxsha.space/' },
+        { suffix: 'lizer123.site', referer: 'https://nxsha.space/' },
+        { suffix: 'quske451vub.com', referer: 'https://nxsha.space/' },
+        { suffix: 'finepulfe.xyz', referer: 'https://nxsha.space/' },
+        { suffix: 'kvp1202.com', referer: 'https://nxsha.space/' },
+        { suffix: 's1q2105.com', referer: 'https://nxsha.space/' },
+        { suffix: 'phim1280.tv', referer: 'https://nxsha.space/' },
+        { suffix: 'kkphimplayer7.com', referer: 'https://nxsha.space/' },
+        { suffix: 'dramahot.top', referer: 'https://nxsha.space/' },
+        { suffix: 'futuretravelroute.space', referer: 'https://nxsha.space/' },
+        { suffix: 'homechefrecipes.sbs', referer: 'https://nxsha.space/' },
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
         { suffix: 'hotstar.com', referer: 'https://www.hotstar.com/' },
         // 2026-11 round 34 — the OFFICIAL provider site's Referer (with the
@@ -781,10 +781,50 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                 // 2026-11 round 48 — DASH detection hardened for wrapper URLs (some CDNs serve
                 // its MPD behind /mbox/mpd?q=<base64> with an ambiguous content-type).
                 const dashHint = contentType.includes('dash') || pathLower.endsWith('.mpd') || pathLower.endsWith('/mpd');
+
+                // PART 1 FIX — never clone or .text() a media body. The old code
+                // did `upstream.clone().text()` on EVERY non-HLS response to peek
+                // for DASH XML — that buffers the ENTIRE segment in memory (and
+                // the clone doubles it). On a 10-20MB segment that exceeds the
+                // Worker's resource limit → exceededResources → rebuffering.
+                //
+                // New approach:
+                //   a) Media segments (video/*, audio/*, octet-stream, .ts/.m4s/.mp4)
+                //      → passthrough directly (NO peek, NO clone, NO text()).
+                //   b) DASH manifests (dashHint from path/content-type) → read as
+                //      text (manifests are small — a few KB).
+                //   c) Ambiguous content-type (not clearly media, not clearly
+                //      manifest) → read as text to decide. This is rare and the
+                //      body is usually small (a manifest or an error page).
+                //   d) Never clone a media body.
+                const isMediaSegment =
+                        contentType.includes('video/') ||
+                        contentType.includes('audio/') ||
+                        contentType.includes('octet-stream') ||
+                        pathLower.endsWith('.ts') || pathLower.endsWith('.m4s') ||
+                        pathLower.endsWith('.mp4') || pathLower.endsWith('.m4a') ||
+                        pathLower.endsWith('.aac');
                 let dashBody: string | null = null;
-                if (!dashHint && upstream.ok && !isHlsManifest) {
-                        const peek = await upstream.clone().text().catch(() => '');
-                        if (peek.trimStart().startsWith('<?xml') || peek.includes('<MPD')) dashBody = peek;
+                if (!dashHint && upstream.ok && !isHlsManifest && !isMediaSegment) {
+                        // Ambiguous content-type — read as text to check for DASH.
+                        // No clone needed (we consume the body once). If it turns
+                        // out NOT to be DASH, we reconstruct the response from the
+                        // text (acceptable for small ambiguous bodies).
+                        const bodyText = await upstream.text().catch(() => '');
+                        if (bodyText.trimStart().startsWith('<?xml') || bodyText.includes('<MPD')) {
+                                dashBody = bodyText;
+                        } else {
+                                // Not DASH — reconstruct a passthrough from the text.
+                                // This is safe because ambiguous-content-type
+                                // responses are small (manifests, error pages,
+                                // redirects — never 20MB segments).
+                                const out = new Headers(corsHeaders());
+                                for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
+                                        const value = upstream.headers.get(name);
+                                        if (value) out.set(name, value);
+                                }
+                                return new Response(bodyText, { status: upstream.status, headers: out });
+                        }
                 }
                 const isDashManifest = dashHint || dashBody !== null;
 
