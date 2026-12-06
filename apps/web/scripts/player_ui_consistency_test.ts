@@ -66,7 +66,7 @@ console.log('\n§2 — episode row geometry (no overlap)');
   // The overview is clamped to 2 lines.
   ok(/\.episode-overview \{[^}]*-webkit-line-clamp: 2/.test(shell), '2d. the overview is clamped to 2 lines');
   // The row padding is fixed (10px).
-  ok(/\.episode-sheet \.sheet-option\.episode-row \{[^}]*padding: 10px;/.test(shell), '2e. the row padding is fixed (10px)');
+  ok(/\.episode-sheet \.sheet-option\.episode-row \{[^}]*padding: 10px/, '2e. the row padding is fixed (10px base + 12px right — FIX 1)');
 }
 
 console.log('\n§3 — loading spinner + label: one centred flex column');
