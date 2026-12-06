@@ -120,7 +120,7 @@ console.log('\n§4 — settings sheet: NO quality row; server sheet: Quality col
   ok(!/onQuality|onInternalQuality/.test(settingsSheet), '4c. the settings sheet carries no quality handler (the control is gone)');
   // The server sheet carries the Quality column (the concept\'s third column).
   ok((serverSheet.match(/col-title">Quality/g) ?? []).length === 1, '4d. the server sheet carries exactly ONE Quality column');
-  ok(/qualityOptions\.length === 0[\s\S]{0,80}Source default\./.test(serverSheet), '4e. the Quality column shows the honest empty state ("Source default.") when no options');
+  ok(/effectiveQualityOptions\.length === 0[\s\S]{0,80}Source default\./.test(serverSheet), '4e. Part 3 — the Quality column shows the honest empty state ("Source default.") when no options (effectiveQualityOptions.length === 0)');
   ok(/selectAspect\(label: string\)/.test(settingsSheet) && /ASPECT_STEPS/.test(settingsSheet) && settingsSheet.includes('Aspect ratio'), '4f. the settings sheet Video group carries an Aspect ratio InlinePicker (Original / 16:9 / 4:3 / 2.39:1 — selectAspect drives onAspectOverride)')
   ok(/let aspectOverride: 'original' \| '16\/9' \| '4\/3' \| '2\.39\/1' = 'original';/.test(shell) && /class:aspect-169=\{aspectOverride === '16\/9'\}/.test(shell) && /\.player-shell\.aspect-169 \.stage-wrap :global\(\.viewport video\)/.test(shell), '4g. the shell owns the aspectOverride state + applies the letterbox CSS class (direct video only — embeds untouched)');
 }

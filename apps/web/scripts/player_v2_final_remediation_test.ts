@@ -288,11 +288,11 @@ console.log('\nISSUE 6 — HLS quality selector');
   // option arrays feeding the sheet (same honest states, no fabricated Auto).
   ok(/qualityMode = internalQualities\.length > 1 \? 'internal' : qualities\.length > 1 \? 'stream' : 'none'/.test(controls) && /\{ id: PLAYER_AUTO_QUALITY_ID, label: 'Auto'/, '6a. multi-variant manifests keep Auto + the REAL level list');
   // 2026-12 v3 port pin update: the single-level honest-empty branch moved into the SERVER SHEET's Quality column (the empty state "Source default" renders when no options).
-ok(serverSheetSrc.includes('Source default.') && /qualityOptions\.length === 0/.test(serverSheetSrc), '6b. a single-level manifest gets the HONEST empty state in the server sheet Quality column (was a silently missing control)');
+ok(serverSheetSrc.includes('Source default.') && /effectiveQualityOptions\.length === 0/.test(serverSheetSrc), '6b. Part 3 — a single-level manifest gets the HONEST empty state in the server sheet Quality column (effectiveQualityOptions.length === 0)');
   ok(!/singleQualityLabel/.test(controls), '6c. the V2 single-level disabled chip is gone (the v3 server sheet column shows the honest empty state instead — no fabricated Auto option)');
   ok(/qualities\.length > 1 \? 'stream'/.test(controls), '6d. the per-stream fallback only renders for >1 stream variants');
   // Zero levels (MP4 / native HLS) → no control at all (no fallthrough).
-  ok((serverSheetSrc.match(/qualityOptions\.length === 0/g) ?? []).length === 1, '6e. exactly one honest-empty branch in the server sheet (no accidental fallthrough for 0 levels)');
+  ok((serverSheetSrc.match(/effectiveQualityOptions\.length === 0/g) ?? []).length === 1, '6e. Part 3 — exactly one honest-empty branch in the server sheet (effectiveQualityOptions.length === 0 — no accidental fallthrough for 0 levels)');
   ok(!/\.quality \{ display: none/.test(controls), '6f. no viewport rule hides the quality control (portrait visibility preserved)');
 }
 

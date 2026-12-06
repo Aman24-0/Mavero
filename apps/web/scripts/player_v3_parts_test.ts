@@ -36,7 +36,7 @@ console.log('\n§1 — server sheet: adapters, not providers');
   // SOURCE column = filtered by the selected adapter.
   ok(/sourceRows = servers\.filter\(\(entry\) => \(entry\.server \?\? 'Source'\) === selectedAdapterLocal\)/.test(serverSheet), '1d. SOURCE column = the selected adapter\'s entries (filtered by selectedAdapterLocal — Part C)');
   // QUALITY column = the selected source row's qualities (qualityOptions reflects serverQualities).
-  ok(/qualityOptions\.length === 0[\s\S]{0,80}Source default\./.test(serverSheet), '1e. QUALITY column shows the honest empty state when no options');
+  ok(/effectiveQualityOptions\.length === 0[\s\S]{0,80}Source default\./.test(serverSheet), '1e. Part 3 — QUALITY column shows the honest empty state (effectiveQualityOptions.length === 0) when no options');
   // The right-side source chip stays visible for EVERY source (native ⇄ embed).
   ok(/\{#if sourceOptions\.length\}/.test(shell) && !/source\?\.type !== 'direct'/.test(shell.slice(shell.indexOf('source-chip'), shell.indexOf('source-chip') + 200)), '1f. the right-side source chip is visible for ALL sources (native ⇄ embed switching)');
 }
