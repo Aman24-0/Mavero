@@ -17,10 +17,12 @@ import { isProviderEligible, isProbeDue, recordProviderSuccess, recordProviderFa
 import { createResolutionDeadline, RESOLVER_OVERALL_DEADLINE_MS } from './deadline';
 import { rankProviderSourceList } from './ranking';
 import { createBoundedHealthScheduler, loadSourceHealthMap, type BoundedHealthScheduler } from '$lib/server/streaming/health-service';
-import { applyDefaultSourceOrdering, applyOrderedDefaultSourceOrdering } from './default-source';
+// Phase 4b: the default-source ordering functions are no longer used by the
+// resolver (the default-source concept was removed). The module is kept for
+// backward compat; the functions are no-ops when defaultSourceId is absent.
 import type { ResolverDependencies, ResolverRequest, TrustedResolutionConfig } from './types';
 
-export { applyDefaultSourceOrdering, applyOrderedDefaultSourceOrdering } from './default-source';
+
 export { RESOLVER_OVERALL_DEADLINE_MS } from './deadline';
 
 export type ResolverClient = SupabaseClient<Database>;
@@ -149,7 +151,9 @@ export async function resolveSource(client: ResolverClient, input: unknown, depe
 
     const trustedClient = serviceClient();
     const skipHealthMutation = dependencies.skipHealthMutation === true;
-    const defaultId = request.defaultSourceId;
+    // Phase 4b: the defaultSourceId concept was removed — the resolver no longer
+    // boosts a default source to the front of the candidate list. The requested
+    // source is still attempted first (RC-3 primary), then health-ranked fallback.
 
     // Phase 1 (audit BL-6 / PRV-01): health bookkeeping is OFF the critical
     // path — writes are issued but no longer awaited per attempt, and the
@@ -225,20 +229,13 @@ export async function resolveSource(client: ResolverClient, input: unknown, depe
         ? [config]
         : (await loadTrustedFallbackCandidates(config)).map((candidate) => candidate.config);
 
-    // Phase 9: Default-first resolver policy.
-    // If an admin default source is configured AND it's in the candidate list,
-    // attempt it FIRST before health-ranked fallback — UNLESS the default IS
-    // the requested source, which the RC-3 primary attempt above already
-    // tried (the default must never get a second attempt after failing as
-    // the primary). If the default succeeds, return immediately. If it fails,
-    // continue with health-ranked fallback from the remaining candidates
-    // (excluding the already-attempted sources).
+    // Phase 4b: the default-first resolver policy was removed — the
+    // default-source concept is gone. The candidate list is used in
+    // health-ranked order directly (no ordered-default boost).
 
     try {
       // Build the full candidate list with ranking for fallback.
-      const defaultSourceIds = request.defaultSourceIds
-        ?? (defaultId ? [defaultId] : []);
-      const sortedConfigs = applyOrderedDefaultSourceOrdering(orderedConfigs, defaultSourceIds);
+      const sortedConfigs = orderedConfigs;
       const healthMap = await deadline.guard(loadSourceHealthMap(trustedClient, sortedConfigs.map((candidate) => candidate.source.id)));
       const ranking = rankProviderSourceList(request, content, sortedConfigs, healthMap);
 
@@ -247,38 +244,11 @@ export async function resolveSource(client: ResolverClient, input: unknown, depe
       // re-attempted by the fallback walk.
       const alreadyAttemptedSourceIds = new Set<string>([config.source.id]);
 
-      // Phase 9 fix + MAVP-5 (Issue 6): attempt the ORDERED DEFAULTS in
-      // explicit order (primary → secondary → tertiary), each at most once,
-      // BEFORE health-ranked fallback — unless a default IS the requested
-      // source (the RC-3 primary attempt already covered it; a failed source
-      // must never get a second attempt). Deleted, disabled, or ineligible
-      // defaults are skipped exactly like the single default always was
-      // (they are absent from the ranking's eligible list).
-      for (const orderedDefaultId of defaultSourceIds) {
-        if (alreadyAttemptedSourceIds.has(orderedDefaultId)) continue;
-        const defaultConfig = sortedConfigs.find((c) => c.source.id === orderedDefaultId);
-        const defaultRanked = ranking.eligible.find((r) => r.config.source.id === orderedDefaultId);
-        if (!defaultConfig || !defaultRanked) continue;
-        alreadyAttemptedSourceIds.add(orderedDefaultId);
-        try {
-          const defaultResult = await deadline.guard(resolveSourceFromConfig(request, defaultConfig, content, dependencies));
-          if (defaultResult.type === 'direct' || defaultResult.type === 'embed') {
-            // Default succeeded — record health (non-blocking) and return.
-            health?.recordSuccess(defaultConfig.provider.id, defaultConfig.source.id);
-            return defaultResult;
-          }
-        } catch (error) {
-          if (deadline.expired) throw error;
-          // Default failed — continue with the next ordered default, then
-          // health-ranked fallback.
-          health?.recordFailure(defaultConfig.provider.id, defaultConfig.source.id, error);
-        }
-      }
+      // Phase 4b: the ordered-default loop was removed — no default-source
+      // boost. Health-ranked fallback is the primary resolution path.
 
-      // Phase 9 fix: Health-ranked fallback EXCLUDING every already-attempted
-      // source (the requested source and every ordered default that was
-      // attempted here). No already-failed source gets a second attempt via
-      // fallback.
+      // Health-ranked fallback EXCLUDING every already-attempted source (the
+      // requested source). No already-failed source gets a second attempt.
       const candidates: FallbackCandidate[] = ranking.eligible
         .filter((ranked) => !alreadyAttemptedSourceIds.has(ranked.config.source.id))
         .map((ranked) => ({ config: ranked.config, eligible: true }));
@@ -348,7 +318,7 @@ export async function resolveSourceDiagnostics(
   // other sources). This ensures the admin test does NOT accidentally test
   // or rank other production sources.
   const orderedConfigs: TrustedResolutionConfig[] = [config];
-  const sortedConfigs = applyDefaultSourceOrdering(orderedConfigs, request.defaultSourceId);
+  const sortedConfigs = orderedConfigs;
   const trustedClient = serviceClient();
   const healthMap = await loadSourceHealthMap(trustedClient, sortedConfigs.map((candidate) => candidate.source.id));
   const ranking = rankProviderSourceList(request, content, sortedConfigs, healthMap);

@@ -60,11 +60,12 @@ console.log('\n§2 — episode row geometry (no overlap)');
   // The still is a FIXED box (flex: 0 0 96px) that never grows.
   ok(/\.episode-still \{ flex: 0 0 96px; width: 96px; height: 54px;/.test(shell), '2a. the still is a fixed 96×54 box (flex: 0 0 96px — never grows)');
   // The copy column has min-width: 0 (text ellipsises, never overflows the still).
-  ok(/\.episode-copy \{ min-width: 0; flex: 1; \}/.test(shell), '2b. the copy column has min-width: 0 (no overflow into the still)');
+  ok(/\.episode-copy \{ min-width: 0; flex: 1 1 auto/.test(shell), '2b. the copy column has min-width: 0 (no overflow into the still)');
   // The title is single-line ellipsis.
   ok(/\.episode-sheet \.sheet-list \.sheet-option strong \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/.test(shell), '2c. the title is single-line ellipsis');
-  // The overview is clamped to 2 lines.
-  ok(/\.episode-overview \{[^}]*-webkit-line-clamp: 2/.test(shell), '2d. the overview is clamped to 2 lines');
+  // Phase 4a: the overview is NO LONGER clamped — it flows fully so the row
+  // sizes itself to its own content (content-driven height, no overlap).
+  ok(!/\.episode-overview \{[^}]*-webkit-line-clamp: 2/.test(shell), '2d. Phase 4a: the overview is NOT clamped (flows fully — content-driven row height)');
   // The row padding is fixed (10px).
   ok(/\.episode-sheet \.sheet-option\.episode-row \{[^}]*padding: 10px/, '2e. the row padding is fixed (10px base + 12px right — FIX 1)');
 }

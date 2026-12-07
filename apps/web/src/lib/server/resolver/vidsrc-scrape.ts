@@ -232,13 +232,15 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // + quality come from the manifest. Internal key 'moonflix'. Gated by
     // direct_stream_moonflix_enabled (default true).
     let moonflixEnabled = true;
-    let defaultServerPref = 'vidstream';
+    // Phase 4b: the default-server preference was removed — the default-source concept is gone.
+    // The resolver fires all adapters in parallel; the player plays the first that
+    // resolves. No server preference is read from app_config.
     try {
       const client = createSupabaseAdminClient();
       const scraperState = await getScraperConfig(client);
       config = scraperState.config;
       enabled = scraperState.enabled;
-      // Read per-source toggles + default server from the same client.
+      // Read per-source toggles from the same client.
       const { data: cfgRow } = await client.from('app_config').select('*').eq('id', 1).single();
       const cfgAny = cfgRow as Record<string, unknown> | null;
       if (cfgAny) {
@@ -247,10 +249,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         if (typeof cfgAny.direct_stream_vidvelvet_enabled === 'boolean') vidvelvetEnabled = cfgAny.direct_stream_vidvelvet_enabled;
         if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
         if (typeof cfgAny.direct_stream_moonflix_enabled === 'boolean') moonflixEnabled = cfgAny.direct_stream_moonflix_enabled;
-        if (typeof cfgAny.direct_stream_default_server === 'string') {
-          const val = cfgAny.direct_stream_default_server;
-          if (val === 'vidstream' || val === 'vidsrc' || val === 'vidvelvet' || val === 'vidmovies' || val === 'moonflix') defaultServerPref = val;
-        }
+        // Phase 4b: the default-server column was dropped — not read.
       }
     } catch {
       // Config read failed — stay disabled (fail closed).
@@ -587,25 +586,9 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         sourceName: context.config.source.name,
         protocol: primaryProtocol,
         // Round 36 C / Round 41/42/45/50/51 — the default server from app_config, clamped
-        // to an enabled source: if the configured default is disabled, fall
-        // back to the other enabled one. Clamp order: moonflix → vidmovies →
-        // vidvelvet → vidstream → vidsrc; the final fallback is unchanged.
-        // (A stored value for a removed group simply falls through.)
-        // round 45. 'vidmovies' IS the VidMovies group — added in round 50.
-        // 'moonflix' IS the VidFlix group — added in round 51; the display name
-        // is 'VidFlix' but the internal key is 'moonflix'.)
-        defaultServer: (() => {
-          if (defaultServerPref === 'moonflix' && moonflixEnabled) return 'moonflix';
-          if (defaultServerPref === 'vidmovies' && vidmoviesEnabled) return 'vidmovies';
-          if (defaultServerPref === 'vidvelvet' && vidvelvetEnabled) return 'vidvelvet';
-          if (defaultServerPref === 'vidstream' && vidstreamEnabled) return 'vidstream';
-          if (defaultServerPref === 'vidsrc' && vidsrcEnabled) return 'vidsrc';
-          // Configured default is disabled — fall back to the other enabled one.
-          if (moonflixEnabled) return 'moonflix';
-          if (vidmoviesEnabled) return 'vidmovies';
-          if (vidstreamEnabled) return 'vidstream';
-          return 'vidsrc';
-        })(),
+        // Phase 4b: the defaultServer hint was removed — the player plays the
+        // first resolved server (servers[0]) with no preference. The resolver
+        // still exposes ALL enabled servers so the player sheet can list them.
         // Round 32/33 — ALL VidCore celestial servers (Earth / Tethys /
         // Enceladus / … with their per-server audio language on the label).
         // servers[0].url is the same proxied URL as `url` — the player's

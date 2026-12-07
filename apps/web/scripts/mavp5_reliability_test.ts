@@ -450,13 +450,13 @@ ok(/chosenElsewhere = slotIds\.some\(\(id, i\) => i !== slotIndex && id === sour
   'RC-6: already-chosen sources are disabled in the other slots (distinct in the UI)');
 ok(/action="\?\/saveDefaultSlots"/.test(adminPage),
   'RC-6: the ordered form posts to the new server action');
-// Resolver: ordered defaults attempted in order, each at most once.
-ok(resolverServiceCode.includes('applyOrderedDefaultSourceOrdering(orderedConfigs, defaultSourceIds)'),
-  'RC-6: the resolver sorts the ordered defaults to the front');
-ok(/for \(const orderedDefaultId of defaultSourceIds\)\s*\{\s*\n\s*if \(alreadyAttemptedSourceIds\.has\(orderedDefaultId\)\) continue;/.test(resolverServiceCode),
-  'RC-6: each ordered default is attempted AT MOST once (no loops, no duplicates)');
-ok(resolverService.includes('MAVP-5 (Issue 6): attempt the ORDERED DEFAULTS in'),
-  'RC-6: the ordered default walk is documented at the change site');
+// Phase 4b: the resolver no longer calls the ordered-default ordering or
+// walks the ordered defaults — the default-source concept was removed.
+ok(!resolverServiceCode.includes('applyOrderedDefaultSourceOrdering(orderedConfigs, defaultSourceIds)'),
+  'Phase 4b: the resolver does NOT sort ordered defaults (default-source removed)');
+ok(!/for \(const orderedDefaultId of defaultSourceIds\)/.test(resolverServiceCode),
+  'Phase 4b: the ordered-default walk is gone');
+// The pure helper function still exists (backward compat) and still works.
 // Ordered ordering helper behavior (pure, real function).
 const cfg = (id: string): TrustedResolutionConfig => ({ source: { id }, provider: { id: `p-${id}` } }) as unknown as TrustedResolutionConfig;
 const reordered = applyOrderedDefaultSourceOrdering([cfg('a'), cfg('b'), cfg('c'), cfg('d')], ['c', 'a']);

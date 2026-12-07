@@ -455,8 +455,9 @@
   let dsMoonflixApiDomain = $state(data.dsConfig?.moonflixApiDomain ?? 'https://vidb-02at.onrender.com');
   // svelte-ignore state_referenced_locally
   let dsMoonflixBackupApiDomain = $state(data.dsConfig?.moonflixBackupApiDomain ?? 'https://vidzy-0aej.onrender.com');
-  // svelte-ignore state_referenced_locally
-  let dsDefaultServer = $state(data.dsConfig?.defaultServer ?? 'vidstream');
+  // Phase 4b (large-removal): the default-server setting + its save path were
+  // removed — the default-source concept is gone. The resolver now fires all
+  // adapters in parallel and plays the first that resolves successfully.
   const storedSourceIconExists = $derived(Boolean(typeof editingSource?.icon === 'string' && editingSource.icon.trim()));
 
   // Issue 5 (2026-10-16 round): UNIFIED BULK REPOSITION for the GLOBAL source
@@ -1346,16 +1347,8 @@
             <input type="text" name="ds_moonflix_backup_api_domain" value={dsMoonflixBackupApiDomain} placeholder="https://vidzy-0aej.onrender.com" />
             <span class="a2-field-hint">The backup Moonflix API domain (https + hostname). Default: https://vidzy-0aej.onrender.com</span>
           </label>
-          <label class="a2-field">
-            <span>Default Server</span>
-            <select name="ds_default_server" bind:value={dsDefaultServer}>
-              <option value="vidstream">Vidstream (Rivestream API)</option>
-              <option value="vidvelvet">VidVelvet (ThugTV media API)</option>
-              <option value="vidmovies">VidMovies (ski245raja MP4)</option>
-              <option value="moonflix">VidFlix (Moonflix API)</option>
-              <option value="vidsrc">Vidsrc (vidsrc.party scrape)</option>
-            </select>
-          </label>
+          <!-- Phase 4b: the default-server selector was removed — the resolver
+               now fires all adapters in parallel (first-resolved-wins). -->
         </AdminFormSection>
       {/if}
       <AdminFormSection heading="Templates">

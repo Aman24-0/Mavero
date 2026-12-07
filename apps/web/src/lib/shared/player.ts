@@ -189,8 +189,8 @@ export type PlayerSource = {
       /** Round 42 — per-entry protocol ('hls' | 'dash'); absent = 'hls'. Round 50 — 'mp4' added for VidMovies rows. */
       protocol?: 'hls' | 'dash' | 'mp4';
     }>;
-    /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidmovies') for preselection. */
-    defaultServer?: string;
+    // Phase 4b: the defaultServer hint was removed — the default-source concept
+    // is gone. The player plays the first resolved server (servers[0]).
   };
   error?: {
     code: string;

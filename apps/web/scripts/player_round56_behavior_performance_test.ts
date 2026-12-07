@@ -137,7 +137,8 @@ console.log('\n§3 — H3: all six DirectStream resolves run concurrently (nxsha
   ok(/servers\.length >= 28/.test(vidsrcScrape), '3i. the 28-entry cap survives every merge loop');
   ok(/\[direct-stream\] resolve complete — servers:/.test(vidsrcScrape), '3j. the diagnostic line is unchanged');
   ok(/const mergedSubtitles = \[\.\.\.\(rivestreamSubtitles \?\? \[\]\)\];/.test(vidsrcScrape), '3k. the subtitles concat is unchanged (VidBox captions removed with the group)');
-  ok(/defaultServer: \(\(\) => \{/.test(vidsrcScrape), '3l. the defaultServer clamp is unchanged');
+  // Phase 4b: the defaultServer clamp was removed — the default-source concept is gone.
+  ok(!/defaultServer: \(\(\) => \{/.test(vidsrcScrape), '3l. Phase 4b: the defaultServer clamp is removed');
 }
 
 // ===========================================================================

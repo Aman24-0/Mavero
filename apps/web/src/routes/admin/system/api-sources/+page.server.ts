@@ -98,7 +98,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     moonflixEnabled: boolean;
     moonflixApiDomain: string;
     moonflixBackupApiDomain: string;
-    defaultServer: string;
     nxshaEnabled: boolean;
   } = {
     vidsrcEnabled: true,
@@ -110,7 +109,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     moonflixEnabled: true,
     moonflixApiDomain: 'https://vidb-02at.onrender.com',
     moonflixBackupApiDomain: 'https://vidzy-0aej.onrender.com',
-    defaultServer: 'vidstream',
     nxshaEnabled: true,
   };
   try {
@@ -134,7 +132,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       if (typeof cfgAny.direct_stream_moonflix_backup_api_domain === 'string' && cfgAny.direct_stream_moonflix_backup_api_domain.trim()) {
         dsConfig.moonflixBackupApiDomain = cfgAny.direct_stream_moonflix_backup_api_domain.trim();
       }
-      if (typeof cfgAny.direct_stream_default_server === 'string') dsConfig.defaultServer = cfgAny.direct_stream_default_server;
+      // Phase 4b: the default-server column was dropped (the default-source
+      // concept is removed). No read here.
       if (typeof cfgAny.direct_stream_nxsha_enabled === 'boolean') dsConfig.nxshaEnabled = cfgAny.direct_stream_nxsha_enabled;
     }
   } catch { /* columns may not exist yet */ }
@@ -314,10 +313,9 @@ export const actions: Actions = {
         const vidvelvet = form.get('ds_vidvelvet_enabled') === 'true';
         const vidmovies = form.get('ds_vidmovies_enabled') === 'true';
         const moonflix = form.get('ds_moonflix_enabled') === 'true';
-        let defaultServer = String(form.get('ds_default_server') ?? 'vidstream');
-        if (defaultServer !== 'vidsrc' && defaultServer !== 'vidstream' && defaultServer !== 'vidvelvet' && defaultServer !== 'vidmovies' && defaultServer !== 'moonflix') {
-          defaultServer = 'vidstream';
-        }
+        // Phase 4b: the ds_default_server form field was removed from the admin
+        // UI. The default-source concept is gone — the resolver fires all
+        // adapters in parallel (first-resolved-wins).
         // Round 50 — VidMovies base domain + language list. Validate the
         // domain (https + hostname) and the language list (comma-separated,
         // trimmed, non-empty, ≤10). On any validation failure fall back to
@@ -386,7 +384,7 @@ export const actions: Actions = {
               direct_stream_moonflix_enabled: moonflix,
               direct_stream_moonflix_api_domain: moonflixApiDomain,
               direct_stream_moonflix_backup_api_domain: moonflixBackupApiDomain,
-              direct_stream_default_server: defaultServer,
+              // Phase 4b: the default-server column dropped — not saved.
               updated_at: new Date().toISOString(),
             } as Record<string, unknown> as never)
             .eq('id', 1);

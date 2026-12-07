@@ -38,17 +38,16 @@ assert.match(progressService, /currentTime: knownCurrentTime/, 'updateRuntime us
 assert.doesNotMatch(progressService, /currentTime: 0, sourceRuntimes/, 'updateRuntime does NOT create currentTime: 0');
 
 // ============================================================
-// 3. Resolver default-first: default excluded from fallback after failure (BLOCKER 5)
+// 3. Resolver no-default (Phase 4b): the default-source concept was removed
 // ============================================================
 
-// MAVP-5 Issue 6 supersession: the single-default attempt flag became the
-// ORDERED default walk — every ordered default is attempted at most once
-// via the already-attempted set (a strictly stronger no-second-attempt
-// contract that also covers the requested source itself).
+// Phase 4b: the ordered-default walk was removed — the default-source concept
+// is gone. The already-attempted set still exists (the requested source is
+// still seeded + excluded from fallback). The fallback filter is unchanged.
 assert.match(resolverService, /alreadyAttemptedSourceIds = new Set<string>\(\[config\.source\.id\]\)/, 'the already-attempted set exists (requested source seeded)');
-assert.match(resolverService, /for \(const orderedDefaultId of defaultSourceIds\) \{\s*\n\s*if \(alreadyAttemptedSourceIds\.has\(orderedDefaultId\)\) continue;/, 'ordered defaults are each attempted at most once (defaultAttempted generalised)');
-assert.match(resolverService, /alreadyAttemptedSourceIds\.add\(orderedDefaultId\);/, 'each ordered default is marked attempted BEFORE its try (a failed default never gets a second attempt)');
-assert.match(resolverService, /\.filter\(\(ranked\) => !alreadyAttemptedSourceIds\.has\(ranked\.config\.source\.id\)\)/, 'every attempted source (requested + ordered defaults) excluded from fallback after failure');
+assert.match(resolverService, /\.filter\(\(ranked\) => !alreadyAttemptedSourceIds\.has\(ranked\.config\.source\.id\)\)/, 'every attempted source (requested) excluded from fallback after failure');
+assert.doesNotMatch(resolverService, /for \(const orderedDefaultId of defaultSourceIds\)/, 'Phase 4b: the ordered-default loop is gone');
+assert.doesNotMatch(resolverService, /applyOrderedDefaultSourceOrdering/, 'Phase 4b: the default-source ordering boost is gone');
 
 // ============================================================
 // 4. Behavioral test: sourceRuntimes state machine

@@ -682,29 +682,13 @@
       serverFallbackTried = [];
     }
   }
-  // Round 36 C / Round 41/42/45 — preselect the default server on first resolve.
-  // When the source metadata carries a defaultServer hint
-  // ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidmovies' | 'moonflix'), find the first server
-  // entry whose `server` field matches (case-insensitive) and preselect it.
-  // Fall back to servers[0] when no match. Round 53 — the stored keys are
-  // 'vidvelvet' (renamed from vidstart in round 53;
-  // VidPlay/'vidplay' was deleted in round 45);
-  // the LABELS are the display names the resolver stamps on the server tags
-  // (VidVelvet).
-  const defaultServerLabels: Record<string, string> = { vidstream: 'Vidstream', vidvelvet: 'VidVelvet', vidsrc: 'Vidsrc', vidmovies: 'VidMovies', moonflix: 'VidFlix' };
-  // Round 58 (J1) — a hinted group with NO entry for THIS title (e.g. the
-  // VidVelvet default on a title VidVelvet simply does not carry) is a
-  // NORMAL MISS, never an error: preselect servers[0] SILENTLY so playback
-  // starts on a real exposed row — the failure walk and the server sheet
-  // then anchor on a selected entry, and no error card or "source
-  // unavailable" flash can ever render for the miss itself.
+  // Phase 4b (large-removal): the defaultServer hint was removed — the
+  // default-source concept is gone. The player preselects servers[0] (the
+  // first resolved server) with no preference. The resolver still exposes ALL
+  // enabled servers so the player sheet can list them; the user can switch
+  // manually from the sheet.
   $: if (source && source.sourceId === sourceIdentity && !selectedServer && servers.length > 1) {
-    const hint = source.metadata?.defaultServer;
-    const target = hint ? defaultServerLabels[hint] ?? 'Vidsrc' : '';
-    const match = target
-      ? servers.find((s) => (s.server || 'Vidsrc').toLowerCase() === target.toLowerCase())
-      : undefined;
-    selectedServer = (match ?? servers[0]).url;
+    selectedServer = servers[0].url;
   }
   // Category grouping: sources that have a categoryName are grouped under
   // a category header in the source selector. Sources without a category
@@ -4307,15 +4291,24 @@
      EXPLICIT max-height (2 × line-height) so the clamp is enforced inside
      the flex column. The list uses gap (not margin) so rows never overlap. */
   .episode-sheet .sheet-list { gap: 4px; }
-  /* FIX 1 — episode row bounded: width 100%, max-width 100%, box-sizing border-box,
-     min-width: 0, right padding so text never touches the edge. */
-  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; min-height: 0; width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; }
+  /* Phase 4a — episode row: content-driven height. No fixed height, no
+     min-height, no overflow clipping — the row is exactly as tall as its
+     own content (badge + title + overview). The list uses `gap` between
+     rows (never margins) so no text bleeds into the neighbour. */
+  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; min-height: 0; height: auto; width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; overflow: visible; }
   .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 77, 125, 0.35); background: rgba(255, 77, 125, 0.06); }
   .episode-sheet .sheet-option.episode-row:hover { opacity: 0.95; }
   .episode-still { flex: 0 0 96px; width: 96px; height: 54px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 24, 0.06); }
   .episode-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .episode-copy { min-width: 0; flex: 1 1 auto; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
-  .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-width: 100%; max-height: 2.6em; margin-top: 0; font-size: 12px; line-height: 1.3; color: var(--pg-ink-dim, #5b6573); }
+  /* Phase 4a (large-removal) — episode row sizes itself to its own content.
+     The copy column NO LONGER clips overflow (the title's own ellipsis rule
+     handles horizontal truncation on the <strong> element). The overview
+     NO LONGER has a max-height or line-clamp — it flows fully so the row
+     grows to exactly its content height. Nothing bleeds into the next row
+     because the list uses `gap` (never margins) and each row's height is
+     driven by its own scrollHeight. */
+  .episode-copy { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+  .episode-overview { display: block; max-width: 100%; margin-top: 0; font-size: 12px; line-height: 1.3; color: var(--pg-ink-dim, #5b6573); }
   @keyframes sheet-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
   /* Round 59 (K2) — the source sheet's RIGHT-side entry (the episode sheet's
      sheet-left twin) — global, because the source sheet is the right drawer

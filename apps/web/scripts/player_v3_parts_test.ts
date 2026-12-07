@@ -79,7 +79,9 @@ console.log('\n§5 — episode sheet: image cards');
   ok(/class="episode-still"/.test(shell) && /episode-still img/.test(shell), '5b. the episode row renders a still image (16:9)');
   ok(shell.includes("padStart(2, '0')}. {episode.title}"), '5c. the title format NN. Episode Title');
   ok(/episode\.airDate \? ` · \$\{formatAirDate/.test(shell), '5d. the meta row joins runtime · air date');
-  ok(/episode-overview/.test(shell) && /-webkit-line-clamp: 2/.test(shell), '5e. the 2-line episode overview (ellipsis)');
+  // Phase 4a: the episode overview no longer has a 2-line clamp — it flows
+  // fully so the row sizes itself to its own content (no clipping, no overlap).
+  ok(/episode-overview/.test(shell) && !/-webkit-line-clamp: 2/.test(shell), '5e. Phase 4a: the overview flows fully (no 2-line clamp — content-driven row height)');
   ok(/episode-row.*active.*opacity: 1/.test(shell) && /episode-row.*opacity: 0\.7/.test(shell), '5f. Fix 1 — the active episode is full opacity; the rest are dimmed at 0.7 (readable on light glass — never dark-on-dark)');
 }
 

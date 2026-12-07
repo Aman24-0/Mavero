@@ -73,9 +73,12 @@ console.log('\n§1 — J1: source auto-fallback, no dead-end errors');
   const preselectMatch = shell.match(/\$: if \(source && source\.sourceId === sourceIdentity && !selectedServer && servers\.length > 1\) \{[\s\S]*?\n  \}/);
   ok(Boolean(preselectMatch), '1a. the preselect reactive block exists');
   const preselect = preselectMatch?.[0] ?? '';
-  ok(/const target = hint \? defaultServerLabels\[hint\] \?\? 'Vidsrc' : '';/.test(preselect), '1b. the hint still maps through defaultServerLabels');
-  ok(/servers\.find\(\(s\) => \(s\.server \|\| 'Vidsrc'\)\.toLowerCase\(\) === target\.toLowerCase\(\)\)/.test(preselect), '1c. the hinted-group match lookup is unchanged');
-  ok(/selectedServer = \(match \?\? servers\[0\]\)\.url;/.test(preselect), '1d. a hinted-miss (or hintless source) preselects servers[0] — SILENTLY (no error card, no flash)');
+  // Phase 4b: the defaultServer hint was removed — the player preselects servers[0]
+  // directly (no hint mapping, no defaultServerLabels). The preselect still
+  // happens SILENTLY (no error card, no flash).
+  ok(/selectedServer = servers\[0\]\.url;/.test(preselect), '1b. Phase 4b: preselects servers[0] directly (no hint, no defaultServerLabels)');
+  ok(!/defaultServerLabels/.test(preselect), '1c. Phase 4b: the defaultServerLabels map is gone');
+  ok(!/source.metadata\?\.defaultServer/.test(preselect), '1d. Phase 4b: the hint read is gone');
   ok(!/source-unavailable/.test(preselect), '1e. the preselect path never touches an error/unavailable state');
 
   // (b) FAILURE WALK — one shared helper, called BEFORE the terminal paths.

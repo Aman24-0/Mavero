@@ -424,9 +424,11 @@ console.log('§6 structural tests — DirectStream merge source file');
   // The diagnostic line includes the VidFlix count.
   ok(mergeSrc.includes("'VidFlix:'"), '§6.8 the diagnostic line includes the VidFlix count');
 
-  // The defaultServer clamp understands 'moonflix'.
-  ok(mergeSrc.includes("defaultServerPref === 'moonflix'"), "§6.9 defaultServer clamp recognises 'moonflix'");
-  ok(mergeSrc.includes("moonflixEnabled) return 'moonflix'"), "§6.10 clamp returns 'moonflix' when enabled");
+  // Phase 4b: the defaultServer clamp was removed — the default-source concept
+  // is gone. The resolver no longer reads direct_stream_default_server or stamps
+  // defaultServer into the result. Assert the clamp is gone.
+  ok(!mergeSrc.includes('defaultServerPref'), "§6.9 defaultServer clamp is removed (Phase 4b)");
+  ok(!mergeSrc.includes("direct_stream_default_server"), "§6.10 the resolver no longer reads direct_stream_default_server");
 
   // Round 60 — the VidBox group is gone; only the moonflix key remains.
   ok(mergeSrc.includes('direct_stream_moonflix_enabled') && !mergeSrc.includes('direct_stream_vidbox_enabled'), '§6.11 the moonflix key exists and the removed vidbox key is gone');
