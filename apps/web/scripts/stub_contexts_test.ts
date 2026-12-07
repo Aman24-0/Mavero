@@ -83,13 +83,16 @@ for (const { config, file } of MAPPING_TARGETS) {
   ok(existsSync(path.join(REPO_ROOT, file)), `§3: mapping target exists: ${file}`);
 }
 
-const buildExecutor = readFileSync(path.join(REPO_ROOT, 'scripts/build_executor_function.mjs'), 'utf8');
-ok(buildExecutor.includes("path.join(repoRoot, 'scripts', 'executor-shims', 'env-dynamic-private.ts')"),
-  '§3: build_executor_function.mjs still aliases $env/dynamic/private to the executor shim');
+// Phase 2 (2026-12-08, large-removal): the adapter-build-executor was deleted
+// with the CloudStream Extension feature. build_executor_function.mjs is gone.
+// The executor-shims/env-dynamic-private.ts file SURVIVES — it is reused by
+// build_warm_function.mjs and build_livetv_scheduler_function.mjs as the
+// $env/dynamic/private alias when bundling those Netlify functions. The check
+// below verifies the shim file still exists for those consumers.
 ok(existsSync(path.join(REPO_ROOT, 'scripts/executor-shims/env-dynamic-private.ts')),
-  '§3: executor shim file exists');
+  '§3: executor shim file exists (used by warm + livetv scheduler builders)');
 
 console.log(`ok - stub_contexts: ${checks} checks passed (three distinct stub contexts + mapping table intact)`);
-if (checks !== 22) {
-  throw new Error(`expected 22 checks, saw ${checks}`);
+if (checks !== 21) {
+  throw new Error(`expected 21 checks, saw ${checks}`);
 }

@@ -16,23 +16,6 @@
     type DownloaderFilters,
   } from '$lib/shared/downloader-filters';
   import {
-    activeCloudStreamChips,
-    clearCloudStreamFilterDimension,
-    cloudStreamCodecOptions,
-    cloudStreamContainerOptions,
-    cloudStreamEpisodeContext,
-    cloudStreamLanguageOptions,
-    cloudStreamQualityOptions,
-    cloudStreamSizeOptions,
-    cloudStreamUserMessage,
-    filterCloudStreamLinks,
-    hasActiveCloudStreamFilters,
-    NO_CS_FILTERS,
-    parseCloudStreamExtensionPayload,
-    parseCloudStreamGroupsPayload,
-    type CloudStreamFilters,
-  } from '$lib/shared/cloudstream-download-view';
-  import {
     downloadActionFor,
     playActionFor,
     type CapabilityStream,
@@ -41,8 +24,6 @@
   import { selectPresentationWindow, showMoreBatch, type PresentableStream } from '$lib/shared/presentation-window';
   import { isPixeldrainUrl } from '$lib/shared/external-player';
   import type { UnifiedSourceView } from '$lib/shared/unified-downloader';
-  import { cloudStreamAudioClass } from '$lib/shared/cloudstream-download-view';
-  import type { CloudStreamDownloadLinkView, CloudStreamDownloadMediaView, CloudStreamDownloaderErrorCode } from '$lib/shared/cloudstream-types';
   import type { AudioClass } from '$lib/shared/stream-selection';
   // MAV-25 WS5 — the SHARED carousel navigation helpers (the ContentRail
   // §11 contract) for the source-chip rail's left/right controls.
@@ -60,42 +41,38 @@
   } from '$lib/shared/downloader-retry-policy';
 
   /**
-   * MAVERO DOWNLOADER — the UNIFIED source panel (FINAL TASK).
+   * MAVERO DOWNLOADER — the Stremio add-on source panel.
    *
-   * ONE user-facing downloader carrying BOTH source kinds:
+   * ONE user-facing downloader carrying Stremio add-on sources only:
    *
    *     Mavero Downloader
-   *       ├── 🟢 Add-on sources   (Stremio — /api/downloader/mavero/addon)
-   *       └── 🔵 Plugin sources   (CloudStream/Nuvio — /api/downloader/mavero2,
-   *                                permanent adapters — NEVER the Builder)
+   *       └── 🟢 Add-on sources   (Stremio — /api/downloader/mavero/addon)
    *
    * Data flow:
    *   1. mount → GET /api/downloader/mavero/sources (the merged, globally
    *      ranked source list — ONE request, no provider fetches);
    *   2. add-on chips resolve INDEPENDENTLY through the EXISTING per-addon
-   *      endpoint (progressive, per-source retry — the Phase 15/16 flow);
-   *   3. plugin chips resolve through the EXISTING ONE-BATCH mavero2
-   *      endpoint (no N+1; switching chips NEVER refetches; per-source
-   *      retry through /mavero2/extension — the CS-4 flow).
+   *      endpoint (progressive, per-source retry — the Phase 15/16 flow).
    *
    * PARTIAL SUCCESS is the contract: one failed source NEVER becomes a
    * global error — its chip shows a Failed pill + a user-readable message;
    * successful sources keep rendering their links. A failed CATALOG
-   * (add-ons or plugins unavailable) also degrades per-kind (the other
-   * kind keeps working).
+   * (add-ons unavailable) degrades honestly (the empty selector renders
+   * a recoverable state).
    *
    * GLOBAL ORDERING: the chip rail order comes EXCLUSIVELY from the
    * /sources payload positions (server-side persisted ordering data —
-   * addon:<id> + extension:<canonicalKey> in ONE namespace; never array
-   * index or insertion order).
+   * addon:<id> in ONE namespace; never array index or insertion order).
    *
-   * VISUAL LANGUAGE (task PART C): add-on chips keep the GREEN accent
-   * (--accent) of the existing Stremio panel; plugin chips use the BLUE
-   * secondary accent (--accent-2). Same chip architecture, same states
+   * VISUAL LANGUAGE (task PART C): add-on chips use the GREEN accent
+   * (--accent) of the Stremio panel. Same chip architecture, same states
    * (loading/failed/count/active), same responsive behavior.
    *
    * URL LIFETIME: resolved URLs are never persisted (no localStorage/
    * sessionStorage, no long-lived caches) — reopening re-resolves.
+   *
+   * Phase 2 (2026-12-08, large-removal): the CloudStream Extension feature
+   * was removed; the panel now shows only Stremio add-on sources.
    */
 
   // ----- Props (the SAME contract the parent DownloadSheet passed to
@@ -112,7 +89,7 @@
   // external-open anchor when absent.
   export let onOpenInSheet: ((url: string) => void) | undefined = undefined;
 
-  // ----- Local source model (the unified presentation layer) -----
+  // ----- Local source model (the presentation layer) -----
   type SourceStatus = 'loading' | 'retrying' | 'loaded' | 'empty' | 'unavailable' | 'failed';
   type UnifiedSource = {
     kind: 'addon' | 'plugin';
@@ -121,10 +98,6 @@
     position: number;
     status: SourceStatus;
     links: UnifiedLinkView[];
-    /** Plugin sources: closed-vocabulary error code (typed envelope). */
-    errorCode?: CloudStreamDownloaderErrorCode;
-    /** Plugin sources: curated server message (fallback display). */
-    errorMessage?: string;
     abort?: AbortController;
     // MAV-25 WS6 — the automatic-retry lifecycle (one retry per source
     // per logical load; the flags are created fresh on every load(), so
@@ -137,7 +110,7 @@
     hidden?: boolean;
   };
 
-  /** The normalized link shape ONE card renderer consumes (both kinds). */
+  /** The normalized link shape ONE card renderer consumes. */
   type UnifiedLinkView = {
     url: string;
     kind: 'http' | 'https' | 'hls' | 'dash' | 'p2p' | 'magnet' | 'external';
@@ -175,7 +148,6 @@
   let sourcesFailed = false;
   /** Per-kind catalog degradation flags (honest partial success). */
   let addonCatalogFailed = false;
-  let extensionCatalogFailed = false;
   let activeSourceId: string | null = null;
   /**
    * MAV-25 WS6 — visible chip-rail sources. Sources that remain failed
@@ -192,22 +164,15 @@
    */
   $: allSourcesHidden = !sourcesLoading && !sourcesFailed && sources.length > 0 && visibleSources.length === 0;
 
-  // The plugin batch carries a server media echo (episode context line).
-  let pluginMedia: CloudStreamDownloadMediaView | null = null;
-
   // Abort controllers — cancelled on destroy so no response ever lands on a
   // destroyed component (the existing panels' pattern).
   let sourcesAbort: AbortController | undefined;
-  let batchAbort: AbortController | undefined;
   const retryAborts = new Map<string, AbortController>();
 
-  // ----- Filters: per-kind state (the EXISTING models, unchanged rules) -----
-  // The add-on filter model (type/quality/size/language) applies when an
-  // ADD-ON source is active; the plugin model (quality/codec/container/
-  // language/size) applies when a PLUGIN source is active. Switching
-  // sources resets the respective filter state (the existing per-tab rule).
+  // ----- Filters: the add-on model (type/quality/size/language) applies
+  // to every source. Switching sources resets the filter state (the
+  // existing per-tab rule). -----
   let addonFilters: DownloaderFilters = { ...NO_FILTERS };
-  let pluginFilters: CloudStreamFilters = { ...NO_CS_FILTERS };
 
   let filterSheetOpen = false;
   function openFilterSheet(): void { filterSheetOpen = true; }
@@ -228,44 +193,28 @@
   // ----- Derived state -----
   $: activeSource = sources.find((source) => source.id === activeSourceId) ?? null;
   $: activeLinks = activeSource?.links ?? [];
-  $: activeIsAddon = activeSource?.kind === 'addon';
-  $: activeIsPlugin = activeSource?.kind === 'plugin';
-  // The ACTIVE kind's filtered links — the OTHER kind's filter state never
-  // applies (rule isolation preserved from the standalone panels). The
-  // generic filterStreams preserves the UnifiedLinkView type directly; the
-  // plugin filter reads only the structural fields (quality/codec/
-  // container/language/size) so the double cast is safe.
-  $: filteredLinks = activeIsAddon
-    ? filterStreams(activeLinks, addonFilters)
-    : activeIsPlugin
-      ? filterCloudStreamLinks(activeLinks as unknown as CloudStreamDownloadLinkView[], pluginFilters) as unknown as UnifiedLinkView[]
-      : [];
-  $: anyFiltersActive = activeIsAddon ? hasActiveFilters(addonFilters) : activeIsPlugin ? hasActiveCloudStreamFilters(pluginFilters) : false;
-  $: activeChips = activeIsAddon ? activeFilterChips(addonFilters) : activeIsPlugin ? activeCloudStreamChips(pluginFilters) : [];
+  // The ACTIVE kind's filtered links — the generic filterStreams preserves
+  // the UnifiedLinkView type directly.
+  $: filteredLinks = filterStreams(activeLinks, addonFilters);
+  $: anyFiltersActive = hasActiveFilters(addonFilters);
+  $: activeChips = activeFilterChips(addonFilters);
   // The episode context line (the mcd surface language): computed from the
-  // props immediately (SSR-visible for series) and refined by the plugin
-  // batch's server media echo when it lands.
-  $: episodeContext = cloudStreamEpisodeContext(pluginMedia, season, episode);
+  // season/episode props immediately (SSR-visible for series).
+  $: episodeContext = season !== undefined && episode !== undefined && season > 0 && episode > 0
+    ? `S${season}:E${episode}`
+    : undefined;
 
-  // Per-kind dynamic filter options (the existing derivation helpers —
-  // counts come from the FULL active collection, not the visible window).
-  // UnifiedLinkView is structurally FilterableStream-compatible (the add-on
-  // model); the plugin helpers read only the structural link fields.
-  $: currentTypeOptions = activeIsAddon ? typeOptions(activeLinks) : [];
-  $: currentAddonQualityOptions = activeIsAddon ? qualityOptions(activeLinks) : [];
-  $: currentAddonLanguageOptions = activeIsAddon ? languageOptions(activeLinks) : [];
-  $: currentAddonSizeOptions = activeIsAddon ? sizeOptions(activeLinks) : [];
-  $: currentQualityOptions = activeIsPlugin ? cloudStreamQualityOptions(activeLinks as unknown as CloudStreamDownloadLinkView[]) : [];
-  $: currentCodecOptions = activeIsPlugin ? cloudStreamCodecOptions(activeLinks as unknown as CloudStreamDownloadLinkView[]) : [];
-  $: currentContainerOptions = activeIsPlugin ? cloudStreamContainerOptions(activeLinks as unknown as CloudStreamDownloadLinkView[]) : [];
-  $: currentLanguageOptions = activeIsPlugin ? cloudStreamLanguageOptions(activeLinks as unknown as CloudStreamDownloadLinkView[]) : [];
-  $: currentSizeOptions = activeIsPlugin ? cloudStreamSizeOptions(activeLinks as unknown as CloudStreamDownloadLinkView[]) : [];
+  // Dynamic filter options (the existing derivation helpers — counts come
+  // from the FULL active collection, not the visible window). UnifiedLinkView
+  // is structurally FilterableStream-compatible (the add-on model).
+  $: currentTypeOptions = typeOptions(activeLinks);
+  $: currentAddonQualityOptions = qualityOptions(activeLinks);
+  $: currentAddonLanguageOptions = languageOptions(activeLinks);
+  $: currentAddonSizeOptions = sizeOptions(activeLinks);
   $: showTypeFilter = currentTypeOptions.length > 2;
-  $: showQualityFilter = (activeIsAddon ? currentAddonQualityOptions : currentQualityOptions).length > 2;
-  $: showCodecFilter = currentCodecOptions.length > 2;
-  $: showContainerFilter = currentContainerOptions.length > 2;
-  $: showLanguageFilter = (activeIsAddon ? currentAddonLanguageOptions : currentLanguageOptions).length > 2;
-  $: showSizeFilter = (activeIsAddon ? currentAddonSizeOptions : currentSizeOptions).length > 2;
+  $: showQualityFilter = currentAddonQualityOptions.length > 2;
+  $: showLanguageFilter = currentAddonLanguageOptions.length > 2;
+  $: showSizeFilter = currentAddonSizeOptions.length > 2;
 
   // Presentation window / Show More (the REUSED shared helpers).
   $: presentationResult = selectPresentationWindow(filteredLinks as unknown as PresentableStream[]);
@@ -285,21 +234,16 @@
 
   function resetActiveFilters(): void {
     addonFilters = { ...NO_FILTERS };
-    pluginFilters = { ...NO_CS_FILTERS };
   }
 
   function clearAllFilters(): void { resetActiveFilters(); }
 
   function removeFilter(dimension: 'type' | 'quality' | 'size' | 'language' | 'codec' | 'container'): void {
-    if (activeIsAddon) {
-      addonFilters = clearFilterDimension(addonFilters, dimension as 'type' | 'quality' | 'size' | 'language');
-    } else if (activeIsPlugin) {
-      pluginFilters = clearCloudStreamFilterDimension(pluginFilters, dimension as 'quality' | 'codec' | 'container' | 'language' | 'size');
-    }
+    addonFilters = clearFilterDimension(addonFilters, dimension as 'type' | 'quality' | 'size' | 'language');
   }
 
-  // Switching sources is a PURE VIEW switch — both resolution flows already
-  // hold every source's links (NO refetch). Stale filter state is reset so
+  // Switching sources is a PURE VIEW switch — the resolution flow already
+  // holds every source's links (NO refetch). Stale filter state is reset so
   // it cannot hide all links on the new source (the existing rule).
   function selectSource(id: string): void {
     if (id !== activeSourceId) resetActiveFilters();
@@ -437,8 +381,8 @@
    * MAV-25 WS6 — applies the ONE authoritative automatic-retry decision
    * to a settled source, hides it when its budget is spent without
    * valid links, and keeps the active selection valid. Diagnostics are
-   * structured (kind/id/status/errorCode/attempt count) and NEVER carry
-   * URLs, tokens, playback secrets or response payloads.
+   * structured (kind/id/status/attempt count) and NEVER carry URLs,
+   * tokens, playback secrets or response payloads.
    */
   function evaluateSourcePolicy(sourceId: string): void {
     const source = sources.find((candidate) => candidate.id === sourceId);
@@ -456,7 +400,6 @@
         kind: source.kind,
         id: source.id,
         status: source.status,
-        errorCode: source.errorCode,
         autoRetryDone: source.autoRetryDone === true,
       });
       source.hidden = true;
@@ -476,12 +419,12 @@
   }
 
   // MAV-25 WS6 — the bounded automatic-retry scheduler. Resolutions
-  // land asynchronously (per-addon fetches + the ONE plugin batch), so
-  // the scheduler re-plans from the CURRENT source states and drains
-  // the queue AUTO_RETRY_CONCURRENCY sources at a time — never an
-  // unbounded burst of requests. The retryQueued flag is set BEFORE
-  // awaiting so a re-entrant plan can never double-schedule the same
-  // source/logical load.
+  // land asynchronously (per-addon fetches), so the scheduler re-plans
+  // from the CURRENT source states and drains the queue
+  // AUTO_RETRY_CONCURRENCY sources at a time — never an unbounded burst
+  // of requests. The retryQueued flag is set BEFORE awaiting so a
+  // re-entrant plan can never double-schedule the same source/logical
+  // load.
   let retryDrainActive = false;
   /** MAV-25 WS6 — set on destroy so the scheduler never starts new work. */
   let componentDestroyed = false;
@@ -514,15 +457,9 @@
     // Spend the budget FIRST — a re-entrant scan can never re-arm it.
     source.autoRetryDone = true;
     source.status = 'retrying';
-    source.errorCode = undefined;
-    source.errorMessage = undefined;
     sources = [...sources];
     try {
-      if (source.kind === 'addon') {
-        await resolveAddonSource(source);
-      } else {
-        await resolvePluginExtension(source);
-      }
+      await resolveAddonSource(source);
     } finally {
       sources = sources.map((candidate) =>
         candidate.id === sourceId ? { ...candidate, retryQueued: false } : candidate,
@@ -535,13 +472,9 @@
 
   /**
    * The honest per-source failure message — the SAME vocabulary the
-   * standalone panels use: add-on unavailability is plain English; plugin
-   * failures carry the closed error code through cloudStreamUserMessage.
+   * standalone panel uses: add-on unavailability is plain English.
    */
   function activeSourceErrorMessage(source: UnifiedSource): string {
-    if (source.kind === 'plugin') {
-      return cloudStreamUserMessage(source.errorCode ?? 'INTERNAL_ERROR', source.errorMessage);
-    }
     return `${source.name} is unavailable.`;
   }
 
@@ -553,7 +486,7 @@
   }
 
   // ----- Client-side fetch deadlines (safety nets sized above the server
-  // budgets — the MaveroCloudStreamDownload pattern) -----
+  // budgets) -----
   const SOURCES_FETCH_TIMEOUT_MS = 20_000;
   const RESOLVE_FETCH_TIMEOUT_MS = 45_000;
 
@@ -603,26 +536,10 @@
     };
   }
 
-  /** Normalizes a plugin link into the unified link shape. */
-  function pluginLinkToLink(link: CloudStreamDownloadLinkView): UnifiedLinkView {
-    return {
-      url: link.url,
-      kind: link.kind,
-      quality: link.quality ?? 'auto',
-      codec: link.codec ?? 'unknown',
-      audio: cloudStreamAudioClass(link),
-      container: link.container,
-      filename: link.filename ?? link.sourceName,
-      sizeBytes: link.sizeBytes,
-      audioLanguages: link.audioLanguages,
-      host: link.host,
-    };
-  }
-
   /**
-   * STEP 1 — the merged, globally ranked source list. Add-on and plugin
-   * sources arrive interleaved with their global positions; resolution
-   * state starts at 'loading' for every source.
+   * STEP 1 — the merged, globally ranked source list. Add-on sources
+   * arrive with their global positions; resolution state starts at
+   * 'loading' for every source.
    */
   async function loadSources(): Promise<void> {
     sourcesAbort?.abort();
@@ -631,7 +548,6 @@
     sourcesLoading = true;
     sourcesFailed = false;
     addonCatalogFailed = false;
-    extensionCatalogFailed = false;
     try {
       const { response, timedOut } = await fetchWithTimeout(
         `/api/downloader/mavero/sources?${buildParams().toString()}`,
@@ -646,7 +562,7 @@
         return;
       }
       const raw: unknown = await response.json().catch(() => null);
-      const payload = raw as { ok?: boolean; sources?: UnifiedSourceView[]; addonCatalogFailed?: boolean; extensionCatalogFailed?: boolean } | null;
+      const payload = raw as { ok?: boolean; sources?: UnifiedSourceView[]; addonCatalogFailed?: boolean } | null;
       if (!response.ok || !payload?.ok || !Array.isArray(payload.sources)) throw new Error('unavailable');
       sources = payload.sources.map((source) => ({
         kind: source.kind,
@@ -657,7 +573,6 @@
         links: [],
       }));
       addonCatalogFailed = payload.addonCatalogFailed === true;
-      extensionCatalogFailed = payload.extensionCatalogFailed === true;
       activeSourceId = defaultSourceId(sources);
     } catch (error) {
       if (abort.signal.aborted) return;
@@ -671,7 +586,7 @@
   }
 
   /**
-   * STEP 2a — ONE add-on source resolution (the EXISTING per-addon
+   * STEP 2 — ONE add-on source resolution (the EXISTING per-addon
    * progressive flow: independent fetch, per-source abort + retry, a failed
    * add-on never resets the others).
    *
@@ -739,171 +654,23 @@
     }
   }
 
-  /**
-   * STEP 2b — the plugin BATCH (the EXISTING CS-4 flow: ONE request resolves
-   * every plugin source; switching chips NEVER refetches; partial failures
-   * surface per-source).
-   */
-  async function resolvePluginBatch(): Promise<void> {
-    if (sources.every((source) => source.kind !== 'plugin')) return;
-    batchAbort?.abort();
-    const abort = new AbortController();
-    batchAbort = abort;
-    try {
-      const { response, timedOut } = await fetchWithTimeout(
-        `/api/downloader/mavero2?${buildParams().toString()}`,
-        abort.signal,
-        RESOLVE_FETCH_TIMEOUT_MS,
-      );
-      if (abort.signal.aborted) return;
-      if (timedOut) {
-        sources = sources.map((source) =>
-          source.kind === 'plugin' && source.status === 'loading'
-            ? { ...source, status: 'failed' as SourceStatus, errorCode: 'PROVIDER_TIMEOUT' as CloudStreamDownloaderErrorCode, links: [] }
-            : source,
-        );
-        return;
-      }
-      const raw: unknown = await response.json().catch(() => null);
-      const parsed = parseCloudStreamGroupsPayload(raw);
-      if (parsed.kind === 'error') {
-        sources = sources.map((source) =>
-          source.kind === 'plugin' && source.status === 'loading'
-            ? { ...source, status: 'failed' as SourceStatus, errorCode: parsed.code, errorMessage: parsed.message, links: [] }
-            : source,
-        );
-        return;
-      }
-      applyPluginGroups(parsed.value.groups);
-      if (parsed.value.media !== null) pluginMedia = parsed.value.media;
-      activeSourceId = defaultSourceId(sources);
-    } catch (error) {
-      if (abort.signal.aborted) return;
-      sources = sources.map((source) =>
-        source.kind === 'plugin' && source.status === 'loading'
-          ? { ...source, status: 'failed' as SourceStatus, errorCode: 'NETWORK_ERROR' as CloudStreamDownloaderErrorCode, links: [] }
-          : source,
-      );
-      console.warn('[MaveroDownloader] plugin batch failed', error);
-    } finally {
-      // MAV-25 WS6 — the plugin path has NO server-side retry layer, so
-      // failed/empty plugin sources qualify for the policy's single
-      // automatic retry through the bounded scheduler (per-extension
-      // requests, AUTO_RETRY_CONCURRENCY at a time).
-      pumpAutoRetryScheduler();
-    }
-  }
-
-  /** Applies plugin batch groups to the matching sources (by extension id). */
-  function applyPluginGroups(groups: Array<{ extensionId: string; extensionName?: string; status?: string; links?: (CloudStreamDownloadLinkView | null | undefined)[]; errorCode?: CloudStreamDownloaderErrorCode; errorMessage?: string }>): void {
-    const byId = new Map(groups.map((group) => [group.extensionId, group]));
-    sources = sources.map((source) => {
-      if (source.kind !== 'plugin') return source;
-      const group = byId.get(source.id);
-      if (!group) return source;
-      const status: SourceStatus = group.status === 'loaded' ? 'loaded' : group.status === 'empty' ? 'empty' : group.status === 'failed' ? 'failed' : 'loading';
-      return {
-        ...source,
-        status,
-        // MAV-25 WS6 normalization: malformed/null/blank-URL entries are
-        // ignored (never surfaced, never counted); legitimate links and
-        // their metadata are preserved verbatim.
-        links: (group.links ?? [])
-          .filter((link): link is CloudStreamDownloadLinkView => Boolean(link) && typeof link === 'object')
-          .map(pluginLinkToLink)
-          .filter((link) => typeof link.url === 'string' && link.url.trim().length > 0),
-        errorCode: group.errorCode,
-        errorMessage: group.errorMessage,
-      };
-    });
-  }
-
-  /**
-   * MAV-25 WS6 — the shared per-extension plugin resolution used by BOTH
-   * the manual per-source retry and the automatic policy retry. `mode`
-   * only controls the presented status label ('loading' for a manual
-   * attempt, 'retrying' for the automatic one); the request, abort
-   * bookkeeping and error mapping are identical. A manual retry ALSO
-   * spends the automatic budget (autoRetryDone is set by the caller
-   * where required) so a manual + automatic stacking can never exceed
-   * the policy's one-retry-per-source contract.
-   */
-  async function resolvePluginExtension(source: UnifiedSource, mode: 'manual' | 'auto' = 'manual'): Promise<void> {
-    retryAborts.get(source.id)?.abort();
-    const abort = new AbortController();
-    retryAborts.set(source.id, abort);
-    sources = sources.map((candidate) =>
-      candidate.id === source.id
-        ? { ...candidate, status: (mode === 'auto' ? 'retrying' : 'loading') as SourceStatus, links: [], errorCode: undefined, errorMessage: undefined }
-        : candidate,
-    );
-    const params = buildParams();
-    params.set('extensionId', source.id);
-    try {
-      const { response, timedOut } = await fetchWithTimeout(
-        `/api/downloader/mavero2/extension?${params.toString()}`,
-        abort.signal,
-        RESOLVE_FETCH_TIMEOUT_MS,
-      );
-      if (abort.signal.aborted) return;
-      if (timedOut) {
-        markPluginSourceFailed(source.id, 'PROVIDER_TIMEOUT');
-        return;
-      }
-      const raw: unknown = await response.json().catch(() => null);
-      const parsed = parseCloudStreamExtensionPayload(raw);
-      if (parsed.kind === 'error') {
-        markPluginSourceFailed(source.id, parsed.code, parsed.message);
-        return;
-      }
-      applyPluginGroups([parsed.value.group]);
-    } catch (error) {
-      if (abort.signal.aborted) return;
-      markPluginSourceFailed(source.id, 'NETWORK_ERROR');
-      console.warn('[MaveroDownloader] plugin retry failed', source.id, error);
-    } finally {
-      retryAborts.delete(source.id);
-    }
-  }
-
   /** Per-source retry — ONLY the failing source is re-resolved. */
   async function retrySource(source: UnifiedSource): Promise<void> {
     if (source.status === 'loading' || source.status === 'retrying') return;
-    if (source.kind === 'addon') {
-      // MAV-25 WS6: a manual retry spends the automatic budget too —
-      // the total attempts per logical load stay initial + one.
-      source.autoRetryDone = true;
-      source.status = 'retrying';
-      await resolveAddonSource(source);
-      return;
-    }
-    // MAV-25 WS6: same budget rule for plugin sources.
+    // MAV-25 WS6: a manual retry spends the automatic budget too —
+    // the total attempts per logical load stay initial + one.
     source.autoRetryDone = true;
-    await resolvePluginExtension(source, 'manual');
-    // Policy evaluation: the manual retry either restored valid links
-    // (keep) or exhausted the source's attempts (hide).
-    evaluateSourcePolicy(source.id);
-    pumpAutoRetryScheduler();
-  }
-
-  function markPluginSourceFailed(id: string, code: CloudStreamDownloaderErrorCode, message?: string): void {
-    sources = sources.map((source) =>
-      source.id === id
-        ? { ...source, status: 'failed' as const, errorCode: code, errorMessage: message, links: [] }
-        : source,
-    );
+    source.status = 'retrying';
+    await resolveAddonSource(source);
   }
 
   async function load(): Promise<void> {
     await loadSources();
     if (sourcesAbort?.signal.aborted) return;
-    // Fire BOTH resolution engines in parallel — the add-on per-source
-    // fetches and the ONE plugin batch. Partial success per source.
+    // Fire the per-source add-on resolutions in parallel. Partial success
+    // per source.
     for (const source of sources) {
-      if (source.kind === 'addon') void resolveAddonSource(source);
-    }
-    if (sources.some((source) => source.kind === 'plugin')) {
-      void resolvePluginBatch();
+      void resolveAddonSource(source);
     }
     // MAV-25 WS6 — the bounded automatic-retry scheduler. It re-plans
     // from the live source states as resolutions land; a batch that
@@ -914,7 +681,7 @@
     pumpAutoRetryScheduler();
   }
 
-  /** Full retry — sources + both engines (manual only; never automatic). */
+  /** Full retry — sources + resolutions (manual only; never automatic). */
   function retryAll(): void {
     if (sourcesLoading) return;
     void load();
@@ -993,10 +760,9 @@
 
   onDestroy(() => {
     // Cancel every in-flight request so no response ever applies to a
-    // destroyed panel (provider switching unmounts the unified panel).
+    // destroyed panel (provider switching unmounts the panel).
     componentDestroyed = true;
     sourcesAbort?.abort();
-    batchAbort?.abort();
     for (const source of sources) source.abort?.abort();
     for (const abort of retryAborts.values()) abort.abort();
     retryAborts.clear();
@@ -1009,7 +775,7 @@
   <!-- Compact instruction block (the Phase 18 surface language — NO
        redundant heading; the parent DownloadSheet shows the title). -->
   <div class="mud-instructions">
-    <p>Add-on and plugin sources — use Download, Play or Share on any link.</p>
+    <p>Add-on sources — use Download, Play or Share on any link.</p>
     <div class="mud-instructions-side">
       {#if episodeContext}
         <span class="mud-context" title={episodeContext}>{episodeContext}</span>
@@ -1052,9 +818,6 @@
     {#if addonCatalogFailed}
       <p class="mud-hint">Stremio add-ons are temporarily unavailable.</p>
     {/if}
-    {#if extensionCatalogFailed}
-      <p class="mud-hint">CloudStream/Nuvio sources are temporarily unavailable.</p>
-    {/if}
   {:else}
     <!-- MAV-25 WS6 — policy step 5: every source failed/stayed empty
          after its ONE automatic retry. A clear, recoverable state
@@ -1067,14 +830,12 @@
         <button type="button" class="mud-retry" onclick={retryAll}><RotateCw size={11} /> Retry</button>
       </div>
     {:else}
-    <!-- THE unified source chip rail — green = Stremio add-on, blue =
-         CloudStream/Nuvio plugin (task PART C). Order = the global
-         positions from the /sources payload (persisted ordering data,
-         never array identity). Counts: add-on sources show their full
-         stream count; plugin sources show non-external links (the
-         existing panels' per-kind counting rules). MAV-25 WS6: sources
-         that stayed failed/empty after their automatic retry are hidden
-         from this rail. -->
+    <!-- THE source chip rail — green = Stremio add-on (task PART C).
+         Order = the global positions from the /sources payload
+         (persisted ordering data, never array identity). Counts: add-on
+         sources show their full stream count. MAV-25 WS6: sources that
+         stayed failed/empty after their automatic retry are hidden from
+         this rail. -->
     <!-- MAV-25 WS5 — the wrap hosts the shared edge-aligned navigation
          arrows for the chip row: visible on desktop/TV pointer surfaces,
          disabled at the actual scroll ends, hidden on ≤640px phones.
@@ -1103,21 +864,20 @@
         {#each visibleSources as source (source.id)}
           <button
             class="mud-tab"
-            class:plugin={source.kind === 'plugin'}
             class:active={source.id === activeSourceId}
             type="button"
             role="tab"
             aria-selected={source.id === activeSourceId}
             onclick={() => selectSource(source.id)}
           >
-            <span class="mud-tab-kind" aria-hidden="true" title={source.kind === 'plugin' ? 'CloudStream/Nuvio plugin' : 'Stremio add-on'}></span>
+            <span class="mud-tab-kind" aria-hidden="true" title="Stremio add-on"></span>
             <span class="mud-tab-name">{source.name}</span>
             {#if source.status === 'loading' || source.status === 'retrying'}
               <span class="mud-tab-state loading" role="status"><span class="mud-tab-spin"><Loader2 size={9} /></span></span>
             {:else if source.status === 'unavailable' || source.status === 'failed'}
               <span class="mud-tab-state failed" role="status">Failed</span>
             {:else if (source.status === 'loaded' || source.status === 'empty') && source.links.length > 0}
-              <span class="mud-tab-state ok" class:plugin={source.kind === 'plugin'} role="status">{source.kind === 'plugin' ? source.links.filter((link) => link.kind !== 'external').length : source.links.length}</span>
+              <span class="mud-tab-state ok" role="status">{source.links.length}</span>
             {:else}
               <span class="mud-tab-state" role="status">0</span>
             {/if}
@@ -1126,7 +886,7 @@
       </div>
     </div>
 
-    <!-- Per-kind catalog degradation notices (honest partial success). -->
+    <!-- Per-kind catalog degradation notice (honest partial success). -->
     {#if addonCatalogFailed && sources.every((source) => source.kind !== 'addon')}
       <div class="mud-state mud-state-error" role="status">
         <AlertTriangle size={14} />
@@ -1134,15 +894,8 @@
         <button type="button" class="mud-retry" onclick={retryAll}><RotateCw size={11} /> Retry</button>
       </div>
     {/if}
-    {#if extensionCatalogFailed && sources.every((source) => source.kind !== 'plugin')}
-      <div class="mud-state mud-state-error" role="status">
-        <AlertTriangle size={14} />
-        <span>CloudStream sources are unavailable right now.</span>
-        <button type="button" class="mud-retry" onclick={retryAll}><RotateCw size={11} /> Retry</button>
-      </div>
-    {/if}
 
-    <!-- Compact filter bar — "X links + Filters" (both kinds). -->
+    <!-- Compact filter bar — "X links + Filters". -->
     {#if activeSource && activeLinks.length > 0}
       <div class="mud-filter-bar">
         <span class="mud-filter-count">
@@ -1241,7 +994,7 @@
             <article class="mud-row" role="listitem" aria-label={`${linkDetail(link) ?? kindLabel(link.kind)} · ${transportLabel(link.kind)}`}>
               <div class="mud-row-main">
                 <div class="mud-row-header">
-                  <span class="mud-kind" class:plugin={activeIsPlugin} title={kindLabel(link.kind)} aria-hidden="true">
+                  <span class="mud-kind" title={kindLabel(link.kind)} aria-hidden="true">
                     <KindIcon size={13} />
                   </span>
                   {#if linkDetail(link)}
@@ -1414,53 +1167,33 @@
   }}
 />
 
-<!-- Grouped multi-dimensional Filter Sheet. The sections derive per active
-     source kind: the add-on model (TYPE/QUALITY/AUDIO/SIZE) or the plugin
-     model (QUALITY/CODEC/CONTAINER/AUDIO/SIZE) — the EXISTING rules. -->
+<!-- Grouped multi-dimensional Filter Sheet. The sections use the add-on
+     model (TYPE/QUALITY/AUDIO/SIZE) — the EXISTING rules. -->
 <DownloaderFilterSheet
   open={filterSheetOpen}
-  sections={activeIsAddon ? [
+  sections={[
     { dimension: 'type', heading: 'TYPE', options: currentTypeOptions, visible: showTypeFilter },
     { dimension: 'quality', heading: 'QUALITY', options: currentAddonQualityOptions, visible: true },
     { dimension: 'language', heading: 'AUDIO', options: currentAddonLanguageOptions, visible: true },
     { dimension: 'size', heading: 'SIZE', options: currentAddonSizeOptions, visible: true },
-  ] : [
-    { dimension: 'quality', heading: 'QUALITY', options: currentQualityOptions, visible: showQualityFilter },
-    { dimension: 'codec', heading: 'CODEC', options: currentCodecOptions, visible: showCodecFilter },
-    { dimension: 'container', heading: 'CONTAINER', options: currentContainerOptions, visible: showContainerFilter },
-    { dimension: 'language', heading: 'AUDIO', options: currentLanguageOptions, visible: showLanguageFilter },
-    { dimension: 'size', heading: 'SIZE', options: currentSizeOptions, visible: showSizeFilter },
   ]}
-  selected={activeIsAddon ? { type: addonFilters.type, quality: addonFilters.quality, language: addonFilters.language, size: addonFilters.size } : { quality: pluginFilters.quality, codec: pluginFilters.codec, container: pluginFilters.container, language: pluginFilters.language, size: pluginFilters.size }}
+  selected={{ type: addonFilters.type, quality: addonFilters.quality, language: addonFilters.language, size: addonFilters.size }}
   onApply={(applied) => {
-    if (activeIsAddon) {
-      addonFilters = {
-        type: (applied.type as DownloaderFilters['type']) || 'all',
-        quality: applied.quality || 'all',
-        language: (applied.language as DownloaderFilters['language']) || 'all',
-        size: (applied.size as DownloaderFilters['size']) || 'all',
-      };
-    } else if (activeIsPlugin) {
-      pluginFilters = {
-        quality: (applied.quality as CloudStreamFilters['quality']) || 'all',
-        codec: (applied.codec as CloudStreamFilters['codec']) || 'all',
-        container: (applied.container as CloudStreamFilters['container']) || 'all',
-        language: (applied.language as CloudStreamFilters['language']) || 'all',
-        size: (applied.size as CloudStreamFilters['size']) || 'all',
-      };
-    }
+    addonFilters = {
+      type: (applied.type as DownloaderFilters['type']) || 'all',
+      quality: applied.quality || 'all',
+      language: (applied.language as DownloaderFilters['language']) || 'all',
+      size: (applied.size as DownloaderFilters['size']) || 'all',
+    };
     closeFilterSheet();
   }}
   onClose={closeFilterSheet}
 />
 
 <style>
-  /* Mavero Unified Downloader — the same visual language as the existing
-     Stremio (mad-*) and CloudStream (mcd-*) panels: dark surfaces, pill
-     chips, structured badges, accent treatments. The ONE deliberate
-     distinction (task PART C): add-on chips keep the GREEN primary accent
-     (--accent); plugin chips use the BLUE secondary accent (--accent-2).
-     Both accents are existing design-system tokens — no new palette. */
+  /* Mavero Downloader — the same visual language as the existing Stremio
+     (mad-*) panels: dark surfaces, pill chips, structured badges, accent
+     treatments. Add-on chips use the GREEN primary accent (--accent). */
   .mud {
     display: flex;
     flex-direction: column;
@@ -1486,7 +1219,7 @@
   .mud-retry:hover { border-color: var(--accent); color: var(--accent); }
   .mud-spin { display: inline-flex; animation: mud-spin 0.9s linear infinite; }
 
-  /* ===== THE unified chip rail (task PART C) ===== */
+  /* ===== The chip rail ===== */
   /* MAV-25 WS5 — the wrap hosts the shared navigation arrows OUTSIDE the
      chip scrollport (the ContentRail §11 edge-overlay composition).
      Hidden on ≤640px phones: native touch scrolling stays the primary
@@ -1518,22 +1251,13 @@
   .mud-tab:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   /* GREEN = Stremio Add-on (the existing .mad-tab.active treatment). */
   .mud-tab.active { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
-  /* BLUE = CloudStream/Nuvio plugin — the secondary accent, structurally
-     identical treatment. Checked AFTER .active so the plugin accent wins
-     whenever the chip is a plugin (both hover and active states). */
-  .mud-tab.plugin { border-color: var(--color-secondary-soft); }
-  .mud-tab.plugin:hover { border-color: var(--accent-2); color: var(--ink); }
-  .mud-tab.plugin:focus-visible { outline: none; border-color: var(--accent-2); box-shadow: 0 0 0 2px var(--accent-2-soft); }
-  .mud-tab.plugin.active { border-color: var(--accent-2); color: var(--ink); background: var(--accent-2-soft); }
   /* The kind dot: a 6px accent marker inside every chip — green for
-     add-ons, blue for plugins. Color reinforces the rail at a glance
-     without changing chip structure. */
+     add-ons. Color reinforces the rail at a glance without changing
+     chip structure. */
   .mud-tab-kind { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); flex: 0 0 auto; }
-  .mud-tab.plugin .mud-tab-kind { background: var(--accent-2); }
   .mud-tab-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mud-tab-state { min-width: 16px; border-radius: 999px; background: var(--color-border-strong); color: var(--muted); padding: 1px 5px; font-size: 0.52rem; font-weight: 700; text-align: center; display: inline-flex; align-items: center; justify-content: center; }
   .mud-tab-state.ok { color: var(--accent); }
-  .mud-tab-state.ok.plugin { color: var(--accent-2); }
   .mud-tab-state.failed { color: var(--color-warning); }
   .mud-tab-state.loading { background: transparent; padding: 1px 2px; }
   .mud-tab-spin { display: grid; place-items: center; animation: mud-spin 0.9s linear infinite; }
@@ -1553,16 +1277,14 @@
   .mud-clear:hover { border-color: var(--accent); color: var(--accent); }
   .mud-clear:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 
-  /* Link cards (the shared structural language of mad-row / mcd-row). */
+  /* Link cards (the shared structural language of mad-row). */
   .mud-list { display: flex; flex-direction: column; gap: 5px; }
   .mud-row { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--color-surface-elevated); }
   .mud-row:hover { border-color: var(--line-strong); }
   .mud-row:focus-within { border-color: var(--accent); box-shadow: var(--glow-primary); }
-  .mud-row:focus-within.plugin-card { border-color: var(--accent-2); box-shadow: var(--glow-secondary); }
   .mud-row-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
   .mud-row-header { display: flex; flex-direction: row; align-items: center; gap: 6px; min-width: 0; }
   .mud-kind { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); flex: 0 0 auto; }
-  .mud-kind.plugin { background: var(--accent-2-soft); color: var(--accent-2); }
   .mud-row-detail { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.62rem; font-weight: 600; color: var(--ink); }
   .mud-row-detail-fallback { color: var(--ink-soft); font-weight: 500; }
   .mud-transport { display: inline-flex; align-items: center; border: 1px solid var(--color-secondary-soft); border-radius: 4px; background: var(--color-secondary-soft); color: var(--accent-2); padding: 1px 5px; font-size: 0.48rem; font-weight: 700; white-space: nowrap; flex: 0 0 auto; }

@@ -50,7 +50,7 @@ if (!DESCRIPTORS.has(cron) && !FIVE_FIELD.test(cron)) {
 
 // esbuild is a transitive dependency (via vite) in pnpm's strict layout —
 // resolve it from vite's own module context (the established generator
-// pattern; see scripts/build_executor_function.mjs).
+// pattern, shared with build_warm_function.mjs).
 const requireFromRepo = createRequire(import.meta.url);
 const requireFromVite = createRequire(requireFromRepo.resolve('vite'));
 const esbuild = requireFromVite('esbuild');

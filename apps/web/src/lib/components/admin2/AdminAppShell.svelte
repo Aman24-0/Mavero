@@ -141,7 +141,7 @@
         { id: 'feature-control', label: 'Feature Control', href: '/admin/system/feature-control', icon: Layers, matchPrefix: '/admin/system/feature-control' },
         { id: 'livetv', label: 'Live TV', href: '/admin/system/livetv', icon: Tv, matchPrefix: '/admin/system/livetv' },
         { id: 'downloads', label: 'Downloads', href: '/admin/system/downloads', icon: Download, matchPrefix: '/admin/system/downloads' },
-        { id: 'integrations', label: 'Add-ons & Extensions', href: '/admin/system/integrations', icon: Puzzle, matchPrefix: '/admin/system/integrations' },
+        { id: 'integrations', label: 'Add-ons', href: '/admin/system/integrations', icon: Puzzle, matchPrefix: '/admin/system/integrations' },
         // 2026-12-02 — notifications are pushed from here (More sheet + sidebar).
         { id: 'notifications', label: 'Notifications', href: '/admin/notifications', icon: Bell, matchPrefix: '/admin/notifications' },
       ]

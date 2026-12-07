@@ -103,7 +103,7 @@
             <a class="a2-metric-card" href="/admin/system/integrations">
               <div class="a2-metric-icon"><Puzzle size={18} /></div>
               <div class="a2-metric-value">{data.addonsOverview.addonCount}</div>
-              <div class="a2-metric-label">Add-ons & Extensions</div>
+              <div class="a2-metric-label">Add-ons</div>
               <div class="a2-metric-status">{data.addonsOverview.enabledCount} enabled</div>
             </a>
           {/if}

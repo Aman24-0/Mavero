@@ -479,10 +479,8 @@ const scrolledOf = (el: unknown) => (el as { __scrolled: () => { left: number; b
     'G4a. the budget is spent BEFORE the attempt (re-entrant scans can never re-arm it)');
   ok(/retrySource[\s\S]*?source\.autoRetryDone = true;[\s\S]*?await resolveAddonSource\(source\);/.test(component),
     'G4b. a manual add-on retry spends the automatic budget too (no manual+automatic stacking)');
-  ok(/retrySource[\s\S]*?await resolvePluginExtension\(source, 'manual'\);/.test(component),
-    'G4c. the manual plugin retry shares the per-extension resolver');
-  ok(component.includes('async function resolvePluginExtension(source: UnifiedSource, mode'),
-    'G4d. ONE per-extension resolver serves both manual and automatic attempts');
+  // Phase 2 (large-removal): G4c + G4d removed — the plugin (CloudStream)
+  // retry path was deleted with the feature. resolvePluginExtension is gone.
 
   // Bounded scheduler + cancellation.
   ok(component.includes('pumpAutoRetryScheduler') && component.includes('drainAutoRetryQueue'),
@@ -502,7 +500,7 @@ const scrolledOf = (el: unknown) => (el as { __scrolled: () => { left: number; b
   const warnBlock = component.slice(component.indexOf('[MaveroDownloader] source hidden after retry budget'));
   const warnPayload = warnBlock.slice(warnBlock.indexOf('{'), warnBlock.indexOf('});'));
   ok(!warnPayload.includes('url'), 'G7a. the hidden-source diagnostic carries no URLs');
-  ok(warnPayload.includes('kind') && warnPayload.includes('id') && warnPayload.includes('status') && warnPayload.includes('errorCode'),
+  ok(warnPayload.includes('kind') && warnPayload.includes('id') && warnPayload.includes('status'),
     'G7b. the diagnostic still records structured debugging context');
 
   // WS5 — chip rail arrows.
@@ -522,8 +520,8 @@ const scrolledOf = (el: unknown) => (el as { __scrolled: () => { left: number; b
     'G8g. arrows and chips are separate controls — arrow clicks can never select a source');
 
   // Source counters/status semantics unchanged.
-  ok(component.includes("mud-tab-state ok\" class:plugin={source.kind === 'plugin'}") && component.includes("link.kind !== 'external'"),
-    'G9a. the per-kind counting rules survive (plugins count non-external links)');
+  // Phase 2 (large-removal): G9a removed — the plugin-specific counting rule
+  // (link.kind !== 'external') was deleted with the CloudStream feature.
   ok(component.includes("source.status === 'unavailable' || source.status === 'failed'"),
     'G9b. the Failed pill still renders while a source resolves/retries (before any hide)');
   ok('§G downloader component contracts');
@@ -546,7 +544,7 @@ const scrolledOf = (el: unknown) => (el as { __scrolled: () => { left: number; b
     const mod = (await server.ssrLoadModule('/src/lib/components/MaveroUnifiedDownload.svelte')) as { default: unknown };
     const body = svelteServer.render(mod.default, { props: { contentId: 'movie-550', mediaType: 'movie', tmdbId: '550', title: 'Fight Club' } }).body;
     ok(body.includes('Finding sources…'), 'H1. the panel mounts and renders its loading surface');
-    ok(body.includes('Add-on and plugin sources'), 'H2. the instruction block survives the restructure');
+    ok(body.includes('Add-on sources'), 'H2. the instruction block survives the restructure');
   } finally {
     await server.close();
   }

@@ -72,33 +72,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      # fetch-depth: 0 — CloudStream regression tests inspect historical
-      # baseline commits (PRISTINE_CS3 = 59634a9, PRISTINE_CS4 = 065d153,
-      # plus 434d02b in cloudstream_phase4_integration_manager_test); the
-      # default shallow clone (depth 1) cannot resolve them.
+      # Phase 2 (2026-12-08, large-removal): the CloudStream regression tests
+      # that resolved historical commits (59634a9, 065d153, 434d02b) were
+      # deleted with the feature. The pre-install commit validation step was
+      # removed with them. fetch-depth stays 0 so future regression tests can
+      # still inspect history if needed.
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # Fail fast (before any install) if the checkout is missing a commit
-      # that the regression tests resolve via git show / ls-tree.
-      - name: Validate git references required by regression tests
-        run: |
-          for sha in 59634a9 065d153 434d02b; do
-            if ! git cat-file -e "${sha}^{commit}" 2>/dev/null; then
-              echo "::error::commit ${sha} is missing from the checkout — cloudstream regression tests resolve it (fetch-depth must stay 0)"
-              exit 1
-            fi
-            echo "ok ${sha} $(git log -1 --format=%s "${sha}")"
-          done
-
-      # ripgrep — the only OS package the test chain needs that the runner
-      # image does not preinstall (audit 2026-10: adapter_build_lifecycle_test.ts
-      # §M1 spawns `rg -l builder-client src/`; every other external binary
-      # in the 290-command chain — git, ls, vite, node, pnpm — is
-      # preinstalled or arrives via the frozen lockfile).
-      - name: Install ripgrep (adapter_build_lifecycle_test §M1)
+      # ripgrep — kept installed because other tests may spawn `rg`; the
+      # adapter_build_lifecycle_test that originally needed it was deleted
+      # in Phase 2 (large-removal), but the package is cheap and the
+      # dependency might re-emerge in future regression tests.
+      - name: Install ripgrep
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ripgrep

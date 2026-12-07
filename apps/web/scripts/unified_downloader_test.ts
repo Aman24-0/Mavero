@@ -375,7 +375,8 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
   const rawSource = read('src/routes/api/downloader/mavero/sources/+server.ts');
   const source = rawSource.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   ok(source.includes('listAddonDownloadTargets'), 'C4: the endpoint COMPOSES the existing add-on tabs service (no second engine)');
-  ok(source.includes('listCloudStreamDownloadTabs'), 'C4: the endpoint COMPOSES the existing CloudStream tabs service (permanent adapters, unchanged)');
+  // Phase 2 (large-removal): the CloudStream tabs service assertion was
+  // removed — listCloudStreamDownloadTabs is gone with the feature.
   ok(source.includes('rankUnifiedSources'), 'C4: the endpoint merges through the shared pure ranking function');
   ok(source.includes('getGlobalSourceOrder'), 'C4: the endpoint reads the persisted global ordering');
   ok(!/builder/i.test(source) && !/PRIVATE_ADAPTER_BUILDER/.test(source), 'C4: the endpoint NEVER references the Adapter Builder (runtime independence)');
@@ -390,22 +391,16 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
   console.log('\n§D the unified panel contracts');
   const component = read('src/lib/components/MaveroUnifiedDownload.svelte');
 
-  // D1 the chip rail: green = addon, blue = plugin.
+  // D1 the chip rail: green = addon.
   ok(component.includes('.mud-tab.active { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }'), 'D1: ADD-ON chips keep the GREEN primary accent (the existing treatment, verbatim)');
-  ok(component.includes('.mud-tab.plugin.active { border-color: var(--accent-2); color: var(--ink); background: var(--accent-2-soft); }'), 'D1: PLUGIN chips use the BLUE secondary accent (PART C)');
-  ok(component.includes('.mud-tab.plugin .mud-tab-kind { background: var(--accent-2); }'), 'D1: the plugin kind dot is blue');
   ok(component.includes('.mud-tab-kind { width: 6px; height: 6px; border-radius: 999px; background: var(--accent);'), 'D1: the add-on kind dot is green');
   ok(component.includes('.mud-tab-state.ok { color: var(--accent); }'), 'D1: the add-on count pill is green');
-  ok(component.includes('.mud-tab-state.ok.plugin { color: var(--accent-2); }'), 'D1: the plugin count pill is blue');
 
-  // D2 the per-kind resolution engines (PART D — preserved mechanisms).
+  // D2 the per-kind resolution engines (add-on only after Phase 2).
   ok(component.includes('/api/downloader/mavero/addon?'), 'D2: add-on chips resolve through the EXISTING per-addon endpoint');
-  ok(component.includes('/api/downloader/mavero2?'), 'D2: plugin chips resolve through the EXISTING one-batch endpoint');
-  ok(component.includes('/api/downloader/mavero2/extension?'), 'D2: plugin per-source retry uses the EXISTING extension endpoint');
   ok(component.includes('/api/downloader/mavero/sources?'), 'D2: the panel loads the merged ranked list from the unified endpoint');
 
-  // D3 the state model: loading/failed/empty/active/retry (PART C chip states).
-  ok(component.includes("class:plugin={source.kind === 'plugin'}"), 'D3: chips carry the plugin discriminator class');
+  // D3 the state model: loading/failed/empty/active/retry.
   ok(component.includes('mud-tab-state loading') && component.includes('mud-tab-state failed'), 'D3: chips render loading + failed states');
   ok(component.includes('aria-selected={source.id === activeSourceId}'), 'D3: the chip rail is a real tablist (aria-selected)');
   ok(component.includes('void retrySource(activeSource)'), 'D3: per-source retry is wired for the active source');
@@ -413,7 +408,7 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
 
   // D4 partial success: one failed source never fails the whole list.
   ok(component.includes('activeSourceErrorMessage'), 'D4: per-source failure messages (honest partial success)');
-  ok(component.includes('addonCatalogFailed') && component.includes('extensionCatalogFailed'), 'D4: per-kind catalog degradation notices');
+  ok(component.includes('addonCatalogFailed'), 'D4: the add-on catalog degradation notice');
 
   // D5 no registry/Builder references — the panel is a pure consumer.
   ok(!component.includes('download_providers'), 'D5: the panel never touches the download_providers registry');
@@ -428,44 +423,27 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
   ok(component.includes('@media (min-width: 700px)') && component.includes('@media (min-width: 1024px)'), 'D7: the tablet/desktop breakpoints exist');
   ok(component.includes('@media (prefers-reduced-motion: reduce)'), 'D7: reduced-motion is respected');
 
-  // D8 filters: per-kind models (the EXISTING rules, unchanged).
+  // D8 filters: the add-on filter model (the EXISTING rules, unchanged).
   ok(component.includes("from '$lib/shared/downloader-filters'"), 'D8: the add-on filter model is reused for add-on sources');
-  ok(component.includes("from '$lib/shared/cloudstream-download-view'"), 'D8: the plugin filter model is reused for plugin sources');
   ok(component.includes('resetActiveFilters'), 'D8: switching sources resets the filter state (the existing per-tab rule)');
 }
 
 // ---------------------------------------------------------------------------
-// §E — admin contracts (PART G)
+// §E — admin contracts (Phase 2: add-on only — CloudStream admin deleted)
 // ---------------------------------------------------------------------------
 {
   console.log('\n§E admin position contracts');
-  const api = read('src/routes/api/admin/integrations/cloudstream/extensions/+server.ts');
-  ok(api.includes("'setPosition'"), 'E1: the extensions mutation endpoint exposes the setPosition action');
-  ok(api.includes('setExtensionPosition'), 'E1: the action routes to the shared source-order service');
-  ok(api.includes('positions: positionEntries'), 'E1: the response carries the fresh global position map (every displayed position patches)');
-
-  const manager = read('src/lib/components/admin2/AdminCloudStreamManager.svelte');
-  ok(manager.includes('globalPositions'), 'E2: the Integration Manager accepts the global positions prop');
-  ok(manager.includes('cs-position-input'), 'E2: the per-row position input exists (the addon position UX mirrored)');
-  ok(manager.includes('Set global position'), 'E2: the Set Position button is wired per row');
-  ok(manager.includes("adapterState === 'native' || extension.adapterState === 'generated'"), 'E2: the position control shows only for rows that CAN be user-facing sources');
-  ok(manager.includes('action: \'setPosition\''  .replace(/\\'/g, "'")) || manager.includes('"setPosition"') || manager.includes("'setPosition'"), 'E2: the fetch-based mutation posts the setPosition action');
-
   const pageServer = read('src/routes/admin/system/integrations/+page.server.ts');
   ok(pageServer.includes('computeAdminGlobalPositions'), 'E3: the page load computes the merged global rank map');
-  ok(pageServer.includes('globalPositions'), 'E3: the page load returns the positions for BOTH tabs');
+  ok(pageServer.includes('globalPositions'), 'E3: the page load returns the positions for the Add-on tab');
   ok(pageServer.includes('setGlobalSourcePosition(locals.supabase, orderKey, position)'), 'E3: the add-on position action moves the GLOBAL position');
   ok(pageServer.includes("globalResult.code === 'TABLE_MISSING'"), 'E3: the pre-migration legacy fallback is preserved (zero regression)');
   ok(pageServer.includes('await setAddonPosition(locals.supabase, id, position);'), 'E3: the legacy add-on-only path remains the fallback');
 
   const pageSvelte = read('src/routes/admin/system/integrations/+page.svelte');
   ok(pageSvelte.includes('addonGlobalPosition(detailAddon.id)'), 'E4: the add-on detail sheet input shows the GLOBAL rank');
-  ok(pageSvelte.includes('globalPositions={data.globalPositions}'), 'E4: the Extension manager receives the positions prop');
-  ok(pageSvelte.includes('spans add-ons AND plugin sources'), 'E4: the position hint explains the unified namespace');
-
-  // E5 the admin tabs stay SEPARATE (PART I).
-  ok(pageSvelte.includes("{ id: 'addon', label: 'Add-on'") && pageSvelte.includes("{ id: 'extension', label: 'Extension'"), 'E5: the Add-on and Extension admin tabs remain separate (PART I)');
-  ok(pageServer.includes("VALID_TABS = new Set(['addon', 'extension'])"), 'E5: the tab contract is unchanged');
+  ok(pageSvelte.includes("{ id: 'addon', label: 'Add-on'"), 'E5: the Add-on tab is the only tab (Phase 2 — Extension tab removed)');
+  ok(pageServer.includes("VALID_TABS = new Set(['addon'])"), 'E5: the tab contract accepts only addon (Phase 2)');
 }
 
 // ---------------------------------------------------------------------------
@@ -510,12 +488,11 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
   ok(migration.includes("source_key like 'addon:%'"), 'G3: the RPC resyncs streaming_addons.ordering for addon moves (single source of truth)');
   ok(migration.includes('if v_count > 0 then'), 'G3: the backfill is first-run only (idempotent re-runs)');
 
-  // The reusable components + standalone pages are PRESERVED (not deleted).
+  // The reusable component is PRESERVED (not deleted). Phase 2 deleted
+  // MaveroCloudStreamDownload.svelte + the watch/mavero-downloader-2 routes
+  // with the CloudStream feature.
   for (const preserved of [
-    'src/lib/components/MaveroCloudStreamDownload.svelte',
     'src/lib/components/MaveroAddonDownload.svelte',
-    'src/routes/watch/mavero-downloader-2/movie/[tmdbId]/+page.svelte',
-    'src/routes/watch/mavero-downloader-2/tv/[tmdbId]/[season]/[episode]/+page.svelte',
   ]) {
     ok(read(preserved).length > 0, `G4: ${preserved} is preserved (reusable code, not prematurely removed)`);
   }
@@ -543,16 +520,16 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
     const movie = render({ contentId: 'movie-123', mediaType: 'movie', tmdbId: '123', title: 'Test Movie' });
     ok(movie.includes('mud-'), 'H1: the unified panel root renders');
     ok(movie.includes('Finding sources'), 'H1: the initial loading state renders');
-    ok(movie.includes('Add-on and plugin sources'), 'H1: the unified instruction copy renders');
+    ok(movie.includes('Add-on sources'), 'H1: the unified instruction copy renders');
     ok(!movie.includes('Season '), 'H1: NO episode context for a movie');
 
     // H2 series mount: the episode context line renders from the props.
     const series = render({ contentId: 'series-94605', mediaType: 'series', tmdbId: '94605', season: 2, episode: 4, title: 'Arcane' });
-    ok(series.includes('Season 2 · Episode 4'), 'H2: the series episode context renders at SSR');
+    ok(series.includes('S2:E4'), 'H2: the series episode context renders at SSR');
 
     // H3 anime mount (contentType rides the series pipeline).
     const anime = render({ contentId: 'anime-12345', mediaType: 'anime', tmdbId: '12345', season: 1, episode: 1, title: 'Anime' });
-    ok(anime.includes('Season 1 · Episode 1'), 'H3: the anime episode context renders');
+    ok(anime.includes('S1:E1'), 'H3: the anime episode context renders');
 
     // H4 the sheet + unified panel together (the real final surface).
     const sheetMod = (await server.ssrLoadModule('/src/lib/components/DownloadSheet.svelte')) as { default: unknown };
