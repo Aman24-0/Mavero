@@ -129,7 +129,6 @@
       id: 'content',
       label: 'Content',
       items: [
-        { id: 'media-library', label: 'Media Library', href: '/admin/media/library', icon: Library, matchPrefix: '/admin/media/library' },
         { id: 'missing-media', label: 'Missing Media', href: '/admin/media/missing', icon: AlertCircle },
       ]
     },
@@ -193,7 +192,6 @@
 
   const mobileNav: NavItem[] = [
     { id: 'overview', label: 'Home', href: '/admin', icon: LayoutGrid },
-    { id: 'media-library', label: 'Media', href: '/admin/media/library', icon: Library, matchPrefix: '/admin/media/library' },
     { id: 'missing-media', label: 'Missing', href: '/admin/media/missing', icon: AlertCircle },
     // 2026-12-01 — Analytics opens a small CONTEXT MENU (three providers),
     // never a page: href is unused for this item (special-cased below).

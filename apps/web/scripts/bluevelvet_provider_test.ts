@@ -283,7 +283,7 @@ await Promise.resolve();
 const adapterIds = createDefaultAdapterIds();
 ok(adapterIds[BLUEVELVET_ADAPTER_ID] === blueVelvetProviderAdapter, '§4 adapter registered under "blue-velvet"');
 ok(blueVelvetProviderAdapter.integrationType === 'api', '§4 adapter integration type api');
-ok(adapterIds['vidsrc-embed'] && adapterIds['vidlink-embed'] && adapterIds['vidara'] && adapterIds['abyss'], '§4 existing adapter registrations intact');
+ok(adapterIds['vidsrc-embed'] && adapterIds['blue-velvet'] && adapterIds['vixolity'] && adapterIds['vidsrc-scrape'], '§4 surviving adapter registrations intact (vidsrc-embed + blue-velvet + vixolity + vidsrc-scrape — vidlink + vidara + abyss removed in Phase 3)');
 ok(lookupProviderCapabilities('blue-velvet') === DIRECT_PLAYBACK_CAPABILITIES, '§4 admin capability matrix maps blue-velvet to verified direct set');
 ok(PROVIDER_CAPABILITY_MAP['blue-velvet'] === DIRECT_PLAYBACK_CAPABILITIES, '§4 capability map entry exact');
 ok(

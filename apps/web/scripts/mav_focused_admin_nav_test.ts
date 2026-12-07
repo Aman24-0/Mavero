@@ -55,12 +55,14 @@ console.log('\n§1 — More sheet RESTORED (2026-10 admin restructure round 3)')
   ok(/\.a2-more-sheet\b/.test(shell), '1k. the .a2-more-sheet CSS rule is RESTORED');
   ok(/\.a2-more-head\b/.test(shell), '1l. the .a2-more-head CSS rule is RESTORED');
   ok(/\.a2-more-link\b/.test(shell), '1m. the .a2-more-link CSS rule is RESTORED');
-  // The mobileNav now has exactly 5 items (Home, Media, Missing, Analytics, More).
+  // The mobileNav now has exactly 4 items (Home, Missing, Analytics, More).
+  // [Phase 3 2026-12 large-removal] the Media item was REMOVED with the
+  // /admin/media/library route + MediaLibraryService.
   const mobileNavMatch = shell.match(/const mobileNav[^=]*=\s*\[([\s\S]*?)\];/);
   ok(mobileNavMatch !== null, '1n. mobileNav array is present');
   if (mobileNavMatch) {
     const itemCount = (mobileNavMatch[1].match(/id:\s*['"][^'"]+['"]/g) ?? []).length;
-    ok(itemCount === 5, `1o. mobileNav has exactly 5 items (Home, Media, Missing, Analytics, More) — got ${itemCount}`);
+    ok(itemCount === 4, `1o. mobileNav has exactly 4 items (Home, Missing, Analytics, More) — got ${itemCount} (Media removed in Phase 3 large-removal)`);
   }
   // Feature Control is reachable on mobile via the More sheet. The
   // More sheet renders the Settings group from navGroups; since
@@ -79,7 +81,10 @@ console.log('\n§2 — Desktop sidebar unchanged (every route still reachable)')
   ok(navGroupsMatch !== null, '2a. navGroups array is present');
   if (navGroupsMatch) {
     const navSrc = navGroupsMatch[1];
-    ok(navSrc.includes("/admin/media/library"), '2b. Media Library in navGroups');
+    // [Phase 3 2026-12 large-removal] Media Library was REMOVED from
+    // navGroups — the /admin/media/library route pair + MediaLibraryService
+    // were DELETED with the hosting layer.
+    ok(!navSrc.includes("/admin/media/library"), '2b. Media Library REMOVED from navGroups (Phase 3 large-removal — route + service deleted)');
     ok(navSrc.includes("/admin/media/missing"), '2c. Missing Media in navGroups');
     ok(!navSrc.includes("/admin/hosting"), '2d. Hosting Control REMOVED from navGroups');
     ok(navSrc.includes("/admin/system/api-sources"), '2e. API & Sources in navGroups');
@@ -132,7 +137,9 @@ console.log('\n§5 — No route is unreachable on mobile');
   const mobileNavMatch = shell.match(/const mobileNav[^=]*=\s*\[([\s\S]*?)\];/);
   const mobileNavRoutes = mobileNavMatch ? (mobileNavMatch[1].match(/href:\s*['"]([^'"]+)['"]/g) ?? []).map((s: string) => s.match(/['"]([^'"]+)['"]/)![1]) : [];
   ok(mobileNavRoutes.includes('/admin'), '5a. bottom-nav includes Home (/admin)');
-  ok(mobileNavRoutes.includes('/admin/media/library'), '5b. bottom-nav includes Media Library');
+  // [Phase 3 2026-12 large-removal] Media Library was REMOVED from the
+  // mobile bottom-nav with the /admin/media/library route + MediaLibraryService.
+  ok(!mobileNavRoutes.includes('/admin/media/library'), '5b. Media Library REMOVED from bottom-nav (Phase 3 large-removal)');
   ok(!mobileNavRoutes.includes('/admin/hosting'), '5c. Hosting REMOVED from bottom-nav (replaced with Missing Media)');
   ok(mobileNavRoutes.includes('/admin/media/missing'), '5c2. Missing Media ADDED to bottom-nav (replaces Hosting)');
   // 2026-12-01 — Analytics is a context menu (button + #analytics href).
@@ -162,16 +169,17 @@ console.log('\n§6 — Mobile bottom-nav has the "More" item (2026-10 round 3 re
   ok(/<button[^>]*aria-expanded=/.test(shell), '6d. the More trigger declares aria-expanded (toggles open/closed)');
 }
 
-console.log('\n§7 — Media Library add-file lives in the toolbar (Upload/Import removed)');
+console.log('\n§7 — Media Library add-file lives in the toolbar — REMOVED (Phase 3)');
+// The former section §7 read src/routes/admin/media/library/+page.svelte (DELETED)
+// and src/lib/components/admin2/AdminMediaList.svelte (DELETED) to assert that
+// the Upload/Import workflow was removed from the Media Library toolbar. Both
+// files were DELETED with the hosting layer in Phase 3 (2026-12 large-removal)
+// — the contract died with them. The upload-page removal itself is still
+// pinned by admin2_phase2_test.ts section C2 + admin2_phaseD_test.ts section 1.
 {
-  const library = readCode('src/routes/admin/media/library/+page.svelte');
-  const mediaList = readCode('src/lib/components/admin2/AdminMediaList.svelte');
-  ok(!/Upload \/ Import/.test(library), '7a. Upload/Import REMOVED from Media Library page');
-  // (2026-10-15 Task 2) the page-level heading + action button were removed
-  // by design; Add File is a toolbar control inside AdminMediaList.
-  ok(/add-file-btn/.test(mediaList), '7b. AdminMediaList toolbar has the "Add file" button (controls row)');
-  ok(/AdminMediaList/.test(library), '7c. Media Library uses AdminMediaList (new compact list component)');
-  ok(/function openAddWizard/.test(mediaList), '7d. Add File opens the shared wizard from the list component');
+  // Sanity: assert both files are gone (negative contract preserved).
+  ok(!existsSync('src/routes/admin/media/library/+page.svelte'), '7a. Media Library page removed (Phase 3 large-removal)');
+  ok(!existsSync('src/lib/components/admin2/AdminMediaList.svelte'), '7b. AdminMediaList component removed (Phase 3 large-removal)');
 }
 
 console.log('\n§8 — the legacy provider-inventory link flow is GONE (2026-10-16 removal)');

@@ -4,8 +4,6 @@ import { validatePlaybackUrl, allowedEmbedOriginsFromCapabilities, allowDynamicE
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import type { IntegrationType } from '$lib/server/streaming/types';
 import { vidsrcProviderAdapter } from './vidsrc';
-import { vidlinkProviderAdapter } from './vidlink';
-import { createMaveroHostedAdapter, MAVERO_HOSTED_ADAPTER_ID_VIDARA, MAVERO_HOSTED_ADAPTER_ID_ABYSS } from './mavero-hosted';
 import { blueVelvetProviderAdapter, BLUEVELVET_ADAPTER_ID } from './bluevelvet';
 import { vixolityProviderAdapter, VIXOLITY_ADAPTER_ID } from './vixolity';
 import { vidsrcScrapeProviderAdapter, VIDSRC_SCRAPE_ADAPTER_ID } from './vidsrc-scrape';
@@ -96,43 +94,18 @@ export function createDefaultAdapters(): Record<IntegrationType, ProviderAdapter
 }
 
 export function createDefaultAdapterIds(): Record<string, ProviderAdapter> {
-  // Yenime was removed (anime-only MAL-embed provider is no longer
-  // supported). Only VidSrc and VidLink adapter IDs remain registered.
-  //
-  // Phase 7: Mavero-hosted adapters for Vidara ('vidara') and Abyss
-  // ('abyss') are registered here. The adapter_id values match the
-  // `streaming_providers.adapter_id` column set by Phase 4 migration
-  // 20260928213822. The resolver's `adapterFor(config)` function in
-  // core.ts dispatches to this map — adding the entries here is the
-  // SINGLE integration point. The adapters query `media_assets` for
-  // ready assets matching the canonical_key + provider_source_id and
-  // return the provider's playback_url as an embed URL (provider-hosted
-  // player, NOT a raw direct stream).
+  // Phase 3 (2026-12-08, large-removal): VidLink, Vidara, and Abyss adapters
+  // were deleted with their providers. The registry now covers: VidSrc,
+  // Blue Velvet, Vixolity, and the DirectStream vidsrc scraper.
   return {
     [vidsrcProviderAdapter.adapterId ?? 'vidsrc-embed']: vidsrcProviderAdapter,
-    [vidlinkProviderAdapter.adapterId ?? 'vidlink-embed']: vidlinkProviderAdapter,
-    [MAVERO_HOSTED_ADAPTER_ID_VIDARA]: createMaveroHostedAdapter(MAVERO_HOSTED_ADAPTER_ID_VIDARA),
-    [MAVERO_HOSTED_ADAPTER_ID_ABYSS]: createMaveroHostedAdapter(MAVERO_HOSTED_ADAPTER_ID_ABYSS),
-    // Blue Velvet (2026-10): API-resolved direct HLS source. Registered
-    // under the same adapter_id the provider migration sets on
-    // streaming_providers.adapter_id — the resolver's adapterFor(config)
-    // dispatches here. The source is seeded DISABLED until upstream CORS
-    // allowlisting is verified (see bluevelvet.ts module doc).
+    // Blue Velvet (2026-10): API-resolved direct HLS source.
     [BLUEVELVET_ADAPTER_ID]: blueVelvetProviderAdapter,
-    // Vixolity (2026-10): IMDb-keyed direct HLS source. Registered under
-    // the same adapter_id the provider migration sets on
-    // streaming_providers.adapter_id — the resolver's adapterFor(config)
-    // dispatches here. The source is seeded DISABLED until end-to-end
-    // browser playback is verified (see vixolity.ts module doc).
+    // Vixolity (2026-10): IMDb-keyed direct HLS source.
     [VIXOLITY_ADAPTER_ID]: vixolityProviderAdapter,
     // DirectStream (2026-10 round 13): vidsrc scraper — extracts the real
     // .m3u8 from vidsrc's 3-hop embed chain and returns it as a direct HLS
-    // source proxied through the Cloudflare Worker (the Worker adds the
-    // required Referer server-side — the browser cannot set Referer). The
-    // embed + CDN domains are config-driven (app_config) and editable at
-    // /admin/system/api-sources. Seeded DISABLED + experimental — the
-    // admin enables it from the Sources admin page after verifying the
-    // scraper domains.
+    // source proxied through the Cloudflare Worker.
     [VIDSRC_SCRAPE_ADAPTER_ID]: vidsrcScrapeProviderAdapter,
   };
 }

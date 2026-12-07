@@ -291,11 +291,13 @@ const adapterIds = createDefaultAdapterIds();
 ok(adapterIds[VIXOLITY_ADAPTER_ID] === vixolityProviderAdapter, '§6 vixolity registered under its adapter id');
 ok(adapterIds['blue-velvet'] !== undefined, '§6 blue-velvet registration intact');
 ok(adapterIds['vidsrc-embed'] !== undefined, '§6 vidsrc registration intact');
-ok(adapterIds['vidlink-embed'] !== undefined, '§6 vidlink registration intact');
-ok(adapterIds['vidara'] !== undefined && adapterIds['abyss'] !== undefined, '§6 mavero-hosted registrations intact');
+// Phase 3 (2026-12 large-removal): the VidLink, Vidara, and Abyss adapters
+// were DELETED with their providers (vidlink-adapter.ts + mavero-hosted.ts
+// resolver adapter removed). The former "vidlink + mavero-hosted
+// registrations intact" assertions were removed with the adapters.
 // 2026-10 round 13: vidsrc-scrape adapter added (DirectStream scraper).
 ok(adapterIds['vidsrc-scrape'] !== undefined, '§6 vidsrc-scrape registration intact (2026-10 round 13)');
-ok(Object.keys(adapterIds).length === 7, '§6 exactly the seven expected adapter ids (five prior + vixolity + vidsrc-scrape)');
+ok(Object.keys(adapterIds).length === 4, '§6 exactly the four surviving adapter ids (vidsrc-embed + blue-velvet + vixolity + vidsrc-scrape — vidlink + vidara + abyss removed in Phase 3)');
 
 const genericAdapters = createDefaultAdapters();
 ok(genericAdapters.template && genericAdapters.api && genericAdapters.direct && genericAdapters.embed && genericAdapters.custom, '§6 default integration-type adapters unchanged');

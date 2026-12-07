@@ -24,16 +24,18 @@ const appCss = readFileSync(new URL('../src/app.css', import.meta.url), 'utf8');
 const adminAppShell = readFileSync(new URL('../src/lib/components/admin2/AdminAppShell.svelte', import.meta.url), 'utf8');
 const adminPage = readFileSync(new URL('../src/lib/components/admin2/AdminPage.svelte', import.meta.url), 'utf8');
 const adminStatus = readFileSync(new URL('../src/lib/components/admin2/AdminStatus.svelte', import.meta.url), 'utf8');
-const adminAssetStatus = readFileSync(new URL('../src/lib/components/admin2/AdminAssetStatus.svelte', import.meta.url), 'utf8');
-const adminMediaCard = readFileSync(new URL('../src/lib/components/admin2/AdminMediaCard.svelte', import.meta.url), 'utf8');
+// Phase 3 (2026-12 large-removal): AdminAssetStatus, AdminMediaCard, AdminMediaList,
+// and AdminOpsJobs were DELETED alongside the hosting + operations layers.
+// Their former readFileSync calls + every assertion that depended on them
+// (former sections 12b, 13a ops-jobs part, 16a, 16b, 22a ops-history part,
+// 23a card/table parts, 24a card part, 31a list part, 32a card/table parts)
+// were removed from this suite.
 // 2026-10-16 re-pin: the legacy table + drawer are DELETED; the live
-// list + episode sheet + ops drawer carry their polish contracts.
+// detail surface is the AdminEpisodeSheet (kept).
 assert.ok(!existsSync(new URL('../src/lib/components/admin2/AdminMediaTable.svelte', import.meta.url)), 'AdminMediaTable deleted (legacy desktop table removed)');
 assert.ok(!existsSync(new URL('../src/lib/components/admin2/AdminMediaDetailDrawer.svelte', import.meta.url)), 'AdminMediaDetailDrawer deleted (legacy drawer removed)');
-const adminMediaTable = readFileSync(new URL('../src/lib/components/admin2/AdminMediaList.svelte', import.meta.url), 'utf8'); // the live list/grid surface
 const adminConfirmDialog = readFileSync(new URL('../src/lib/components/admin2/AdminConfirmDialog.svelte', import.meta.url), 'utf8');
 const adminMediaDetailDrawer = readFileSync(new URL('../src/lib/components/admin2/AdminEpisodeSheet.svelte', import.meta.url), 'utf8'); // the live detail sheet
-const adminOpsJobsJ = readFileSync(new URL('../src/lib/components/admin2/AdminOpsJobs.svelte', import.meta.url), 'utf8');
 
 // ============================================================
 // 1. Design tokens
@@ -185,20 +187,18 @@ assert.match(adminStatus, /tone/, 'AdminStatus uses tone for color');
 assert.match(adminStatus, /a2-status-dot/, 'AdminStatus has a dot indicator');
 ok('12a. AdminStatus uses color + text + dot (never color alone)');
 
-assert.match(adminAssetStatus, /label/, 'AdminAssetStatus renders a text label');
-assert.match(adminAssetStatus, /text/, 'AdminAssetStatus has text labels for all states');
-ok('12b. AdminAssetStatus uses color + text (never color alone)');
+// 12b REMOVED (Phase 3): AdminAssetStatus.svelte was DELETED with the
+// hosting layer; its color + text contract died with it.
 
 // ============================================================
-// 13. Drawer transitions (slide-in) — 2026-10-16 re-pin: the live side
-// drawer (AdminOpsJobs) owns the slide-in keyframe; the live media
+// 13. Drawer transitions (slide-in) — 2026-10-16 re-pin: the live media
 // detail surface is the episode sheet (bottom sheet + blurred overlay).
+// [Phase 3] the AdminOpsJobs side-drawer slide-in contract was removed with
+// the component (deleted with the operations layer).
 // ============================================================
 
-assert.match(adminOpsJobsJ, /a2-slide-in/, 'the ops drawer has the slide-in animation');
-assert.match(adminOpsJobsJ, /translateX/, 'the ops drawer uses translateX for slide');
 assert.match(adminMediaDetailDrawer, /episode-sheet-overlay[\s\S]*?backdrop-filter/, 'the episode sheet overlay uses the backdrop fade treatment');
-ok('13a. Live drawers/sheets have entry transitions');
+ok('13a. Live episode sheet has entry transition (ops drawer slide-in contract removed with the component)');
 
 // ============================================================
 // 14. Confirm dialog transition
@@ -219,19 +219,14 @@ assert.match(adminAppShell, /backdrop-filter: blur/, 'AdminAppShell uses backdro
 ok('15a. Glass treatment is tokenized + used selectively (topbar + bottom nav)');
 
 // ============================================================
-// 16. Skeleton states in components
+// 16. Skeleton states in components — REMOVED (Phase 3)
 // ============================================================
-
-assert.match(adminMediaCard, /skeleton/, 'AdminMediaCard has skeleton state');
-assert.match(adminMediaCard, /aria-hidden="true"/, 'skeleton is aria-hidden');
-assert.match(adminMediaCard, /prefers-reduced-motion/, 'AdminMediaCard respects reduced motion for skeleton');
-ok('16a. AdminMediaCard has accessible skeleton with reduced motion');
-
-// [2026-10-16 re-pin] the legacy table is deleted; the live list's loading
-// state is the state-msg spinner block (no skeleton shimmer needed for a
-// compact list) and it is announced politely via aria-live in the sheet.
-assert.match(adminMediaTable, /\{#if loading\}/, 'the live list has a loading state');
-ok('16b. The live list renders a loading state (spinner block)');
+// The former section 16a asserted AdminMediaCard.svelte had a skeleton
+// state + reduced-motion handling, and 16b asserted AdminMediaList.svelte
+// had a loading state. Both components were DELETED with the hosting +
+// media-library layers. The global a2-skeleton utility (asserted in
+// section 10) + the AdminEpisodeSheet (still asserted in section 27/28/29)
+// carry the surviving skeleton/dialog contracts.
 
 // ============================================================
 // 17. Sheet full-screen on mobile (2026-10-16 re-pin)
@@ -289,7 +284,8 @@ ok('21a. Body scroll lock for drawers, sheets, and dialogs');
 // Add File wizard at 90/91, event drawers at 80). The shell keeps the
 // base layers: mobile header 40, drawer 50, bottom nav 45.
 const adminAddFileWizard = readFileSync(new URL('../src/lib/components/admin2/AdminAddFileWizard.svelte', import.meta.url), 'utf8');
-const adminOpsHistory = readFileSync(new URL('../src/lib/components/admin2/AdminOpsHistory.svelte', import.meta.url), 'utf8');
+// Phase 3 (2026-12 large-removal): AdminOpsHistory.svelte was DELETED with
+// the operations layer — its z-index:80 assertion was removed with the component.
 
 // Check z-index values are consistent
 const zIndices = adminAppShell.match(/z-index: (\d+)/g) ?? [];
@@ -297,11 +293,10 @@ const zValues = zIndices.map(z => parseInt(z.match(/\d+/)![0]));
 assert.ok(zValues.includes(40), 'mobile header z-index 40');
 assert.ok(zValues.includes(45), 'bottom nav z-index 45');
 assert.ok(zValues.includes(50), 'drawer z-index 50 (above header/nav)');
-assert.match(adminOpsHistory, /z-index: 80/, 'overlay z-index 80 (workspace event drawer)');
 // (2026-10-15 Task 3) the wizard overlay sits ABOVE the episode sheet (92)
 // in the dialog ladder: sheet 92 < bulk-delete 93 < wizard 94.
 assert.match(adminAddFileWizard, /z-index: 94/, 'wizard overlay z-index 94 (above the episode sheet — dialogs opened from the sheet are immediately visible)');
-ok('22a. Z-index hierarchy: shell header(40) < bottom-nav(45) < drawer(50) < component overlays(80+) < sheets(92+) < wizard(94)');
+ok('22a. Z-index hierarchy: shell header(40) < bottom-nav(45) < drawer(50) < component overlays(80+ removed) < sheets(92+) < wizard(94)');
 
 // ============================================================
 // 23. No excessive hardcoded colors in components
@@ -309,8 +304,8 @@ ok('22a. Z-index hierarchy: shell header(40) < bottom-nav(45) < drawer(50) < com
 
 // Check that components use CSS variables, not raw hex colors in style blocks
 const componentColors = [
-  adminAppShell, adminPage, adminStatus, adminAssetStatus,
-  adminMediaCard, adminMediaTable, adminConfirmDialog, adminMediaDetailDrawer,
+  adminAppShell, adminPage, adminStatus,
+  adminConfirmDialog, adminMediaDetailDrawer,
 ];
 let rawHexCount = 0;
 for (const src of componentColors) {
@@ -337,12 +332,13 @@ ok('23a. Components use CSS variables, not scattered hardcoded colors (token fal
 
 assert.match(adminAppShell, /prefers-reduced-motion/, 'AdminAppShell respects reduced motion');
 assert.match(adminPage, /prefers-reduced-motion/, 'AdminPage respects reduced motion');
-assert.match(adminMediaCard, /prefers-reduced-motion/, 'AdminMediaCard respects reduced motion');
 assert.match(adminConfirmDialog, /prefers-reduced-motion/, 'AdminConfirmDialog respects reduced motion');
 // [2026-10-16 re-pin] the deleted legacy components carried their own
 // blocks; the live list/sheet are covered by the GLOBAL app.css rule.
-assert.match(appCss, /prefers-reduced-motion: reduce/, 'app.css global reduced-motion rule covers the live list + episode sheet');
-ok('24a. All major components respect prefers-reduced-motion');
+// 24a AdminMediaCard reduced-motion contract REMOVED (Phase 3): the
+// component was DELETED with the media-library layer.
+assert.match(appCss, /prefers-reduced-motion: reduce/, 'app.css global reduced-motion rule covers the live episode sheet + confirm dialog');
+ok('24a. AdminAppShell + AdminPage + AdminConfirmDialog + global app.css rule cover reduced motion (media-card contract removed with the component)');
 
 // ============================================================
 // 25. Typography hierarchy
@@ -403,10 +399,10 @@ ok('30a. Responsive breakpoints at 1023px (shell) + 640px (compact) + 768px (com
 // ============================================================
 
 assert.match(adminAppShell, /overflow-x: hidden/, 'AdminAppShell main prevents horizontal overflow');
-// [2026-10-16 re-pin] the legacy table's overflow-x:auto is now the live
-// list's single controlled scroll container (cards-scroll).
-assert.match(adminMediaTable, /\.cards-scroll[\s\S]*?overflow-y: auto/, 'the live list uses ONE controlled scroll container');
-ok('31a. Overflow prevention: main hidden, the card region owns the scroll');
+// 31a AdminMediaList cards-scroll contract REMOVED (Phase 3): the component
+// was DELETED with the media-library layer. The AdminAppShell main overflow-x
+// hidden contract (above) is the surviving overflow-prevention guarantee.
+ok('31a. Overflow prevention: AdminAppShell main hidden (media-list cards-scroll contract removed with the component)');
 
 // ============================================================
 // 32. Design system cohesion (tokens used across components)
@@ -414,8 +410,8 @@ ok('31a. Overflow prevention: main hidden, the card region owns the scroll');
 
 // Verify multiple components reference the same tokens
 const componentsUsingTokens = [
-  adminAppShell, adminPage, adminStatus, adminMediaCard,
-  adminMediaTable, adminConfirmDialog, adminMediaDetailDrawer,
+  adminAppShell, adminPage, adminStatus,
+  adminConfirmDialog, adminMediaDetailDrawer,
 ];
 for (const src of componentsUsingTokens) {
   assert.ok(
@@ -423,6 +419,6 @@ for (const src of componentsUsingTokens) {
     'component uses surface tokens'
   );
 }
-ok('32a. All major components use shared design tokens (cohesive system)');
+ok('32a. Surviving major components use shared design tokens (cohesive system — media-card/table contracts removed with the components)');
 
 console.log(`\nAdmin 2.0 Phase J tests passed (${passed} check groups).`);

@@ -29,12 +29,9 @@ const adminPlaceholder = readFileSync(new URL('../src/lib/components/admin2/Admi
 
 const adminIndex = readFileSync(new URL('../src/routes/admin/+page.svelte', import.meta.url), 'utf8');
 const missingPage = readFileSync(new URL('../src/routes/admin/media/missing/+page.svelte', import.meta.url), 'utf8');
-const libraryPage = readFileSync(new URL('../src/routes/admin/media/library/+page.svelte', import.meta.url), 'utf8');
-const assetsPage = readFileSync(new URL('../src/routes/admin/media/assets/+page.svelte', import.meta.url), 'utf8');
-const syncPage = readFileSync(new URL('../src/routes/admin/media/sync/+page.svelte', import.meta.url), 'utf8');
-const operationsPage = readFileSync(new URL('../src/routes/admin/media/operations/+page.svelte', import.meta.url), 'utf8');
-const historyPage = readFileSync(new URL('../src/routes/admin/media/history/+page.svelte', import.meta.url), 'utf8');
-const stalePage = readFileSync(new URL('../src/routes/admin/media/stale/+page.svelte', import.meta.url), 'utf8');
+// Phase 3 (2026-12 large-removal): the admin/media/{library,assets,sync,operations,history,stale}
+// page pairs were DELETED alongside the hosting layer. Their readFileSync calls + the
+// assertions that depended on them (former sections 6b–6g + 12) were removed from this test.
 
 // ============================================================
 // 1. AdminAppShell — refined navigation IA (Phase B)
@@ -50,13 +47,14 @@ assert.match(adminAppShell, /\{ id: 'overview', label: 'Overview', href: '\/admi
 ok('1a. nav group COMMAND has Overview');
 
 // CONTENT
-// [Phase 2C consolidation] Upload is NOT a top-level nav item anymore —
-// reachable via the Media Library header action. The Content group is
-// Media Library + Missing Media.
-assert.match(adminAppShell, /\{ id: 'media-library', label: 'Media Library', href: '\/admin\/media\/library'/, 'nav: Content → Media Library');
+// [Phase 2C consolidation] Upload is NOT a top-level nav item anymore.
+// [Phase 3 2026-12 large-removal] Media Library is NOT a top-level nav item
+// anymore either — the /admin/media/library route pair + the MediaLibraryService
+// were deleted with the hosting layer. The Content group is now ONLY Missing Media.
 assert.match(adminAppShell, /\{ id: 'missing-media', label: 'Missing Media', href: '\/admin\/media\/missing'/, 'nav: Content → Missing Media');
 assert.doesNotMatch(adminAppShell, /\{ id: 'upload', label: 'Upload \/ Import', href: '\/admin\/media\/upload'/, 'nav: Content group no longer has top-level Upload (Phase 2C)');
-ok('1b. nav group CONTENT has Media Library + Missing Media (Upload moved to Media Library header action)');
+assert.doesNotMatch(adminAppShell, /\{ id: 'media-library', label: 'Media Library', href: '\/admin\/media\/library'/, 'nav: Content group no longer has Media Library (Phase 3 large-removal — route + service deleted)');
+ok('1b. nav group CONTENT has only Missing Media (Media Library removed in Phase 3; Upload retired in Phase 2C)');
 
 // HOSTING — [MAV-FOCUSED 2026-10 redesign] the Hosting Control nav item
 // was INTENTIONALLY REMOVED (commit 24705a1, "complete manual hosting
@@ -205,8 +203,12 @@ ok('5c. Standalone AdminContextTabs + AdminBreadcrumb + AdminToolbar primitives 
 // 6. Placeholder destinations for future phases
 //
 // Phase A listed nav items pointing to non-existent routes
-// (404 on click). Phase B creates intentional placeholder pages
-// that make the destination's state explicit.
+// (404 on click). Phase B created the AdminPlaceholder component.
+// Phase 3 (2026-12 large-removal) deleted the /admin/media/{library,
+// assets,sync,operations,history,stale} page pairs — the assertions
+// that pinned their redirect/page contracts (former 6b–6g) were
+// removed with the routes. Only the AdminPlaceholder component
+// contract (6a) survives.
 // ============================================================
 
 // Placeholder component exists and accepts phase + title + capabilities + relatedLinks
@@ -216,35 +218,9 @@ assert.match(adminPlaceholder, /capabilities/, 'AdminPlaceholder accepts capabil
 assert.match(adminPlaceholder, /relatedLinks/, 'AdminPlaceholder accepts relatedLinks');
 ok('6a. AdminPlaceholder component exists with phase + capabilities + related links');
 
-// Every previously-orphaned nav destination now has a page
-assert.match(libraryPage, /<AdminAppShell /, 'library page wraps in AdminAppShell');
-ok('6b. /admin/media/library page exists — Phase C replaced the placeholder with the real Media Library');
-
-// Phase E: /admin/media/assets and /admin/media/sync are now redirects
-// to the unified Hosting Control workspace at /admin/hosting. The pages
-// no longer wrap in AdminAppShell — they're thin redirect stubs.
-assert.match(assetsPage, /\/admin\/hosting\?tab=assets/, 'assets page redirects to Hosting Control');
-ok('6c. /admin/media/assets redirects to /admin/hosting?tab=assets (Phase E)');
-
-// [HOSTING NAVIGATION CONSOLIDATION — final 3-issue fix] /admin/media/sync
-// redirects to the canonical /admin/hosting (Providers view) — the separate
-// ?tab=sync target no longer exists. Server-side 303 + client fallback.
-assert.match(syncPage, /\/admin\/hosting/, 'sync page redirects to Hosting Control');
-assert.doesNotMatch(syncPage, /\/admin\/hosting\?tab=sync/, 'sync page no longer targets the removed ?tab=sync');
-ok('6d. /admin/media/sync redirects to /admin/hosting (canonical Providers view — post-consolidation)');
-
-// Phase F: /admin/media/operations, /admin/media/history, /admin/media/stale
-// are now redirects to the unified Operations Center workspace at
-// /admin/operations. The pages no longer wrap in AdminAppShell — they're
-// thin redirect stubs.
-assert.match(operationsPage, /\/admin\/operations\?tab=jobs/, 'operations page redirects to Operations Center');
-ok('6e. /admin/media/operations redirects to /admin/operations?tab=jobs (Phase F)');
-
-assert.match(historyPage, /\/admin\/operations\?tab=history/, 'history page redirects to Operations Center');
-ok('6f. /admin/media/history redirects to /admin/operations?tab=history (Phase F)');
-
-assert.match(stalePage, /\/admin\/operations\?tab=attention/, 'stale page redirects to Operations Center');
-ok('6g. /admin/media/stale redirects to /admin/operations?tab=attention (Phase F)');
+// 6b–6g REMOVED (Phase 3 large-removal): the /admin/media/{library,assets,sync,
+// operations,history,stale} page pairs were deleted with the hosting layer; their
+// redirect-target workspaces (/admin/hosting, /admin/operations) are also gone.
 
 // ============================================================
 // 7. Shell wrapping — (2026-10-15) the upload page was REMOVED with the
@@ -296,9 +272,11 @@ ok('11a. Reduced-motion support across all new primitives');
 
 // ============================================================
 // 12. Phase E + F delivered the hosting + operations management
-// workflows. The old placeholder pages now redirect to the real
-// workspaces (Hosting Control + Operations Center).
+// workflows. [Phase 3 2026-12 large-removal] the Hosting Control
+// workspace (/admin/hosting), the Operations Center workspace
+// (/admin/operations), and all six /admin/media/* redirect stubs
+// were DELETED alongside the hosting layer. The former ok() that
+// celebrated Phase E + F delivery was removed (no longer accurate).
 // ============================================================
-ok('12a. Phase E + F delivered hosting + operations management workspaces');
 
 console.log(`\nAdmin 2.0 Phase B tests passed (${passed} check groups).`);

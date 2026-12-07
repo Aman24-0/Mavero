@@ -6,7 +6,9 @@
  *      with the Umami Cloud migration
  *   B. (RETIRED, Phase 6) Legacy /admin/users/* migration — routes deleted
  *      with the Umami Cloud migration
- *   C. Media Library mobile hierarchy (trigger button + bottom sheet reusing AdminMediaTree)
+ *   C. (RETIRED, Phase 3 2026-12 large-removal) Media Library mobile hierarchy
+ *      — the /admin/media/library route pair + AdminMediaTree were DELETED
+ *      with the hosting layer.
  *   D. Admin Overview caching (deferral documented — no code changes)
  *
  * Offline (regex-on-source) — no live Supabase needed.
@@ -22,47 +24,19 @@ function ok(message: string) {
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-const libraryPage = read('src/routes/admin/media/library/+page.svelte');
-
 // Phase 6 (Umami Cloud migration): the analytics dashboard page and the
 // legacy /admin/users/* routes were DELETED — sections A (analytics
 // mobile card lists) and B (legacy users migration) are retired. Umami
 // Cloud serves the analytics surfaces now.
 // ============================================================
-// C. Media Library mobile experience — [final remediation] the Phase 3
-// content-hierarchy tree UI (mobile hierarchy sheet) was SUPERSEDED by the
-// asset-centric file-manager consolidation: the Media Library now renders
-// AdminHostingAssets with the Mavero-native AdminFilterSheet on mobile.
+// C. Media Library mobile experience — RETIRED (Phase 3, 2026-12 large-removal)
 // ============================================================
-
-// C1. The single file manager is the library page's content.
-assert.match(libraryPage, /AdminHostingAssets/, 'C1a. library page renders AdminHostingAssets (single file manager)');
-assert.doesNotMatch(libraryPage, /library-hierarchy-mobile-btn/, 'C1b. hierarchy tree button removed with the tree UI');
-ok('C1. Media Library renders the asset-centric file manager');
-
-// C2. Mobile filter sheet — AdminFilterSheet (chip-based, dialog semantics).
-const adminFilterSheet = read('src/lib/components/admin2/AdminFilterSheet.svelte');
-assert.match(adminFilterSheet, /role="dialog"[\s\S]*aria-modal="true"/, 'C2a. filter sheet has dialog ARIA semantics');
-assert.match(adminFilterSheet, /aria-labelledby="a2-fs-title"/, 'C2b. filter sheet has accessible title');
-ok('C2. Mobile filter sheet has dialog ARIA semantics (AdminFilterSheet)');
-
-// C3. Sheet structure (overlay + chips + Apply/Clear).
-assert.match(adminFilterSheet, /a2-fs-backdrop/, 'C3a. sheet overlay rendered');
-assert.match(adminFilterSheet, /class="a2-fs-chip"/, 'C3b. chip options rendered');
-assert.match(adminFilterSheet, /a2-fs-apply/, 'C3c. Apply button rendered');
-assert.match(adminFilterSheet, /a2-fs-clear/, 'C3d. Clear button rendered');
-ok('C3. Filter sheet structure (overlay + chips + Apply/Clear)');
-
-// C4. Sheet CSS — fixed overlay, touch targets, safe area, reduced motion.
-assert.match(adminFilterSheet, /a2-fs-layer \{[\s\S]*?position: fixed[\s\S]*?inset: 0/, 'C4a. sheet overlay is fixed full-screen');
-assert.match(adminFilterSheet, /a2-fs-close \{[\s\S]*?width: 34px/, 'C4b. sheet close button touch target');
-assert.match(adminFilterSheet, /safe-area-inset-bottom/, 'C4c. sheet has safe-area-inset-bottom');
-assert.match(adminFilterSheet, /prefers-reduced-motion: reduce/, 'C4d. sheet respects reduced-motion');
-ok('C4. Filter sheet CSS (fixed overlay, touch targets, safe-area, reduced motion)');
-
-// C5. The old tree components remain archived (not rendered by the library).
-assert.doesNotMatch(libraryPage, /<AdminMediaTree/, 'C5a. AdminMediaTree no longer rendered by the library page');
-ok('C5. Tree UI not rendered by the canonical library');
+// The former section C read src/routes/admin/media/library/+page.svelte
+// (deleted) and asserted it rendered AdminHostingAssets + AdminFilterSheet.
+// The /admin/media/library route pair + AdminMediaTree + AdminHostingAssets
+// were ALL DELETED with the hosting layer. AdminFilterSheet's only consumers
+// were the deleted ops-workspace components — its contract assertions died
+// with them. The section is intentionally empty.
 
 // ============================================================
 // D. Admin Overview caching — deferral documented

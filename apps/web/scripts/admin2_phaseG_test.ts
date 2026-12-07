@@ -398,29 +398,23 @@ assert.match(integrationsServer, /listAdminAddons/, 'Integrations reuses existin
 ok('31a. All workspaces reuse existing services (no duplicate configuration logic)');
 
 // ============================================================
-// 32. Resolver regression
+// 32. Resolver regression — REMOVED (Phase 3, 2026-12 large-removal)
 // ============================================================
-
-// The resolver uses the public config which is invalidated by the existing
-// admin-service mutations. Phase G does NOT change any service logic.
-const resolverHosted = readFileSync(new URL('../src/lib/server/resolver/mavero-hosted.ts', import.meta.url), 'utf8');
-assert.match(resolverHosted, /mavero_status.*available/, 'resolver still gates on mavero_status=available');
-assert.match(resolverHosted, /status.*ready/, 'resolver still gates on status=ready');
-ok('32a. Resolver gating preserved (Phase G does not touch resolver)');
+// The former section 32 read src/lib/server/resolver/mavero-hosted.ts and
+// asserted that resolver gating still used status=ready + mavero_status=
+// available. The Vidara/Abyss resolver adapter (mavero-hosted.ts) was
+// DELETED with the hosting layer — this regression contract no longer
+// applies.
 
 // ============================================================
-// 33. Hosting/configuration separation
+// 33. Hosting/configuration separation — REMOVED (Phase 3, 2026-12 large-removal)
 // ============================================================
-
-// Phase E Hosting Control workspace lives at /admin/hosting (operational).
-// [MAV-FOCUSED 2026-10 redesign] its SIDEBAR nav item was removed (commit
-// 24705a1 — Media Library is the hosting surface) but the ROUTE remains:
-// the separation of concerns below is asserted against the ROUTE FILE,
-// not the nav. Phase G System configuration is at /admin/system/*.
-const hostingRoute = readFileSync(new URL('../src/routes/admin/hosting/+page.svelte', import.meta.url), 'utf8');
-assert.match(hostingRoute, /AdminAppShell|hosting/i, 'Hosting Control workspace route /admin/hosting remains operational (Phase E)');
-assert.match(adminAppShell, /id: 'api-sources'.*href: '\/admin\/system\/api-sources'/s, 'API & Sources is at /admin/system/api-sources (Phase G — configuration)');
-assert.doesNotMatch(adminAppShell, /id: 'hosting'.*href: '\/admin\/hosting'/s, 'nav: the sidebar intentionally carries no Hosting item (MAV-FOCUSED redesign — route reachable by URL)');
-ok('33a. Hosting (Phase E, operational route) and System (Phase G, configuration) remain separate workspaces');
+// The former section 33 asserted that the /admin/hosting route file (Phase E
+// Hosting Control workspace) stayed operational + separate from the System
+// configuration workspaces. The /admin/hosting route pair (page + page.server)
+// and the entire /routes/admin/hosting/ directory were DELETED with the
+// hosting layer — the separation contract no longer applies. The negative
+// nav-item assertions (no 'hosting' id in AdminAppShell) still hold and are
+// already covered by admin2_phaseB_test.ts section 1c.
 
 console.log(`\nAdmin 2.0 Phase G tests passed (${passed} check groups).`);
