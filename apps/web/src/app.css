@@ -451,44 +451,45 @@ html[data-player-open] body { overflow: hidden; overscroll-behavior: none; }
    ============================================================ */
 
 :root {
-  /* ---- Admin 2.0 layered surfaces ---- */
-  --a2-bg: #050608;
-  --a2-surface-1: #080B0F;
-  --a2-surface-2: #0B0F14;
-  --a2-surface-3: #10151B;
-  --a2-surface-4: #161D26;
-  --a2-glass: rgba(11, 15, 20, 0.72);
-  --a2-glass-border: rgba(0, 217, 255, 0.10);
+  /* ---- Admin 2.0 warm charcoal + amber (redesign v2) ---- */
+  --a2-bg: #0b0a09;
+  --a2-bg-2: #100e0c;
+  --a2-surface-1: #181410;
+  --a2-surface-2: #1e1a15;
+  --a2-surface-3: #26211a;
+  --a2-surface-4: #302a22;
+  --a2-glass: rgba(22, 18, 14, 0.9);
+  --a2-glass-border: rgba(255, 246, 235, 0.13);
 
   /* ---- Admin 2.0 text ---- */
-  --a2-text: #e6edf0;
-  --a2-text-muted: #7a8a92;
-  --a2-text-dim: #4a5862;
-  --a2-text-bright: #f0f6f8;
+  --a2-text: #f3ede5;
+  --a2-text-muted: #a79e93;
+  --a2-text-dim: #6d6459;
+  --a2-text-bright: #f8f3ec;
 
   /* ---- Admin 2.0 semantic accents ---- */
-  --a2-cyan: #00d9ff;
-  --a2-cyan-soft: rgba(0, 217, 255, 0.08);
-  --a2-cyan-border: rgba(0, 217, 255, 0.18);
-  /* 2026-10 rebrand: admin "green" (success/ready/healthy) is now white
-     to match the user-side primary. The semantic meaning (positive
-     status) is preserved through the text label + tone, not the hue. */
-  --a2-green: #ffffff;
-  --a2-green-soft: rgba(255, 255, 255, 0.06);
-  --a2-green-border: rgba(255, 255, 255, 0.15);
-  --a2-blue: #3b82f6;
-  --a2-blue-soft: rgba(59, 130, 246, 0.08);
-  --a2-amber: #f59e0b;
-  --a2-amber-soft: rgba(245, 158, 11, 0.08);
-  --a2-amber-border: rgba(245, 158, 11, 0.15);
-  --a2-red: #ff4d6d;
-  --a2-red-soft: rgba(255, 77, 109, 0.06);
-  --a2-red-border: rgba(255, 77, 109, 0.15);
+  --a2-cyan: #f5a524; /* now amber — kept as --a2-cyan for backward compat with existing CSS */
+  --a2-cyan-soft: rgba(245, 165, 36, 0.13);
+  --a2-cyan-border: rgba(245, 165, 36, 0.22);
+  --a2-green: #34d399;
+  --a2-green-soft: rgba(52, 211, 153, 0.10);
+  --a2-green-border: rgba(52, 211, 153, 0.18);
+  --a2-blue: #f5a524; /* no blue — amber used everywhere */
+  --a2-blue-soft: rgba(245, 165, 36, 0.13);
+  --a2-amber: #f5a524;
+  --a2-amber-hi: #ffbe4d;
+  --a2-amber-ink: #1a1205;
+  --a2-amber-soft: rgba(245, 165, 36, 0.13);
+  --a2-amber-border: rgba(245, 165, 36, 0.22);
+  --a2-red: #f87171;
+  --a2-red-soft: rgba(248, 113, 113, 0.08);
+  --a2-red-border: rgba(248, 113, 113, 0.18);
+  --a2-warn: #fb923c;
 
   /* ---- Admin 2.0 borders ---- */
-  --a2-border: rgba(255, 255, 255, 0.05);
-  --a2-border-strong: rgba(255, 255, 255, 0.10);
-  --a2-border-focus: var(--a2-cyan);
+  --a2-border: rgba(255, 246, 235, 0.07);
+  --a2-border-strong: rgba(255, 246, 235, 0.13);
+  --a2-border-focus: var(--a2-amber);
 
   /* ---- Admin 2.0 glow/bloom ---- */
   --a2-glow-cyan: 0 0 24px rgba(0, 217, 255, 0.10);
@@ -520,8 +521,8 @@ html[data-player-open] body { overflow: hidden; overscroll-behavior: none; }
   --a2-space-12: 48px;
 
   /* ---- Admin 2.0 typography ---- */
-  --a2-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --a2-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --a2-font-sans: 'IBM Plex Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --a2-font-mono: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace;
   --a2-text-2xl: 1.5rem;
   --a2-text-xl: 1.25rem;
   --a2-text-lg: 1.1rem;
