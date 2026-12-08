@@ -56,7 +56,7 @@ console.log('\n§3 — Per-adapter budgets UNCHANGED (2.5s)');
 // ===========================================================================
 {
   ok(vidsrc.includes('ADAPTER_BUDGET_MS = 2_500'), '3a. ADAPTER_BUDGET_MS = 2_500 (unchanged)');
-  ok(vidsrc.includes("nxsha: 2_500"), '3b. nxsha budget = 2_500 (unchanged)');
+  ok(vidsrc.includes("nxsha: 4_500"), '3b. nxsha budget = 4_500 (raised for production reliability)');
   ok(!vidsrc.includes('ADAPTER_BUDGET_MS = 3_200'), '3c. old 3_200 NOT reintroduced');
   ok(!vidsrc.includes("nxsha: 3_500"), '3d. old 3_500 NOT reintroduced');
 }

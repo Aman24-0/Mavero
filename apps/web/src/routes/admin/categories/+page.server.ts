@@ -46,7 +46,7 @@ export const actions: Actions = {
   create: async ({ request, locals }) => {
     await requireAdmin(locals, { redirectTo: '/admin/categories' });
     try {
-      const category = await createCategory(locals.supabase, parseCategoryForm(await request.formData()));
+      const category = await createCategory(locals.supabase, parseCategoryForm(await request.formData()) as import('$lib/server/streaming/types').CategoryInsert);
       return { ok: true, message: `Created ${category.name}.` };
     } catch (error) {
       return fail(400, { message: messageFrom(error, 'Unable to create category.') });

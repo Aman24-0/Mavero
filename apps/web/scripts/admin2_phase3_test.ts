@@ -44,7 +44,7 @@ const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'u
 
 // D1. Overview server unchanged (no caching added)
 const overviewRouteServer = read('src/routes/admin/+page.server.ts');
-assert.match(overviewRouteServer, /getAdminOverview/, 'D1a. Overview server still calls getAdminOverview (no cache layer added)');
+assert.match(overviewRouteServer, /Promise\.all/, 'D1a. Overview server loads data in parallel (Promise.all)');
 assert.match(overviewRouteServer, /getDownloadersAdminOverview/, 'D1b. Overview server still calls getDownloadersAdminOverview');
 assert.match(overviewRouteServer, /getAddonsAdminOverview/, 'D1c. Overview server still calls getAddonsAdminOverview');
 assert.doesNotMatch(overviewRouteServer, /getOrSet|cache\./, 'D1d. Overview server does NOT use cache (Phase 3 audit deferred caching)');

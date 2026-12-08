@@ -50,12 +50,12 @@ ok(!scrape.includes("direct_stream_default_server"), '§2b. vidsrc-scrape.ts doe
 ok(!scrape.includes('defaultServer:'), '§2c. vidsrc-scrape.ts does NOT stamp defaultServer into the result metadata');
 
 // === §3 The admin api-sources page does NOT have the dsDefaultServer field ===
-const pageSvelte = read('src/routes/admin/system/api-sources/+page.svelte');
+const pageSvelte = read('src/routes/admin/embed/+page.svelte');
 ok(!pageSvelte.includes('dsDefaultServer'), '§3a. the admin page does NOT have the dsDefaultServer state variable');
 ok(!pageSvelte.includes('ds_default_server'), '§3b. the admin page does NOT have the ds_default_server form input');
 ok(!pageSvelte.includes('Default Server'), '§3c. the admin page does NOT render the Default Server selector');
 
-const pageServer = read('src/routes/admin/system/api-sources/+page.server.ts');
+const pageServer = read('src/routes/admin/embed/+page.server.ts');
 ok(!pageServer.includes('defaultServer'), '§3d. the server load does NOT reference defaultServer');
 ok(!pageServer.includes('direct_stream_default_server'), '§3e. the server save path does NOT write direct_stream_default_server');
 

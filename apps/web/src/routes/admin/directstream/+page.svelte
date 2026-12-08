@@ -4,6 +4,7 @@
    * ALL DirectStream config lives here and ONLY here.
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
+  import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -19,42 +20,42 @@
   const enabledAdapters = $derived(nativeAdapters.filter(a => a.enabled).length);
   const enabledScrapers = $derived((data.nxshaScrapers ?? []).filter((s: Record<string, unknown>) => s.enabled).length);
 
-  // Optimistic toggle state (local copy that flips instantly)
-  let adapterState = $state<Record<string, boolean>>({});
+  // BUG 4 FIX: optimistic toggles via shared helper
+  const adapterToggle = createOptimisticToggle();
+  const scraperToggle = createOptimisticToggle();
+
   $effect(() => {
-    adapterState = {
-      vidsrcEnabled: data.dsConfig.vidsrcEnabled,
-      vidstreamEnabled: data.dsConfig.vidstreamEnabled,
-      vidvelvetEnabled: data.dsConfig.vidvelvetEnabled,
-      vidmoviesEnabled: data.dsConfig.vidmoviesEnabled,
-      moonflixEnabled: data.dsConfig.moonflixEnabled,
-    };
+    for (const a of nativeAdapters) adapterToggle.init(a.key, a.enabled);
+    for (const s of (data.nxshaScrapers ?? []) as Array<Record<string, unknown>>) {
+      scraperToggle.init(String(s.scraper_id), Boolean(s.enabled));
+    }
   });
 
   async function toggleAdapter(key: string) {
-    const old = adapterState[key];
-    adapterState[key] = !old; // optimistic flip
-    const form = new FormData();
-    form.set('ds_vidsrc_enabled', String(adapterState.vidsrcEnabled));
-    form.set('ds_vidstream_enabled', String(adapterState.vidstreamEnabled));
-    form.set('ds_vidvelvet_enabled', String(adapterState.vidvelvetEnabled));
-    form.set('ds_vidmovies_enabled', String(adapterState.vidmoviesEnabled));
-    form.set('ds_moonflix_enabled', String(adapterState.moonflixEnabled));
-    form.set('ds_nxsha_enabled', String(data.dsConfig.nxshaEnabled));
-    try {
-      await fetch('?/saveConfig', { method: 'POST', body: form });
-    } catch {
-      adapterState[key] = old; // revert on failure
-    }
+    const current = adapterToggle.states[key] ?? false;
+    await adapterToggle.run(key, current, async () => {
+      const form = new FormData();
+      form.set('ds_vidsrc_enabled', String(adapterToggle.states.vidsrcEnabled ?? data.dsConfig.vidsrcEnabled));
+      form.set('ds_vidstream_enabled', String(adapterToggle.states.vidstreamEnabled ?? data.dsConfig.vidstreamEnabled));
+      form.set('ds_vidvelvet_enabled', String(adapterToggle.states.vidvelvetEnabled ?? data.dsConfig.vidvelvetEnabled));
+      form.set('ds_vidmovies_enabled', String(adapterToggle.states.vidmoviesEnabled ?? data.dsConfig.vidmoviesEnabled));
+      form.set('ds_moonflix_enabled', String(adapterToggle.states.moonflixEnabled ?? data.dsConfig.moonflixEnabled));
+      form.set('ds_nxsha_enabled', String(data.dsConfig.nxshaEnabled));
+      const res = await fetch('?/saveConfig', { method: 'POST', body: form });
+      const json = await res.json().catch(() => ({}));
+      return Boolean(json.ok) || res.ok;
+    });
   }
 
   async function toggleScraper(scraperId: string, currentEnabled: boolean) {
-    const form = new FormData();
-    form.set('scraper_id', scraperId);
-    form.set('enabled', String(!currentEnabled));
-    try {
-      await fetch('?/toggleScraper', { method: 'POST', body: form });
-    } catch { /* fail soft */ }
+    await scraperToggle.run(scraperId, currentEnabled, async () => {
+      const form = new FormData();
+      form.set('scraper_id', scraperId);
+      form.set('enabled', String(!currentEnabled));
+      const res = await fetch('?/toggleScraper', { method: 'POST', body: form });
+      const json = await res.json().catch(() => ({}));
+      return Boolean(json.ok) || res.ok;
+    });
   }
 </script>
 
@@ -77,17 +78,19 @@
           <div class="mav-row-main">
             <div class="mav-row-name">
               {adapter.name}
-              {#if adapterState[adapter.key]}<span class="mav-chip ok">ACTIVE</span>{:else}<span class="mav-chip mute">OFF</span>{/if}
+              {#if adapterToggle.states[adapter.key] ?? adapter.enabled}<span class="mav-chip ok">ACTIVE</span>{:else}<span class="mav-chip mute">OFF</span>{/if}
             </div>
             <div class="mav-row-meta">{adapter.meta}</div>
           </div>
           <div class="mav-row-actions">
             <button
               class="mav-tg"
-              class:on={adapterState[adapter.key]}
+              class:on={adapterToggle.states[adapter.key] ?? adapter.enabled}
               onclick={() => toggleAdapter(adapter.key)}
+              disabled={adapterToggle.inFlight[adapter.key]}
               aria-label="Toggle {adapter.name}"
             ></button>
+            {#if adapterToggle.errors[adapter.key]}<span class="mav-toggle-err">{adapterToggle.errors[adapter.key]}</span>{/if}
           </div>
         </div>
       {/each}
@@ -104,17 +107,19 @@
           <div class="mav-row-main">
             <div class="mav-row-name">
               {scraper.scraper_id}
-              {#if scraper.enabled}<span class="mav-chip ok">ACTIVE</span>{:else}<span class="mav-chip mute">OFF</span>{/if}
+              {#if scraperToggle.states[String(scraper.scraper_id)] ?? scraper.enabled}<span class="mav-chip ok">ACTIVE</span>{:else}<span class="mav-chip mute">OFF</span>{/if}
             </div>
             <div class="mav-row-meta">{scraper.scraper_id}</div>
           </div>
           <div class="mav-row-actions">
             <button
               class="mav-tg"
-              class:on={scraper.enabled}
-              onclick={() => toggleScraper(scraper.scraper_id, scraper.enabled)}
+              class:on={scraperToggle.states[String(scraper.scraper_id)] ?? scraper.enabled}
+              onclick={() => toggleScraper(scraper.scraper_id, scraperToggle.states[String(scraper.scraper_id)] ?? scraper.enabled)}
+              disabled={scraperToggle.inFlight[String(scraper.scraper_id)]}
               aria-label="Toggle {scraper.scraper_id}"
             ></button>
+            {#if scraperToggle.errors[String(scraper.scraper_id)]}<span class="mav-toggle-err">{scraperToggle.errors[String(scraper.scraper_id)]}</span>{/if}
           </div>
         </div>
       {/each}
@@ -149,4 +154,6 @@
   .mav-tg.on::after { transform: translateX(16px); }
   .mav-empty { text-align: center; padding: 32px; color: var(--a2-text-dim); font-size: 13px; }
   .mav-error { padding: 10px 14px; background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: 11px; color: var(--a2-red); font-size: 12.5px; }
+  .mav-toggle-err { font-size: 10px; color: var(--a2-red); margin-left: 4px; }
+  .mav-tg:disabled { opacity: 0.5; cursor: default; }
 </style>

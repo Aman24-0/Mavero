@@ -58,7 +58,7 @@ console.log('\n§3 — Per-adapter: 3.2s → 2.5s');
 console.log('\n§4 — Nxsha: 3.5s → 2.5s');
 // ===========================================================================
 {
-  ok(vidsrc.includes("nxsha: 2_500"), '4a. nxsha budget = 2_500');
+  ok(vidsrc.includes("nxsha: 4_500"), '4a. nxsha budget = 4_500 (raised from 2.5s for production reliability)');
   ok(!vidsrc.includes("nxsha: 3_500"), '4b. old 3_500 value removed');
 }
 

@@ -8,6 +8,7 @@
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import EmbedEditSheet from './EmbedEditSheet.svelte';
   import DefaultsSheet from './DefaultsSheet.svelte';
+  import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { Check, Plus, SlidersHorizontal, Edit3, Trash2 } from 'lucide-svelte';
   import type { PageData, ActionData } from './$types';
 
@@ -70,23 +71,22 @@
     defaultsMessage = msg;
   }
 
-  // Optimistic toggle
-  let toggleState = $state<Record<string, boolean>>({});
+  // Optimistic toggle (BUG 4 FIX: shared helper)
+  const toggle = createOptimisticToggle();
   $effect(() => {
-    toggleState = Object.fromEntries(embedSources.map((s: { id: string; enabled: boolean }) => [s.id, s.enabled]));
+    for (const s of embedSources) toggle.init(s.id, s.enabled);
   });
 
   async function toggleSource(id: string) {
-    const old = toggleState[id];
-    toggleState[id] = !old;
-    try {
+    const current = toggle.states[id] ?? false;
+    await toggle.run(id, current, async () => {
       const formData = new FormData();
       formData.set('id', id);
-      formData.set('enabled', String(!old));
-      await fetch('?/setSourceEnabled', { method: 'POST', body: formData });
-    } catch {
-      toggleState[id] = old;
-    }
+      formData.set('enabled', String(!current));
+      const res = await fetch('?/setSourceEnabled', { method: 'POST', body: formData });
+      const json = await res.json().catch(() => ({}));
+      return Boolean(json.ok) || res.ok;
+    });
   }
 
   async function deleteSource(id: string, name: string) {
@@ -143,7 +143,8 @@
             <div class="mav-row-meta">{src.meta}</div>
           </div>
           <div class="mav-row-actions">
-            <button class="mav-tg" class:on={toggleState[src.id]} onclick={() => toggleSource(src.id)} aria-label="Toggle {src.name}"></button>
+            <button class="mav-tg" class:on={toggle.states[src.id] ?? src.enabled} onclick={() => toggleSource(src.id)} disabled={toggle.inFlight[src.id]} aria-label="Toggle {src.name}"></button>
+            {#if toggle.errors[src.id]}<span class="mav-toggle-err">{toggle.errors[src.id]}</span>{/if}
             <button class="mav-icon-btn" onclick={() => openEditSource(src)} title="Edit"><Edit3 size={15} /></button>
             <button class="mav-icon-btn danger" onclick={() => deleteSource(src.id, src.name)} title="Delete"><Trash2 size={15} /></button>
           </div>
@@ -211,4 +212,6 @@
   .mav-tg.on { background: var(--a2-amber); }
   .mav-tg.on::after { transform: translateX(16px); }
   .mav-empty { text-align: center; padding: 32px; color: var(--a2-text-dim); font-size: 13px; }
+  .mav-toggle-err { font-size: 10px; color: var(--a2-red); margin-left: 4px; }
+  .mav-tg:disabled { opacity: 0.5; cursor: default; }
 </style>

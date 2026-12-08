@@ -83,7 +83,7 @@ assert.throws(
 // --- Test 8: the action actually uses the new parser (regression pin) ---
 
 {
-  const actionSource = readFileSync(resolve('src/routes/admin/system/api-sources/+page.server.ts'), 'utf-8');
+  const actionSource = readFileSync(resolve('src/routes/admin/embed/+page.server.ts'), 'utf-8');
   const bulkStart = actionSource.indexOf('reorderSourcesBulk: async');
   assert.ok(bulkStart > -1, 'test 8: the bulk reorder action exists');
   const bulkBody = actionSource.slice(bulkStart, actionSource.indexOf('reorderCategories: async', bulkStart));
@@ -92,15 +92,14 @@ assert.throws(
   assert.ok(actionSource.includes('parseCategoryId, StreamingValidationError'), 'test 8: parseCategoryId is imported');
 }
 
-// --- Test 9: the sheet's reposition form still sends category_id ---
+// --- Test 9: the categories page's reorder form posts the right fields ---
 
 {
-  const pageSource = readFileSync(resolve('src/routes/admin/system/api-sources/+page.svelte'), 'utf-8');
-  const formStart = pageSource.indexOf('action="?/reorderSourcesBulk"');
-  assert.ok(formStart > -1, 'test 9: the reposition form targets ?/reorderSourcesBulk');
-  const formBody = pageSource.slice(formStart, pageSource.indexOf('</form>', formStart));
-  assert.ok(formBody.includes('name="category_id"'), 'test 9: the form posts category_id (matches the parser)');
-  assert.ok(formBody.includes('name="ordered_source_ids"'), 'test 9: the form posts the derived order');
+  const pageSource = readFileSync(resolve('src/routes/admin/categories/+page.svelte'), 'utf-8');
+  // The categories page uses fetch('?/reorderSources') with FormData
+  assert.ok(pageSource.includes('reorderSources'), 'test 9: the categories page calls the reorderSources action');
+  assert.ok(pageSource.includes('category_id'), 'test 9: the form posts category_id (matches the parser)');
+  assert.ok(pageSource.includes('ordered_source_ids'), 'test 9: the form posts the derived order');
 }
 
 console.log('admin_reorder_category_id_test: all assertions passed');

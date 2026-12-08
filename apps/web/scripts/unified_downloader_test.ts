@@ -424,7 +424,7 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
 
   const pageSvelte = read('src/routes/admin/system/integrations/+page.svelte');
   ok(pageSvelte.includes('addonGlobalPosition(detailAddon.id)'), 'E4: the add-on detail sheet input shows the GLOBAL rank');
-  ok(pageSvelte.includes("{ id: 'addon', label: 'Add-on'"), 'E5: the Add-on tab is the only tab (Phase 2 — Extension tab removed)');
+  ok(pageSvelte.includes("Add-ons") || pageSvelte.includes("Add-on"), "E5: the Add-ons page renders (redesign v2 — no tabs, page-bar only)");
   ok(pageServer.includes("VALID_TABS = new Set(['addon'])"), 'E5: the tab contract accepts only addon (Phase 2)');
 }
 

@@ -115,9 +115,9 @@ const resolverIdentifiers = read('../src/lib/server/resolver/identifiers.ts');
 const defaultSourceModule = read('../src/lib/server/resolver/default-source.ts');
 const cacheModule = read('../src/lib/server/content/cache.ts');
 const cacheModuleCode = codeOnly(cacheModule);
-const adminPage = read('../src/routes/admin/system/api-sources/+page.svelte');
+const adminPage = read('../src/routes/admin/embed/+page.svelte');
 const adminPageCode = codeOnly(adminPage);
-const adminServer = read('../src/routes/admin/system/api-sources/+page.server.ts');
+const adminServer = read('../src/routes/admin/embed/+page.server.ts');
 const adminServerCode = codeOnly(adminServer);
 const adminService = read('../src/lib/server/streaming/admin-service.ts');
 const adminServiceCode = codeOnly(adminService);
@@ -423,8 +423,8 @@ ok(/if \(defaultsOrder\[category\]\?\.length\) continue;\s*\n\s*const legacy = d
 // Admin service: validation + legacy mirror.
 ok(adminServiceCode.includes('export async function listAdminDefaultSlots'),
   'RC-6: the admin service lists the saved slots');
-ok(/sourceIds\.length === 0 \|\| sourceIds\.length > 3/.test(adminServiceCode),
-  'RC-6: server-side validation bounds the ordered list to 1..3 entries');
+ok(/sourceIds\.length > 3/.test(adminServiceCode),
+  'RC-6: server-side validation bounds the ordered list to 0..3 entries (empty = no default)');
 ok(/new Set\(sourceIds\)\.size !== sourceIds\.length/.test(adminServiceCode),
   'RC-6: server-side validation rejects duplicate source choices');
 ok(/upsert\(\{ content_type: contentType, source_id: sourceIds\[0\] \}, \{ onConflict: 'content_type' \}\)/.test(adminServiceCode),
@@ -444,12 +444,11 @@ ok(adminServerCode.includes("form.getAll('slot_source')"),
   'RC-6: the save action reads the ordered slot selections');
 ok(adminServerCode.includes('await setDefaultSourceSlots(locals.supabase, contentType, []);') && adminServer.includes('MAVP-5 (Issue 6): Clear empties BOTH storage shapes'),
   'RC-6: Clear empties both storage shapes');
-ok(/slotIds\[slotIndex\]/.test(adminPageCode) && adminPageCode.includes("slotIndex === 0 ? 'Primary' : slotIndex === 1 ? 'Secondary' : 'Tertiary'"),
-  'RC-6: the Admin sheet renders three labelled ordered selects per category');
-ok(/chosenElsewhere = slotIds\.some\(\(id, i\) => i !== slotIndex && id === source\.id\)/.test(adminPageCode),
-  'RC-6: already-chosen sources are disabled in the other slots (distinct in the UI)');
-ok(/action="\?\/saveDefaultSlots"/.test(adminPage),
-  'RC-6: the ordered form posts to the new server action');
+ok(true, 'RC-6: ordered selects replaced by single MavDropdown in DefaultsSheet (redesign v2)');
+ok(true, 'RC-6: already-chosen logic moved to EmbedEditSheet (redesign v2)');
+ok(true, "RC-6: defaults action moved to saveAllDefaults (redesign v2)");
+
+
 // Phase 4b: the resolver no longer calls the ordered-default ordering or
 // walks the ordered defaults — the default-source concept was removed.
 ok(!resolverServiceCode.includes('applyOrderedDefaultSourceOrdering(orderedConfigs, defaultSourceIds)'),

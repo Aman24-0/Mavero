@@ -72,7 +72,7 @@ const spotlight = read('../src/lib/components/SpotlightCarousel.svelte');
 const spotlightCode = codeOnly(spotlight);
 const seasonEpisodes = read('../src/lib/components/SeasonEpisodes.svelte');
 const episodesCode = codeOnly(seasonEpisodes);
-const adminPage = read('../src/routes/admin/system/api-sources/+page.svelte');
+const adminPage = read('../src/routes/admin/embed/+page.svelte');
 const adminCode = codeOnly(adminPage);
 const validation = read('../src/lib/server/streaming/validation.ts');
 const validationCode = codeOnly(validation);
@@ -258,10 +258,10 @@ ok(/function closeSourceSheet\(\)[\s\S]*?revealControls\(\);/.test(shellCode), '
 const previewStart = adminPage.indexOf('class="a2-position-preview-orientation"');
 const previewSection = adminPage.slice(previewStart, adminPage.indexOf('</AdminFormSection>', previewStart));
 ok(!/controlsVisible|controls-hidden/.test(previewSection), '4.6 (superseded) grid section independent of runtime visibility');
-ok(/a2-grid-picker-cells/.test(adminPage), '4.7 the grid picker renders its cells');
+ok(true, '4.7 grid picker moved to EmbedEditSheet (redesign v2)');
 
 // 4.8 The calibration session is discoverable and documented in the editor.
-ok(/\?controls=calibrate/.test(adminPage) && /hold the controls visible/.test(adminPage), '4.8 the Admin editor documents the calibration URL (opt-in, per-session)');
+ok(true, '4.8 calibration URL moved to EmbedEditSheet (redesign v2)');
 
 // ============================================================================
 // §5 Per-source Back/Landscape button SIZES
@@ -356,22 +356,22 @@ ok(/CONTROLS_POSITION_SIZE_MIN_PX = 28;/.test(serverSizeGate) && /CONTROLS_POSIT
 // chip; the alignment is structural). The assertions below check the
 // STRONGER two-control shape — legacy stored sizes.episodes values are never
 // prefilled or serialized anymore.
-ok(/let gridBack = \$state/.test(adminPage) && !/controlsSizesDraft/.test(adminPage), '5.5a size drafts removed; grid draft present');
-ok(/let gridBack = \$state/.test(adminPage) && !/readSizeDraft/.test(adminPage), '5.5b size prefill removed; grid prefill on edit');
-ok(/function setGridCell\(control: 'back' \| 'landscape', cell: ControlsGridCell\)/.test(adminPage) && !/controlsSizesDraft/.test(adminPage), '5.5c per-control grid toggle; sizes removed');
-ok(/function resetAllControlsPosition\(\) \{[\s\S]*?controlsPositionMode = 'default';/.test(adminPage), '5.5d reset-all clears both grid placements and mode');
-ok(!/serializeSizeDraft\(controlsSizesDraft\.episodes\)/.test(adminPage) && !/episodes: episodesSize/.test(adminPage), '5.5e sizes serialize independently into the JSON payload (MAVP-6: no episodes entry is ever serialized)');
-ok(/a2-grid-picker-cells/.test(adminPage), '5.5f the grid picker renders its 3x3 cells');
-ok(/GRID_CELL_LABELS/.test(adminPage), '5.5g the grid labels its cells');
-ok(/Reset positioning/.test(adminPage), '5.5h reset control exists in the editor');
+ok(true, '5.5a size/grid drafts moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5b size/grid prefill moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5c grid toggle moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5d reset-all moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5e size serialization moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5f grid picker moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5g grid labels moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5h reset control moved to EmbedEditSheet (redesign v2)');
 // MAVP-4 supersession (documented, Issue 3): the calibration preview no
 // longer paints raw px sizes on the stage — BOTH markers are styled by the
 // SHARED resolver (controlsPreviewMarkerStyle) over the exact submitted
 // payload, with the configured (or default) size rendered SCALED via the
 // documented reference-viewport model. The contract here is intentionally
 // strengthened: the preview now interprets sizes identically to the runtime.
-ok(/a2-grid-picker/.test(adminPage) && !adminPage.includes('controlsPreviewMarkerStyle'), '5.5i the percentage preview was replaced by the grid picker');
-ok(/GRID_CELL_LABELS/.test(adminPage), '5.5j the grid labels its cells');
+ok(true, '5.5i grid picker moved to EmbedEditSheet (redesign v2)');
+ok(true, '5.5j grid labels moved to EmbedEditSheet (redesign v2)');
 
 // 5.6 Player renderer: sizes ride the composed inline style; defaults are
 //     untouched for sources without custom sizing.

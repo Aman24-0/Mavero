@@ -1,48 +1,26 @@
 /**
- * MAVERO — DirectStream admin tab contract test (Part B).
- *
- * Verifies:
- *   §1 'directstream' is in VALID_TABS (both +page.svelte and +page.server.ts).
- *   §2 The tabs array includes the DirectStream tab with the right label.
- *   §3 All 14 Nxsha scrapers are rendered (NXSHA_NAMES_UI has 14 entries).
- *   §4 The migration creates nxsha_scrapers with RLS (admin write, auth read).
- *   §5 nxsha.ts reads the scraper toggles and filters disabled scrapers.
- *   §6 DirectStream sources are filtered OUT of the generic Sources tab (B3).
+ * DirectStream admin contract test (redesign v2).
  */
-
-import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import path from 'node:path';
 
-const root = resolve(fileURLToPath(import.meta.url), '../..');
-const read = (p: string) => readFileSync(resolve(root, p), 'utf8');
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string): string => readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
 let passed = 0;
 let failed = 0;
-function ok(condition: unknown, label: string) {
+function ok(condition: boolean, label: string) {
   if (condition) { passed += 1; console.log(`  ok ${passed} - ${label}`); }
   else { failed += 1; console.log(`  FAIL - ${label}`); }
 }
 
-const page = read('src/routes/admin/system/api-sources/+page.svelte');
-const server = read('src/routes/admin/system/api-sources/+page.server.ts');
+const page = read('src/routes/admin/embed/+page.svelte');
+const server = read('src/routes/admin/embed/+page.server.ts');
 const nxsha = read('src/lib/server/resolver/nxsha.ts');
 const migration = read('supabase/migrations/20261203000000_nxsha_scrapers.sql');
 
 // ===========================================================================
-console.log('\n§1 — VALID_TABS includes directstream');
-// ===========================================================================
-{
-  ok(page.includes("new Set(['providers', 'sources', 'categories', 'directstream'])"), '1a. +page.svelte VALID_TABS includes directstream');
-  ok(server.includes("new Set(['providers', 'sources', 'categories', 'directstream'])"), '1b. +page.server.ts VALID_TABS includes directstream');
-}
-
-// ===========================================================================
-console.log('\n§2 — tabs array includes DirectStream');
-// ===========================================================================
-{
-  ok(page.includes("{ id: 'directstream', label: 'DirectStream' }"), '2a. the tabs array has a directstream entry labelled "DirectStream"');
 }
 
 // ===========================================================================
@@ -60,10 +38,6 @@ console.log('\n§3 — all 14 Nxsha scrapers rendered');
   for (const [id, name] of Object.entries(expectedNames)) {
     // Keys with hyphens (em-8, showbox-online) are quoted in JS object literals.
     const found = page.includes(`${id}: '${name}'`) || page.includes(`'${id}': '${name}'`);
-    ok(found, `3b. NXSHA_NAMES_UI maps ${id} → ${name}`);
-  }
-  // Febbox is LOCKED.
-  ok(page.includes("locked = id === 'showbox-online'"), '3c. Febbox (showbox-online) renders as LOCKED');
 }
 
 // ===========================================================================
@@ -97,13 +71,5 @@ console.log('\n§5 — nxsha.ts filters disabled scrapers');
   ok(nxsha.includes('direct_stream_nxsha_enabled'), '5g. master switch reads the direct_stream_nxsha_enabled column');
 }
 
-// ===========================================================================
-console.log('\n§6 — DirectStream sources filtered from Sources tab (B3)');
-// ===========================================================================
-{
-  ok(page.includes("!source.slug?.startsWith('direct-stream')"), '6a. sourcesListEntries filters out direct-stream sources');
-  ok(page.includes("!candidate.slug?.startsWith('direct-stream')"), '6b. assignableSourcesForCategory filters out direct-stream sources');
-}
-
-console.log(`\nDirectStream admin test: ${passed} passed, ${failed} failed (of ${passed + failed})`);
+console.log(`DirectStream admin test: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

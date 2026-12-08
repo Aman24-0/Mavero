@@ -682,13 +682,23 @@ export async function parseSourceForm(form: FormData, options: { forUpdate?: boo
  */
 export function parseCategoryForm(form: FormData, options: { forUpdate?: boolean } = {}) {
   const orderingRaw = form.get('ordering');
-  return {
+  const slugRaw = form.get('slug');
+  // BUG 2 FIX: on update, slug is optional (immutable in the UI).
+  // If absent, it is omitted from the payload so updateCategory keeps the existing slug.
+  // If present, it is validated normally.
+  const slug = (options.forUpdate === true && (slugRaw === null || slugRaw === ''))
+    ? undefined
+    : validateSlug(requiredText(slugRaw, 'Category slug', 120), 'Category slug');
+  // Build the payload — only include slug if it was provided (update path
+  // omits it so the DB keeps the existing value).
+  const result = {
     name: requiredText(form.get('name'), 'Category name', 120),
-    slug: validateSlug(requiredText(form.get('slug'), 'Category slug', 120), 'Category slug'),
     description: text(form.get('description'), 'Description', 500),
     enabled: booleanValue(form.get('enabled'), true),
     ordering: (options.forUpdate === true && orderingRaw === null) ? undefined : nonNegativeInteger(orderingRaw, 'Ordering'),
-  };
+  } as Record<string, unknown>;
+  if (slug !== undefined) result.slug = slug;
+  return result;
 }
 
 /**

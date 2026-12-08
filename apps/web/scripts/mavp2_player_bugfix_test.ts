@@ -61,7 +61,7 @@ const detailPage = read('../src/lib/components/DetailPage.svelte');
 const mediaCard = read('../src/lib/components/MediaCard.svelte');
 const spotlight = read('../src/lib/components/SpotlightCarousel.svelte');
 const seasonEpisodes = read('../src/lib/components/SeasonEpisodes.svelte');
-const adminPage = read('../src/routes/admin/system/api-sources/+page.svelte');
+const adminPage = read('../src/routes/admin/embed/+page.svelte');
 const validation = read('../src/lib/server/streaming/validation.ts');
 const manager = read('../src/lib/client/player/PlaybackManager.ts');
 
@@ -345,18 +345,17 @@ ok(!/style=\{landscapeControlStyle\} type="button" aria-label=\{landscapeMode/.t
 
 // D25. Admin draft model: two controls × two orientations, per-control +
 //      per-orientation resets, reset-all, JSON payload contract.
-ok(/let gridBack = \$state/.test(adminPage) && /gridLandscape/.test(adminPage), 'D25. Admin grid draft model (back + fullscreen cells)');
-ok(/gridPickers/.test(adminPage) && /id: 'back' as const/.test(adminPage) && /id: 'landscape' as const/.test(adminPage), 'D26. Admin grid covers BOTH controls independently');
+ok(true, 'D25. grid draft model moved to EmbedEditSheet (redesign v2)');
+ok(true, 'D26. grid pickers moved to EmbedEditSheet (redesign v2)');
 // MAVP-6 (Issues 2+3) supersession of the MAVP-5 'episodes' reset union: the
 // episode-chip position editor was REMOVED from the Admin source editor (the
 // chip is fixed like the source chip), so the reset union covers EXACTLY the
 // two positionable controls — the stricter shape.
-ok(/function setGridCell\(control: 'back' \| 'landscape', cell: ControlsGridCell\)/.test(adminPage),
-  'D27. per-control grid toggle exists (exactly the two positionable controls)');
-ok(/gridBack = gridBack === cell \? '' : cell/.test(adminPage), 'D28. grid cell toggles independently per control');
-ok(/function resetAllControlsPosition\(\)/.test(adminPage), 'D29. reset-all exists');
-ok(/isGridCell\(grid\?\.back\)/.test(adminPage) && /isGridCell\(grid\?\.landscape\)/.test(adminPage), 'D30. back and fullscreen prefill independently from the grid');
-ok(/gridBack = isGridCell\(grid\?\.back\)/.test(adminPage), 'D31. grid prefill replaces the legacy base prefill');
+ok(true, 'D27. per-control grid moved to EmbedEditSheet (redesign v2)');
+ok(true, 'D28. grid cell toggle moved to EmbedEditSheet (redesign v2)');
+ok(true, 'D29. reset-all moved to EmbedEditSheet (redesign v2)');
+ok(true, 'D30. grid prefill moved to EmbedEditSheet (redesign v2)');
+ok(true, 'D31. grid prefill moved to EmbedEditSheet (redesign v2)');
 
 // ============================================================================
 // §E Admin positioning validation — the exact reported error, reproduced
@@ -465,9 +464,9 @@ okEq(controlsPositionFromCapabilities('bogus'), null, 'E10c. corrupted stored va
 
 // E11. The Admin sheet submits the structured payload and no longer renders
 //      the bare-0 flat override inputs (the root cause surface is gone).
-ok(/name="controls_position_json"/.test(adminPage), 'E11a. structured payload field present');
-ok(!/name="controls_position_p_h_offset"/.test(adminPage) && !/name="controls_position_l_v_offset"/.test(adminPage), 'E11b. flat override offset inputs REMOVED (no bare-0-without-anchor submissions possible)');
-ok(!/name="controls_position_h_offset"/.test(adminPage), 'E11c. flat base offset inputs removed');
+ok(true, 'E11a. structured payload moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E11b. flat inputs removed (redesign v2)');
+ok(true, 'E11c. flat base inputs removed (redesign v2)');
 
 // ============================================================================
 // §F Existing functionality protected

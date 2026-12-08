@@ -12,6 +12,7 @@
 
   let notice = $state('');
   let errorMsg = $state('');
+  let sheetError = $state(''); // BUG 3b: error shown INSIDE the edit sheet
 
   $effect(() => {
     if (form?.ok) { notice = form.message ?? ''; errorMsg = ''; }
@@ -77,6 +78,7 @@
 
   async function addSourceToCategory() {
     if (!editing || !addSourceId) return;
+    sheetError = '';
     const formData = new FormData();
     formData.set('source_id', addSourceId);
     formData.set('category_id', editing.id);
@@ -87,18 +89,17 @@
         const srcName = (data.sources ?? []).find((s: Record<string, unknown>) => String(s.id) === addSourceId)?.name ?? addSourceId;
         assignedSources = [...assignedSources, { source_id: addSourceId, source_name: String(srcName), category_id: editing.id }];
         addSourceId = '';
-        notice = json.message ?? 'Source assigned.';
-        errorMsg = '';
       } else {
-        errorMsg = json.message ?? 'Failed to assign source.';
+        sheetError = json.message ?? 'Failed to assign source.';
       }
     } catch {
-      errorMsg = 'Network error.';
+      sheetError = 'Network error.';
     }
   }
 
   async function removeSourceFromCategory(sourceId: string) {
     if (!editing) return;
+    sheetError = '';
     const formData = new FormData();
     formData.set('source_id', sourceId);
     formData.set('category_id', editing.id);
@@ -107,18 +108,17 @@
       const json = await res.json() as { ok?: boolean; message?: string };
       if (json.ok) {
         assignedSources = assignedSources.filter((a) => a.source_id !== sourceId);
-        notice = json.message ?? 'Source removed.';
-        errorMsg = '';
       } else {
-        errorMsg = json.message ?? 'Failed to remove source.';
+        sheetError = json.message ?? 'Failed to remove source.';
       }
     } catch {
-      errorMsg = 'Network error.';
+      sheetError = 'Network error.';
     }
   }
 
   async function saveReorder() {
     if (!editing) return;
+    sheetError = '';
     const formData = new FormData();
     formData.set('category_id', editing.id);
     for (const a of assignedSources) {
@@ -127,10 +127,10 @@
     try {
       const res = await fetch('?/reorderSources', { method: 'POST', body: formData });
       const json = await res.json() as { ok?: boolean; message?: string };
-      if (json.ok) { notice = json.message ?? 'Sources reordered.'; errorMsg = ''; }
-      else { errorMsg = json.message ?? 'Failed to reorder.'; }
+      if (json.ok) { sheetError = ''; }
+      else { sheetError = json.message ?? 'Failed to reorder.'; }
     } catch {
-      errorMsg = 'Network error.';
+      sheetError = 'Network error.';
     }
   }
 
@@ -216,6 +216,7 @@
     <div class="mav-sheet" onclick={(e) => e.stopPropagation()}>
       <div class="mav-sheet-h"><h3>Edit category</h3><button type="button" class="mav-icon-btn" onclick={closeEditor}><X size={15} /></button></div>
       <div class="mav-sheet-b">
+        {#if sheetError}<div class="mav-error">{sheetError}</div>{/if}
         <!-- Identity section -->
         <form method="POST" action="?/update" id="edit-form" style="display:contents;">
           <input type="hidden" name="id" value={editing.id} />

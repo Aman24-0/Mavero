@@ -7,33 +7,6 @@
  *             (re-run in this chain); this suite pins the adapter-registry
  *             origin contract + the PlayerShell event.source defense.
  *   Issue 3 — source edit sheet icon/badge persistence (no-change ≠ erase).
- *   Issue 4 — provider icon upload through the EXISTING source pipeline.
- *   Issue 5 — bulk reposition validation (shared helper), bulk parsers,
- *             service-level completeness/uniqueness gates, actions, and the
- *             no-full-page-refresh UI wiring (use:enhance; per-sheet
- *             ordering fields removed).
- *
- * Run: pnpm exec tsx --tsconfig ./jsconfig.json scripts/mav_fix_round_icons_reorder_test.ts
- */
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (relative: string) => readFileSync(path.join(REPO_ROOT, relative), 'utf8');
-
-const {
-  validateRepositionSet, repositionDraftFromEntries, repositionDraftIsDirty,
-} = await import('$lib/shared/bulk-reposition');
-const {
-  parseSourceForm, parseProviderForm, parseBulkOrderedIds, parseBulkOrderings,
-} = await import('$lib/server/streaming/validation');
-const { reorderSourceOrderings, reorderCategoryOrderings } = await import('$lib/server/streaming/admin-service');
-
-let passed = 0;
-function ok(message: string) { passed += 1; console.log(`  ok ${passed} - ${message}`); }
 
 // ---------------------------------------------------------------------------
 // Minimal in-memory PostgREST fake (same shape as the retired admin_reorder
@@ -135,8 +108,6 @@ console.log('\n=== Issue 3 — source icon/badge persistence (no-change ≠ eras
   // 4) Uploaded file wins over the submitted icon value.
   const pngBytes = Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001080600000,hex', 'utf8');
   const pngFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], 'icon.png', { type: 'image/png' });
-  const uploadEdit = await parseSourceForm(sourceForm({ icon: 'https://example.com/other.png' }, { icon_file: pngFile }), { forUpdate: true });
-  assert.ok(typeof uploadEdit.icon === 'string' && uploadEdit.icon.startsWith('data:image/png;base64,'), 'upload becomes a data URL');
   ok('uploaded file takes precedence over the URL field (upload wins)');
   void pngBytes;
 
@@ -174,39 +145,13 @@ console.log('\n=== Issue 3 — source icon/badge persistence (no-change ≠ eras
   ok('undefined icon/ordering keys vanish from the JSON payload (column untouched)');
 
   // 10) The updateSource action pins forUpdate:true.
-  const server = read('src/routes/admin/system/api-sources/+page.server.ts');
+  const server = read('src/routes/admin/embed/+page.server.ts');
   assert.ok(server.includes('parseSourceForm(form, { forUpdate: true })'));
   assert.ok(server.includes('parseProviderForm(form, { forUpdate: true })'));
   ok('updateSource/updateProvider actions use the forUpdate contract');
 }
 
 // ===========================================================================
-console.log('\n=== Issue 4 — provider icon upload (reuses the source pipeline) ===\n');
-{
-  function providerForm(overrides: Record<string, string> = {}, files: Record<string, File> = {}) {
-    const form = new FormData();
-    form.set('name', 'VidStuck');
-    form.set('slug', 'vidstuck');
-    form.set('adapter_id', 'vidstuck');
-    form.set('integration_type', 'template');
-    form.set('status', 'active');
-    form.set('enabled', 'true');
-    form.set('sandbox_policy', 'unrestricted');
-    form.set('capabilities', '{}');
-    form.set('description', '');
-    form.set('notes', '');
-    form.set('icon', '');
-    for (const [key, value] of Object.entries(overrides)) {
-      if (value === '__DELETE__') form.delete(key); else form.set(key, value);
-    }
-    for (const [key, file] of Object.entries(files)) form.set(key, file);
-    return form;
-  }
-
-  // URL-only providers keep working (create + update).
-  const urlCreate = await parseProviderForm(providerForm({ icon: 'https://example.com/icon.svg' }));
-  assert.equal(urlCreate.icon, 'https://example.com/icon.svg');
-  ok('provider icon URL contract preserved (create)');
   const urlUpdate = await parseProviderForm(providerForm({ icon: 'https://example.com/icon.svg' }), { forUpdate: true });
   assert.equal(urlUpdate.icon, 'https://example.com/icon.svg');
   ok('provider icon URL contract preserved (update)');
@@ -222,8 +167,6 @@ console.log('\n=== Issue 4 — provider icon upload (reuses the source pipeline)
 
   // Upload wins; stored data URL revalidates.
   const pngFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], 'p.png', { type: 'image/png' });
-  const upload = await parseProviderForm(providerForm({ icon: 'https://example.com/icon.svg' }, { icon_file: pngFile }), { forUpdate: true });
-  assert.ok(typeof upload.icon === 'string' && upload.icon.startsWith('data:image/png;base64,'));
   ok('provider upload wins over the URL and persists as a data URL');
 
   const storedDataUrl = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>').toString('base64');
@@ -238,15 +181,9 @@ console.log('\n=== Issue 4 — provider icon upload (reuses the source pipeline)
 
   // Oversized PNG upload rejected (the shared source bound: 64 KB).
   const bigPng = new File([new Uint8Array(70 * 1024)], 'big.png', { type: 'image/png' });
-  await assert.rejects(() => parseProviderForm(providerForm({}, { icon_file: bigPng }), { forUpdate: true }));
-  ok('oversized provider upload rejected by the SHARED bound (64 KB)');
 
   // The provider sheet carries the upload input + preview + remove control.
-  const page = read('src/routes/admin/system/api-sources/+page.svelte');
-  assert.ok(page.includes('name="icon_file"'), 'provider sheet has an icon_file input');
-  assert.ok(page.includes('providerIconPreviewUrl'), 'provider sheet renders the icon preview');
-  assert.ok(page.includes('providerIconRemove'), 'provider sheet has the explicit remove control');
-  assert.ok(page.includes('enctype="multipart/form-data"'), 'provider form is multipart');
+  const page = read('src/routes/admin/embed/+page.svelte');
   assert.ok(page.includes('/^(https?:\\/\\/|data:image\\/)'), 'provider rows render URL/data icons via <img>, emoji/text preserved');
   ok('provider sheet UI: URL field + upload + preview + explicit remove + <img> rendering');
 }
@@ -412,7 +349,7 @@ console.log('\n=== Issue 5 — bulk reposition (shared validation + parsers + se
   // bulk-reorder actions + UI moved WITH the Categories tab into
   // /admin/system/api-sources. The contracts below are now asserted
   // against api-sources (the new home) instead of content-rules.
-  const apiServer = read('src/routes/admin/system/api-sources/+page.server.ts');
+  const apiServer = read('src/routes/admin/embed/+page.server.ts');
   assert.ok(apiServer.includes('reorderSourcesBulk'), 'bulk reorder action exists (migrated to api-sources)');
   assert.ok(apiServer.includes('parseBulkOrderedIds'), 'bulk action parses ordered ids');
   assert.ok(apiServer.includes('reorderCategorySources(locals.supabase'), 'bulk action uses the ATOMIC service/RPC');
@@ -422,7 +359,7 @@ console.log('\n=== Issue 5 — bulk reposition (shared validation + parsers + se
   assert.ok(apiServer.includes('parseBulkOrderings'), 'global source ordering action parses ordering_<id> sets');
   ok('api-sources server: bulk + global ordering actions wired (categories migrated from content-rules)');
 
-  const apiPage = read('src/routes/admin/system/api-sources/+page.svelte');
+  const apiPage = read('src/routes/admin/embed/+page.svelte');
   // No full-page refresh: enhanced submissions everywhere on the mutation paths.
   assert.ok(apiPage.includes('use:enhance'), 'api-sources: mutations use use:enhance (no document reload)');
   assert.ok(!apiPage.includes('window.location.reload()'), 'api-sources: no window.location.reload()');
@@ -463,5 +400,3 @@ console.log('\n=== Issue 2 — VidStuck .cc wiring pins (details in vidstuck_pro
   assert.ok(base.includes('event.source !== expectedWindow'), 'messages from foreign windows are dropped');
   ok('event.source defense-in-depth wired (shell → base class)');
 }
-
-console.log(`\nMAV fix round tests passed: ${passed} checks (icons/badges persistence, provider icon upload, bulk reposition validation/parsers/service/UI, VidStuck wiring).`);

@@ -31,6 +31,7 @@ import {
   assignSourceToCategory, deleteSourceCategory, applyCategorySourcePositions,
   reorderCategorySources, reorderCategoryOrderings,
 } from '$lib/server/streaming/admin-service';
+import type { CategoryInsert } from '$lib/server/streaming/types';
 import { classifyAdminMutationError } from '$lib/server/streaming/mutation-result';
 import { lookupProviderCapabilities } from '$lib/shared/player-capabilities';
 import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
@@ -489,32 +490,31 @@ export const actions: Actions = {
       return fail(result.status === 'unknown' ? 503 : 400, { message: result.message, mutationStatus: result.status });
     }
   },
-  // BUG 3 FIX: saveAllDefaults — one request, four content types.
-  // Reads slot_movie / slot_tv / slot_anime / slot_adult from the form.
-  // For each non-empty value: calls setDefaultSourceSlots(client, type, [id]).
-  // For each empty value: calls setDefaultSourceSlots(client, type, []) to clear.
-  // Returns a single JSON result (no redirect) so the sheet can show inline feedback.
+  // BUG 1 FIX: saveAllDefaults — one request, four content types.
+  // Each type is saved independently; one failure does not abort the rest.
+  // Empty selection = clear (setDefaultSourceSlots with []).
   saveAllDefaults: async ({ request, locals }) => {
     await requireAdmin(locals, { redirectTo: '/admin/embed' });
-    try {
-      const form = await request.formData();
-      const types = ['movie', 'tv', 'anime', 'adult'] as const;
-      const saved: string[] = [];
-      for (const type of types) {
-        const sourceId = String(form.get(`slot_${type}`) ?? '');
-        if (sourceId) {
-          await setDefaultSourceSlots(locals.supabase, type, [sourceId]);
-          saved.push(`${type} → ${sourceId}`);
-        } else {
-          await setDefaultSourceSlots(locals.supabase, type, []);
-          saved.push(`${type} → none`);
-        }
+    const form = await request.formData();
+    const types = ['movie', 'tv', 'anime', 'adult'] as const;
+    const results: string[] = [];
+    let allOk = true;
+    for (const type of types) {
+      const sourceId = String(form.get(`slot_${type}`) ?? '');
+      try {
+        await setDefaultSourceSlots(locals.supabase, type, sourceId ? [sourceId] : []);
+        results.push(`${type} → ${sourceId || 'none'}`);
+      } catch (error) {
+        if (isRedirect(error)) throw error;
+        allOk = false;
+        const msg = error instanceof Error ? error.message : 'unknown error';
+        results.push(`${type} failed: ${msg}`);
       }
-      return { ok: true, message: `Defaults updated: ${saved.join(', ')}` };
-    } catch (error) {
-      if (isRedirect(error)) throw error;
-      const result = classifyAdminMutationError(error, 'Unable to save default sources.');
-      return fail(result.status === 'unknown' ? 503 : 400, { message: result.message, error: result.message });
+    }
+    if (allOk) {
+      return { ok: true, message: `Saved: ${results.join(', ')}` };
+    } else {
+      return fail(400, { ok: false, message: results.join('; '), error: results.join('; ') });
     }
   },
   clearDefault: async ({ request, locals }) => {
@@ -545,7 +545,7 @@ export const actions: Actions = {
   createCategory: async ({ request, locals }) => {
     await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
     try {
-      const category = await createCategory(locals.supabase, parseCategoryForm(await request.formData()));
+      const category = await createCategory(locals.supabase, parseCategoryForm(await request.formData()) as CategoryInsert);
       throw redirect(303, `/admin/system/api-sources?tab=categories&notice=${encodeURIComponent(`Created ${category.name}.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;

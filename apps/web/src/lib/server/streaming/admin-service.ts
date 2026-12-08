@@ -586,9 +586,10 @@ export async function listAdminDefaultSlots(client: StreamingClient): Promise<St
  */
 function assertDefaultSlots(contentType: string, sourceIds: string[]): void {
   assertDefaultContentType(contentType);
-  if (!Array.isArray(sourceIds) || sourceIds.length === 0 || sourceIds.length > 3) {
+  if (!Array.isArray(sourceIds) || sourceIds.length > 3) {
     throw new Error('A category takes at most three ordered default sources.');
   }
+  if (sourceIds.length === 0) return; // empty = "no default" — valid state
   if (new Set(sourceIds).size !== sourceIds.length) {
     throw new Error('The ordered default sources must be distinct.');
   }

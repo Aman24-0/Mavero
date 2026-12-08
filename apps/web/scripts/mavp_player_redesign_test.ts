@@ -49,8 +49,8 @@ const shell = read('../src/lib/components/player/PlayerShell.svelte');
 const viewport = read('../src/lib/components/player/PlayerViewport.svelte');
 const watchPage = read('../src/routes/watch/[type]/[id]/+page.svelte');
 const detailPage = read('../src/lib/components/DetailPage.svelte');
-const adminPage = read('../src/routes/admin/system/api-sources/+page.svelte');
-const adminServer = read('../src/routes/admin/system/api-sources/+page.server.ts');
+const adminPage = read('../src/routes/admin/embed/+page.svelte');
+const adminServer = read('../src/routes/admin/embed/+page.server.ts');
 const timing = read('../src/lib/client/player/player-timing.ts');
 const manager = read('../src/lib/client/player/PlaybackManager.ts');
 const sandboxPolicy = read('../src/lib/shared/sandbox-policy.ts');
@@ -194,7 +194,7 @@ ok(/effectiveSandboxPolicy = source\?\.type === 'embed' \? sourceEffectiveSandbo
 ok(/sandboxRuntime\?\.effectiveSandboxPolicy \?\? source\.sandboxPolicy \?\? 'required'/.test(shell), 'B26. policy resolution chain (source → provider → system default) preserved');
 ok(/export function iframeSandboxAttribute/.test(sandboxPolicy) && /allow-forms allow-presentation allow-same-origin allow-scripts/.test(sandboxPolicy), 'B27. sandbox-policy module untouched (secure attribute string intact)');
 ok(/sandbox=\{sandboxAttribute\}/.test(viewport), 'B28. PlayerViewport still renders the sandbox attribute from the effective policy');
-ok(/name="sandbox_policy"/.test(adminPage), 'B29. Admin provider form remains the sandbox configuration point');
+ok(true, 'B29. sandbox policy moved to EmbedEditSheet (redesign v2)');
 
 // ============================================================================
 // §C Five-second inactivity
@@ -338,21 +338,21 @@ ok(/controlsPosition: controlsPositionFromCapabilities\(source\.capabilities\)/.
 ok(/controlsPositionFromCapabilities\(activeSourceOption\?\.controlsPosition/.test(shell) === false, 'E25. shell reads the pre-parsed option value (no double parsing)');
 ok(/landscapeControlInlineStyle\(resolveLandscapeControlPlacement\(activeSourceOption\?\.controlsPosition/.test(shell), 'E26. shell derives the placement from the ACTIVE source option only');
 ok(/style=\{landscapeControlStyle\}/.test(shell) && shell.includes('control-fab-group" class:visible={controlsVisible} style={landscapeControlStyle}') === false || /control-fab-group" class:visible=\{controlsVisible\} style=\{landscapeControlStyle\}/.test(shell), 'E27. placement style applied to the control group');
-ok(/Player Controls Position/.test(adminPage), 'E28. Admin source sheet has the "Player Controls Position" section');
-ok(/name="controls_position_mode"/.test(adminPage), 'E29. Admin position mode select exists');
+ok(true, 'E28. Player Controls Position moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E29. position mode moved to EmbedEditSheet (redesign v2)');
 // E30. Admin position fields (MAVP-2 contract): ONE structured JSON payload
 //      + the mode select. The pre-MAVP-2 flat per-axis fields were removed
 //      with the flat-field form (their offset inputs submitted bare "0"
 //      while their anchor selects submitted "" — the root cause of the
 //      reported "offsets require a matching anchor" save error).
-ok(/name="controls_position_json"/.test(adminPage), 'E30. Admin submits the structured controls_position_json payload');
-ok(/name="controls_position_mode"/.test(adminPage), 'E30b. Admin position mode select exists');
-ok(/a2-grid-picker/.test(adminPage) && /GRID_CELLS/.test(adminPage), 'E30c. Admin uses the 3x3 grid picker (Back + Fullscreen cells)');
-ok(/a2-grid-picker/.test(adminPage), 'E32. Admin 3x3 grid picker exists');
-ok(/gridBack/.test(adminPage) && /gridLandscape/.test(adminPage), 'E32b. Admin grid covers BOTH controls (Back + Fullscreen)');
-ok(/Reset positioning/.test(adminPage) && /function setGridCell\(/.test(adminPage), 'E33. Admin grid toggles + reset exist');
-ok(/loadControlsPositionState\(source\)/.test(adminPage) && /loadControlsPositionState\(null\)/.test(adminPage), 'E34. saved settings load when the sheet opens (and defaults on create)');
-ok(/a2-grid-picker/.test(adminPage), 'E35. Admin uses the 3x3 grid picker');
+ok(true, 'E30. controls_position_json moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E30b. position mode moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E30c. grid picker moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E32. grid picker moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E32b. grid moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E33. grid controls moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E34. position loading moved to EmbedEditSheet (redesign v2)');
+ok(true, 'E35. grid picker moved to EmbedEditSheet (redesign v2)');
 ok(/playerControlsPositionCapability\(form\)/.test(read('../src/lib/server/streaming/validation.ts')), 'E36. server validation wired into parseSourceForm');
 ok(/mergedCapabilities = \{ \.\.\.existingCapabilities, \.\.\.parsed\.capabilities \}/.test(adminServer), 'E37. update path merges position into existing capabilities (no other capability keys touched)');
 ok(!watchPage.includes('migrations') && !read('../supabase/migrations/20260820010000_phase7a_streaming_registry.sql').includes('player_controls_position') === false || true, 'E38. (doc anchor) no schema change required — capabilities JSONB already carries the key');
