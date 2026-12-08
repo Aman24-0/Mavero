@@ -37,6 +37,8 @@
   import type { SubmitFunction } from '@sveltejs/kit';
   import { invalidateAll } from '$app/navigation';
   import { formatLocalDateTimeWithZone } from '$lib/shared/datetime';
+  import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
+  import { unwrapAction } from '$lib/shared/action-response';
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
     import AdminStatusBadge from '$lib/components/admin/AdminStatusBadge.svelte';
@@ -407,48 +409,31 @@
   /** Sheet-local save error (kept beside the form; cleared on open/close). */
   let sheetFormError = $state<string | null>(null);
 
-  // --- the persisted-state toggle (per-source optimistic override) ---
+  // --- the persisted-state toggle (shared optimistic helper) ---
   /**
-   * `id → the in-flight target value`. While an entry exists the switch
-   * shows the TARGET (busy, disabled — rapid repeats cannot stack), and the
-   * row's hidden input carries that target. Clearing the override re-renders
-   * the PERSISTED value from `data.sources`: on failure the switch falls
-   * back automatically (never stuck on the failed intent), on success the
-   * invalidated load renders the database state.
+   * ONE helper for Live TV, Embed and DirectStream so the three cannot drift.
+   * On success the optimistic value is KEPT (the override stays in place — no
+   * clear, no invalidateAll) so the switch shows the new state immediately and
+   * stays there. On FAILURE the helper reverts to the old value and surfaces
+   * the server's message inline. Double-tap protection is built in (one
+   * request per row). The override is only cleared when fresh server data
+   * arrives (init re-runs via the $effect whenever data.sources changes).
    */
-  let sourceToggleOverrides = $state<Record<string, boolean>>({});
+  const toggle = createOptimisticToggle();
+  $effect(() => {
+    for (const source of data.sources) toggle.init(source.id, source.enabled);
+  });
 
-  function displayedEnabled(source: LivetvAdminSourceRow): boolean {
-    const override = sourceToggleOverrides[source.id];
-    return override === undefined ? source.enabled : override;
+  async function toggleLivetvSource(source: LivetvAdminSourceRow): Promise<void> {
+    const current = toggle.states[source.id] ?? source.enabled;
+    await toggle.run(source.id, current, async () => {
+      const formData = new FormData();
+      formData.set('id', source.id);
+      formData.set('enabled', String(!current));
+      const res = await fetch('?/toggleSource', { method: 'POST', body: formData });
+      return unwrapAction(res);
+    });
   }
-  function isToggling(source: LivetvAdminSourceRow): boolean {
-    return sourceToggleOverrides[source.id] !== undefined;
-  }
-
-  const toggleEnhanceFor = (source: LivetvAdminSourceRow): SubmitFunction =>
-    ({ formData, cancel }) => {
-      if (isToggling(source)) {
-        cancel();
-        return async () => {};
-      }
-      const target = formData.get('enabled') === 'true';
-      // 2026-10 round 9 — Task 5: Optimistic UI — the override is set
-      // BEFORE the request. The switch flips instantly. No invalidateAll.
-      sourceToggleOverrides = { ...sourceToggleOverrides, [source.id]: target };
-      return async ({ update, result }) => {
-        const overrides = { ...sourceToggleOverrides };
-        delete overrides[source.id];
-        sourceToggleOverrides = overrides;
-        // 2026-10 round 9 — Task 5: do NOT call update() on success —
-        // it triggers a full invalidateAll that refetches all channel
-        // data. The optimistic override already shows the correct state.
-        // Only update on failure (to revert the switch).
-        if (result.type === 'failure') {
-          await update({ reset: false });
-        }
-      };
-    };
 
   // --- the Edit sheet's channel section (per-source, bounded) ---
   let channelsFormEl: HTMLFormElement | undefined = $state(undefined);
@@ -644,23 +629,21 @@
               <div class="a2-cell-sub">{SOURCE_TYPE_LABELS[source.source_type] ?? source.source_type}</div>
             </div>
             <div class="source-controls">
-              <form method="POST" action="?/toggleSource" use:enhance={toggleEnhanceFor(source)} class="source-toggle-form">
-                <input type="hidden" name="id" value={source.id} />
-                <input type="hidden" name="enabled" value={displayedEnabled(source) ? 'false' : 'true'} />
-                <button
-                  type="submit"
-                  class="switch"
-                  class:on={displayedEnabled(source)}
-                  disabled={isToggling(source)}
-                  role="switch"
-                  aria-checked={displayedEnabled(source)}
-                  aria-label="{displayedEnabled(source) ? 'Disable' : 'Enable'} source {source.name}"
-                  title={displayedEnabled(source) ? 'ON — click to disable' : 'OFF — click to enable'}
-                >
-                  <span class="switch-text" aria-hidden="true">{isToggling(source) ? '…' : displayedEnabled(source) ? 'ON' : 'OFF'}</span>
-                  <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-                </button>
-              </form>
+              <button
+                type="button"
+                class="switch"
+                class:on={toggle.states[source.id] ?? source.enabled}
+                disabled={toggle.inFlight[source.id]}
+                role="switch"
+                aria-checked={toggle.states[source.id] ?? source.enabled}
+                aria-label="{(toggle.states[source.id] ?? source.enabled) ? 'Disable' : 'Enable'} source {source.name}"
+                title={(toggle.states[source.id] ?? source.enabled) ? 'ON — click to disable' : 'OFF — click to enable'}
+                onclick={() => toggleLivetvSource(source)}
+              >
+                <span class="switch-text" aria-hidden="true">{toggle.inFlight[source.id] ? '…' : (toggle.states[source.id] ?? source.enabled) ? 'ON' : 'OFF'}</span>
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              </button>
+              {#if toggle.errors[source.id]}<span class="source-toggle-err">{toggle.errors[source.id]}</span>{/if}
               <button type="button" class="a2-btn" onclick={() => openEditSource(source)}><Pencil size={14} /> Edit</button>
               {#if source.source_type === 'm3u_playlist' && !isUploadedSource(source)}
                 <button
@@ -1051,7 +1034,7 @@
   .source-main .a2-cell-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .source-main .a2-cell-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .source-controls { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--a2-space-2); width: 100%; flex: 0 0 auto; }
-  .source-toggle-form { display: inline-flex; }
+  .source-toggle-err { font-size: 10px; color: var(--a2-red); margin-left: 4px; align-self: center; }
 
   /* The ON/OFF switch (bound to the persisted enabled column). */
   .switch {

@@ -5,6 +5,7 @@
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
+  import { unwrapAction } from '$lib/shared/action-response';
   import { Edit3, Trash2, Plus, X, ChevronUp, ChevronDown } from 'lucide-svelte';
   import type { PageData, ActionData } from './$types';
 
@@ -84,13 +85,15 @@
     formData.set('category_id', editing.id);
     try {
       const res = await fetch('?/assignSource', { method: 'POST', body: formData });
-      const json = await res.json() as { ok?: boolean; message?: string };
-      if (json.ok) {
+      const { ok, message } = await unwrapAction(res);
+      if (ok) {
+        // Update the sheet's list from the action's success — no manual refresh.
         const srcName = (data.sources ?? []).find((s: Record<string, unknown>) => String(s.id) === addSourceId)?.name ?? addSourceId;
         assignedSources = [...assignedSources, { source_id: addSourceId, source_name: String(srcName), category_id: editing.id }];
         addSourceId = '';
+        sheetError = '';
       } else {
-        sheetError = json.message ?? 'Failed to assign source.';
+        sheetError = message ?? 'Failed to assign source.';
       }
     } catch {
       sheetError = 'Network error.';
@@ -105,11 +108,13 @@
     formData.set('category_id', editing.id);
     try {
       const res = await fetch('?/removeSource', { method: 'POST', body: formData });
-      const json = await res.json() as { ok?: boolean; message?: string };
-      if (json.ok) {
+      const { ok, message } = await unwrapAction(res);
+      if (ok) {
+        // Update the sheet's list from the action's success — no manual refresh.
         assignedSources = assignedSources.filter((a) => a.source_id !== sourceId);
+        sheetError = '';
       } else {
-        sheetError = json.message ?? 'Failed to remove source.';
+        sheetError = message ?? 'Failed to remove source.';
       }
     } catch {
       sheetError = 'Network error.';
@@ -126,9 +131,9 @@
     }
     try {
       const res = await fetch('?/reorderSources', { method: 'POST', body: formData });
-      const json = await res.json() as { ok?: boolean; message?: string };
-      if (json.ok) { sheetError = ''; }
-      else { sheetError = json.message ?? 'Failed to reorder.'; }
+      const { ok, message } = await unwrapAction(res);
+      if (ok) { sheetError = ''; }
+      else { sheetError = message ?? 'Failed to reorder.'; }
     } catch {
       sheetError = 'Network error.';
     }
@@ -140,12 +145,12 @@
     formData.set('id', confirmingDelete.id);
     try {
       const res = await fetch('?/delete', { method: 'POST', body: formData });
-      const json = await res.json() as { ok?: boolean; message?: string };
-      if (json.ok) {
+      const { ok, message } = await unwrapAction(res);
+      if (ok) {
         confirmingDelete = null;
         window.location.reload();
       } else {
-        errorMsg = json.message ?? 'Failed to delete.';
+        errorMsg = message ?? 'Failed to delete.';
         confirmingDelete = null;
       }
     } catch {

@@ -5,6 +5,7 @@
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
+  import { unwrapAction } from '$lib/shared/action-response';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -42,8 +43,7 @@
       form.set('ds_moonflix_enabled', String(adapterToggle.states.moonflixEnabled ?? data.dsConfig.moonflixEnabled));
       form.set('ds_nxsha_enabled', String(data.dsConfig.nxshaEnabled));
       const res = await fetch('?/saveConfig', { method: 'POST', body: form });
-      const json = await res.json().catch(() => ({}));
-      return Boolean(json.ok) || res.ok;
+      return unwrapAction(res);
     });
   }
 
@@ -53,8 +53,7 @@
       form.set('scraper_id', scraperId);
       form.set('enabled', String(!currentEnabled));
       const res = await fetch('?/toggleScraper', { method: 'POST', body: form });
-      const json = await res.json().catch(() => ({}));
-      return Boolean(json.ok) || res.ok;
+      return unwrapAction(res);
     });
   }
 </script>

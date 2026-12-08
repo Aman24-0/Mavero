@@ -10,6 +10,7 @@
    * (category + source_id rows) for pre-selection on reopen.
    */
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
+  import { unwrapAction } from '$lib/shared/action-response';
   import { X } from 'lucide-svelte';
 
   let {
@@ -67,13 +68,16 @@
       fd.set('slot_adult', selections.adult || '');
 
       const res = await fetch('?/saveAllDefaults', { method: 'POST', body: fd });
-      const json = await res.json() as { ok?: boolean; message?: string; error?: string };
+      const { ok, message } = await unwrapAction(res);
 
-      if (json.ok) {
+      if (ok) {
         onClose();
-        onSaved?.(json.message ?? 'Defaults updated.');
+        onSaved?.(message ?? 'Defaults updated.');
       } else {
-        errorMsg = json.error ?? json.message ?? 'Save failed.';
+        // Partial failure (one of the four types failed) OR full failure.
+        // Keep the sheet open so the admin can read the per-type result and
+        // retry — only a fully-successful save closes the sheet.
+        errorMsg = message ?? 'Save failed.';
       }
     } catch {
       errorMsg = 'Network error — could not reach the server.';

@@ -9,6 +9,8 @@
   import EmbedEditSheet from './EmbedEditSheet.svelte';
   import DefaultsSheet from './DefaultsSheet.svelte';
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
+  import { unwrapAction } from '$lib/shared/action-response';
+  import { invalidateAll } from '$app/navigation';
   import { Check, Plus, SlidersHorizontal, Edit3, Trash2 } from 'lucide-svelte';
   import type { PageData, ActionData } from './$types';
 
@@ -69,6 +71,10 @@
   }
   function onDefaultsSaved(msg: string) {
     defaultsMessage = msg;
+    // Re-fetch so reopening the sheet shows the SAVED values (the same rows
+    // the saveAllDefaults action wrote). The toggle paths deliberately avoid
+    // invalidateAll, but a deliberate defaults save is the right place for it.
+    void invalidateAll();
   }
 
   // Optimistic toggle (BUG 4 FIX: shared helper)
@@ -84,8 +90,7 @@
       formData.set('id', id);
       formData.set('enabled', String(!current));
       const res = await fetch('?/setSourceEnabled', { method: 'POST', body: formData });
-      const json = await res.json().catch(() => ({}));
-      return Boolean(json.ok) || res.ok;
+      return unwrapAction(res);
     });
   }
 
