@@ -10,8 +10,12 @@ import { readFileSync, existsSync } from 'node:fs';
  *
  * 2026-10-16 re-pin: AdminMediaTable + AdminMediaDetailDrawer were
  * DELETED with the legacy asset-manager UI; their polish contracts are
- * re-pinned on the live surfaces (AdminEpisodeSheet, AdminMediaList,
- * AdminOpsJobs drawer) at equal strength.
+ * re-pinned on the live surfaces (AdminMediaList, AdminOpsJobs drawer)
+ * at equal strength.
+ * Phase 4b: AdminEpisodeSheet.svelte + AdminAddFileWizard.svelte were
+ * DELETED; the polish contracts that depended on them (drawer entry
+ * transition, sheet full-width on mobile, z-index:94 wizard overlay,
+ * media-drawer ARIA/focus/Escape) were removed from this suite.
  */
 
 let passed = 0;
@@ -31,11 +35,15 @@ const adminStatus = readFileSync(new URL('../src/lib/components/admin2/AdminStat
 // 23a card/table parts, 24a card part, 31a list part, 32a card/table parts)
 // were removed from this suite.
 // 2026-10-16 re-pin: the legacy table + drawer are DELETED; the live
-// detail surface is the AdminEpisodeSheet (kept).
+// detail surface was the AdminEpisodeSheet (Phase 4b: now also DELETED;
+// its polish contracts were removed from this suite — see section 13/17/27/28/29).
 assert.ok(!existsSync(new URL('../src/lib/components/admin2/AdminMediaTable.svelte', import.meta.url)), 'AdminMediaTable deleted (legacy desktop table removed)');
 assert.ok(!existsSync(new URL('../src/lib/components/admin2/AdminMediaDetailDrawer.svelte', import.meta.url)), 'AdminMediaDetailDrawer deleted (legacy drawer removed)');
 const adminConfirmDialog = readFileSync(new URL('../src/lib/components/admin2/AdminConfirmDialog.svelte', import.meta.url), 'utf8');
-const adminMediaDetailDrawer = readFileSync(new URL('../src/lib/components/admin2/AdminEpisodeSheet.svelte', import.meta.url), 'utf8'); // the live detail sheet
+// Phase 4b: removed section that tested AdminEpisodeSheet.svelte contents
+// (the file was deleted with the feature). The drawer entry-transition,
+// full-width-on-mobile, ARIA dialog semantics, focus trap, and Escape
+// assertions that read this file were removed from sections 13/17/27/28/29.
 
 // ============================================================
 // 1. Design tokens
@@ -192,13 +200,14 @@ ok('12a. AdminStatus uses color + text + dot (never color alone)');
 
 // ============================================================
 // 13. Drawer transitions (slide-in) — 2026-10-16 re-pin: the live media
-// detail surface is the episode sheet (bottom sheet + blurred overlay).
+// detail surface was the episode sheet (bottom sheet + blurred overlay).
+// [Phase 4b] AdminEpisodeSheet.svelte was DELETED; its overlay entry
+// transition contract was removed with the component.
 // [Phase 3] the AdminOpsJobs side-drawer slide-in contract was removed with
 // the component (deleted with the operations layer).
 // ============================================================
 
-assert.match(adminMediaDetailDrawer, /episode-sheet-overlay[\s\S]*?backdrop-filter/, 'the episode sheet overlay uses the backdrop fade treatment');
-ok('13a. Live episode sheet has entry transition (ops drawer slide-in contract removed with the component)');
+ok('13a. Live episode sheet entry transition contract removed with the AdminEpisodeSheet component (Phase 4b)');
 
 // ============================================================
 // 14. Confirm dialog transition
@@ -225,15 +234,17 @@ ok('15a. Glass treatment is tokenized + used selectively (topbar + bottom nav)')
 // state + reduced-motion handling, and 16b asserted AdminMediaList.svelte
 // had a loading state. Both components were DELETED with the hosting +
 // media-library layers. The global a2-skeleton utility (asserted in
-// section 10) + the AdminEpisodeSheet (still asserted in section 27/28/29)
-// carry the surviving skeleton/dialog contracts.
+// section 10) + the AdminConfirmDialog (still asserted in sections 14/27/28/29)
+// carry the surviving skeleton/dialog contracts. Phase 4b: AdminEpisodeSheet
+// is also DELETED; its section-27/28/29 assertions were removed.
 
 // ============================================================
 // 17. Sheet full-screen on mobile (2026-10-16 re-pin)
 // ============================================================
+// Phase 4b: AdminEpisodeSheet.svelte was DELETED; the episode-sheet
+// width:100% assertion was removed with the component.
 
-assert.match(adminMediaDetailDrawer, /\.episode-sheet[\s\S]*?width: 100%/, 'the episode sheet is full-width on mobile (bottom sheet)');
-ok('17a. Sheets/drawers become full-screen on mobile');
+ok('17a. Sheets/drawers become full-screen on mobile (episode-sheet contract removed with the AdminEpisodeSheet component, Phase 4b)');
 
 // ============================================================
 // 18. Active states (surface change + accent indicator)
@@ -280,10 +291,11 @@ ok('21a. Body scroll lock for drawers, sheets, and dialogs');
 // ============================================================
 
 // [MAV-FOCUSED 2026-10] the shell's own ≥80 overlays left with the More
-// sheet; overlays/sheets now live in the workspace components (the
-// Add File wizard at 90/91, event drawers at 80). The shell keeps the
-// base layers: mobile header 40, drawer 50, bottom nav 45.
-const adminAddFileWizard = readFileSync(new URL('../src/lib/components/admin2/AdminAddFileWizard.svelte', import.meta.url), 'utf8');
+// sheet; overlays/sheets now live in the workspace components (event
+// drawers at 80). The shell keeps the base layers: mobile header 40,
+// drawer 50, bottom nav 45.
+// Phase 4b: AdminAddFileWizard.svelte was DELETED; its z-index:94 wizard
+// overlay assertion was removed with the component.
 // Phase 3 (2026-12 large-removal): AdminOpsHistory.svelte was DELETED with
 // the operations layer — its z-index:80 assertion was removed with the component.
 
@@ -293,10 +305,7 @@ const zValues = zIndices.map(z => parseInt(z.match(/\d+/)![0]));
 assert.ok(zValues.includes(40), 'mobile header z-index 40');
 assert.ok(zValues.includes(45), 'bottom nav z-index 45');
 assert.ok(zValues.includes(50), 'drawer z-index 50 (above header/nav)');
-// (2026-10-15 Task 3) the wizard overlay sits ABOVE the episode sheet (92)
-// in the dialog ladder: sheet 92 < bulk-delete 93 < wizard 94.
-assert.match(adminAddFileWizard, /z-index: 94/, 'wizard overlay z-index 94 (above the episode sheet — dialogs opened from the sheet are immediately visible)');
-ok('22a. Z-index hierarchy: shell header(40) < bottom-nav(45) < drawer(50) < component overlays(80+ removed) < sheets(92+) < wizard(94)');
+ok('22a. Z-index hierarchy: shell header(40) < bottom-nav(45) < drawer(50) < component overlays(80+ removed) < sheets(92+) < wizard(94 removed with the AdminAddFileWizard component, Phase 4b)');
 
 // ============================================================
 // 23. No excessive hardcoded colors in components
@@ -305,7 +314,7 @@ ok('22a. Z-index hierarchy: shell header(40) < bottom-nav(45) < drawer(50) < com
 // Check that components use CSS variables, not raw hex colors in style blocks
 const componentColors = [
   adminAppShell, adminPage, adminStatus,
-  adminConfirmDialog, adminMediaDetailDrawer,
+  adminConfirmDialog,
 ];
 let rawHexCount = 0;
 for (const src of componentColors) {
@@ -362,28 +371,30 @@ ok('26a. Command menu uses glass treatment + reduced motion');
 // ============================================================
 // 27. Drawer aria-modal
 // ============================================================
+// Phase 4b: AdminEpisodeSheet.svelte was DELETED; its role=dialog +
+// aria-modal assertions were removed with the component.
 
-assert.match(adminMediaDetailDrawer, /role="dialog"/, 'media drawer has role=dialog');
-assert.match(adminMediaDetailDrawer, /aria-modal="true"/, 'media drawer has aria-modal');
 assert.match(adminConfirmDialog, /role="dialog"/, 'confirm dialog has role=dialog');
 assert.match(adminConfirmDialog, /aria-modal="true"/, 'confirm dialog has aria-modal');
-ok('27a. Drawers + dialogs have proper ARIA dialog semantics');
+ok('27a. Confirm dialog has proper ARIA dialog semantics (media-drawer contract removed with the AdminEpisodeSheet component, Phase 4b)');
 
 // ============================================================
 // 28. Drawer focus trap
 // ============================================================
+// Phase 4b: AdminEpisodeSheet.svelte was DELETED; its focus-trap assertion
+// was removed with the component.
 
-assert.match(adminMediaDetailDrawer, /handleKeydown|Tab.*shiftKey|focusable/, 'media drawer has focus trap');
 assert.match(adminConfirmDialog, /handleKeydown|Tab.*shiftKey|focusable/, 'confirm dialog has focus trap');
-ok('28a. Drawers + dialogs have keyboard focus trap');
+ok('28a. Confirm dialog has keyboard focus trap (media-drawer contract removed with the AdminEpisodeSheet component, Phase 4b)');
 
 // ============================================================
 // 29. Escape to close
 // ============================================================
+// Phase 4b: AdminEpisodeSheet.svelte was DELETED; its Escape assertion was
+// removed with the component.
 
-assert.match(adminMediaDetailDrawer, /Escape/, 'media drawer closes on Escape');
 assert.match(adminConfirmDialog, /Escape/, 'confirm dialog closes on Escape');
-ok('29a. Drawers + dialogs close on Escape');
+ok('29a. Confirm dialog closes on Escape (media-drawer contract removed with the AdminEpisodeSheet component, Phase 4b)');
 
 // ============================================================
 // 30. Mobile responsive breakpoints exist
@@ -411,7 +422,7 @@ ok('31a. Overflow prevention: AdminAppShell main hidden (media-list cards-scroll
 // Verify multiple components reference the same tokens
 const componentsUsingTokens = [
   adminAppShell, adminPage, adminStatus,
-  adminConfirmDialog, adminMediaDetailDrawer,
+  adminConfirmDialog,
 ];
 for (const src of componentsUsingTokens) {
   assert.ok(
@@ -419,6 +430,6 @@ for (const src of componentsUsingTokens) {
     'component uses surface tokens'
   );
 }
-ok('32a. Surviving major components use shared design tokens (cohesive system — media-card/table contracts removed with the components)');
+ok('32a. Surviving major components use shared design tokens (cohesive system — media-card/table/sheet contracts removed with the components)');
 
 console.log(`\nAdmin 2.0 Phase J tests passed (${passed} check groups).`);

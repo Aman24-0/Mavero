@@ -248,7 +248,7 @@
    * Phase B (card UX §B2): structured-badge helpers. The card now renders
    * each metadata dimension as its own pill (kind icon + quality + codec +
    * container + audio + size + host) so the user can scan a list of links
-   * at a glance — comparable to Nuvio / Streamio-style source selectors in
+   * at a glance — comparable to the extension / Streamio-style source selectors in
    * information density, without copying any proprietary markup. The old
    * `streamLabel` text is preserved as the Share button's accessible
    * label fallback (so screen readers still get a full description).

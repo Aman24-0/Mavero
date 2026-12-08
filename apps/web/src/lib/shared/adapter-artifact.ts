@@ -6,7 +6,7 @@
  * adapter: a constrained, versioned, hash-verified JSON document. It
  * contains NO executable code — only a bounded declarative DSL that the
  * Mavero-owned interpreter executes (dsl-interpreter.ts) inside the
- * existing CloudStream runtime security model. The Builder service
+ * existing the extension runtime security model. The Builder service
  * imports this SAME module (repo tsconfig path alias under tsx) so both
  * sides agree on one artifact vocabulary — test-what-you-ship.
  *
@@ -241,7 +241,7 @@ export type PermanentAdapterArtifact = {
   strategy: AdapterArtifactStrategy;
   /** `${integration_type}:${provider key}` (the registry canonical key). */
   adapterId: string;
-  integrationType: 'cloudstream' | 'nuvio';
+  integrationType: 'the extension' | 'the extension';
   providerId: string;
   providerName: string | null;
   /** Monotonic per-provider adapter version (1, 2, 3 …). */
@@ -280,16 +280,16 @@ export type AdapterBuilderErrorCode = (typeof ADAPTER_BUILDER_ERROR_CODES)[numbe
 export type AdapterBuildRequest = {
   requestId: string;
   requestedAt: string;
-  integrationType: 'cloudstream' | 'nuvio';
+  integrationType: 'the extension' | 'the extension';
   provider: {
     id: string;
     name: string | null;
     version: string | null;
     language: string | null;
     repository: { name: string | null; url: string | null };
-    /** Nuvio JS module URL (null for cloudstream). */
+    /** the extension JS module URL (null for the extension). */
     moduleUrl: string | null;
-    /** CloudStream .cs3 URL (METADATA ONLY — never fetched by the Builder). */
+    /** the extension .cs3 URL (METADATA ONLY — never fetched by the Builder). */
     pluginUrl: string | null;
     mediaTypes: Array<'movie' | 'tv'>;
   };
@@ -406,8 +406,8 @@ export function validateAdapterArtifact(artifact: unknown): ArtifactValidationIs
   if (typeof a['adapterVersion'] !== 'number' || !Number.isInteger(a['adapterVersion']) || (a['adapterVersion'] as number) < 1 || (a['adapterVersion'] as number) > 1_000_000) {
     issues.push({ field: 'adapterVersion', problem: 'Expected an integer >= 1.' });
   }
-  if (a['integrationType'] !== 'cloudstream' && a['integrationType'] !== 'nuvio') {
-    issues.push({ field: 'integrationType', problem: "Expected 'cloudstream' | 'nuvio'." });
+  if (a['integrationType'] !== 'the extension' && a['integrationType'] !== 'the extension') {
+    issues.push({ field: 'integrationType', problem: "Expected 'the extension' | 'the extension'." });
   }
   if (!isBoundedString(a['adapterId'], MAX_SPEC_STRING)) {
     issues.push({ field: 'adapterId', problem: 'Expected a bounded canonical adapter id.' });
@@ -672,7 +672,7 @@ export function validateAdapterArtifact(artifact: unknown): ArtifactValidationIs
 
 /** Canonical artifact/adapter identity: `${type}:${lowercased provider key}`. */
 export function canonicalArtifactId(
-  integrationType: 'cloudstream' | 'nuvio',
+  integrationType: 'the extension' | 'the extension',
   providerId: string,
 ): string {
   return `${integrationType}:${providerId.trim().toLowerCase()}`;

@@ -402,7 +402,7 @@ ok('31a. All workspaces reuse existing services (no duplicate configuration logi
 // ============================================================
 // The former section 32 read src/lib/server/resolver/mavero-hosted.ts and
 // asserted that resolver gating still used status=ready + mavero_status=
-// available. The Vidara/Abyss resolver adapter (mavero-hosted.ts) was
+// available. The deleted resolver adapter was
 // DELETED with the hosting layer — this regression contract no longer
 // applies.
 

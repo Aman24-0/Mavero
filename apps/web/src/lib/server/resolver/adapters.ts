@@ -4,8 +4,6 @@ import { validatePlaybackUrl, allowedEmbedOriginsFromCapabilities, allowDynamicE
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import type { IntegrationType } from '$lib/server/streaming/types';
 import { vidsrcProviderAdapter } from './vidsrc';
-import { blueVelvetProviderAdapter, BLUEVELVET_ADAPTER_ID } from './bluevelvet';
-import { vixolityProviderAdapter, VIXOLITY_ADAPTER_ID } from './vixolity';
 import { vidsrcScrapeProviderAdapter, VIDSRC_SCRAPE_ADAPTER_ID } from './vidsrc-scrape';
 import type { Json } from '$lib/server/supabase/database.types';
 
@@ -94,15 +92,9 @@ export function createDefaultAdapters(): Record<IntegrationType, ProviderAdapter
 }
 
 export function createDefaultAdapterIds(): Record<string, ProviderAdapter> {
-  // Phase 3 (2026-12-08, large-removal): VidLink, Vidara, and Abyss adapters
-  // were deleted with their providers. The registry now covers: VidSrc,
-  // Blue Velvet, Vixolity, and the DirectStream vidsrc scraper.
+  // The registry covers: VidSrc + the DirectStream vidsrc scraper.
   return {
     [vidsrcProviderAdapter.adapterId ?? 'vidsrc-embed']: vidsrcProviderAdapter,
-    // Blue Velvet (2026-10): API-resolved direct HLS source.
-    [BLUEVELVET_ADAPTER_ID]: blueVelvetProviderAdapter,
-    // Vixolity (2026-10): IMDb-keyed direct HLS source.
-    [VIXOLITY_ADAPTER_ID]: vixolityProviderAdapter,
     // DirectStream (2026-10 round 13): vidsrc scraper — extracts the real
     // .m3u8 from vidsrc's 3-hop embed chain and returns it as a direct HLS
     // source proxied through the Cloudflare Worker.

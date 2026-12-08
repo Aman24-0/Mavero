@@ -196,7 +196,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
   integrationType: 'api',
   adapterId: VIDSRC_SCRAPE_ADAPTER_ID,
   async resolve(context): Promise<AdapterResult> {
-    // Defensive media-type gate (mirrors bluevelvet/vixolity): the resolver
+    // Defensive media-type gate: the resolver
     // pipeline only produces 'movie' | 'series' requests; anything else
     // fails closed through the existing typed error.
     if (context.request.mediaType !== 'movie' && context.request.mediaType !== 'series') {
@@ -293,7 +293,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     //     failure stays non-blocking);
     //   * the server append order stays Vidsrc → Vidstream → VidVelvet →
     //     under the 28 cap;
-    //   * the subtitles concat, defaultServer clamp and the diagnostic line
+    //   * the subtitles concat and the diagnostic line
     //     are unchanged. The adapters themselves are untouched.
     let rivestreamSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
     // Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as
@@ -585,10 +585,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         providerName: context.config.provider.name,
         sourceName: context.config.source.name,
         protocol: primaryProtocol,
-        // Round 36 C / Round 41/42/45/50/51 — the default server from app_config, clamped
-        // Phase 4b: the defaultServer hint was removed — the player plays the
-        // first resolved server (servers[0]) with no preference. The resolver
-        // still exposes ALL enabled servers so the player sheet can list them.
+        // The resolver exposes ALL enabled servers so the player sheet can list them.
         // Round 32/33 — ALL VidCore celestial servers (Earth / Tethys /
         // Enceladus / … with their per-server audio language on the label).
         // servers[0].url is the same proxied URL as `url` — the player's

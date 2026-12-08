@@ -83,7 +83,7 @@ export type SafeSourceMetadata = {
   note?: string;
   /**
    * Phase 7 (Mavero-hosted): the hosting adapter_id that produced this
-   * source (e.g. 'vidara', 'abyss'). Set by the Mavero-hosted adapter
+   * source (e.g. the deleted hosting providers). Set by the Mavero-hosted adapter
    * so downstream consumers (notably the demand-tracking check in
    * /api/playback/resolve) can robustly identify a Mavero-hosted
    * resolution by exact adapter id instead of by fragile providerName
@@ -131,8 +131,6 @@ export type SafeSourceMetadata = {
     qualities?: Array<{ label: string; url: string }>;
     protocol?: 'hls' | 'dash' | 'mp4';
   }>;
-  /** Round 36/41/42/45/50 — default server ('vidstream' | 'vidsrc' | 'vidvelvet' | 'vidmovies') for player preselection. */
-  defaultServer?: string;
 };
 
 export type ResolverErrorCode =
@@ -157,10 +155,6 @@ export type ResolverErrorCode =
    * title/content does not exist on this source. Reserved — adapters may
    * emit it ONLY when verified response semantics support the conclusion
    * (never for generic HTTP errors, empty responses or unknown shapes).
-   * Blue Velvet's adapter deliberately does NOT emit it today: live probes
-   * (2026-10-12) showed nonexistent titles are indistinguishable from
-   * content being prepared (both return 202 queued/building), so a
-   * conservative classification applies there (see bluevelvet.ts).
    */
   | 'TITLE_NOT_AVAILABLE';
 

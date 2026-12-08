@@ -1,11 +1,11 @@
 /**
  * URL-sniffing heuristic BOUNDARY pin (repository-cleanup plan §5 group 3-F).
  *
- * Phase 2 (2026-12-08, large-removal): the CloudStream Extension feature was
- * deleted. The cloudstream normalize/links module is gone. The cloudstream-
+ * Phase 2 (2026-12-08, large-removal): the extension feature was
+ * deleted. The deleted normalize/links module is gone. The old 
  * specific checks were removed; the stremio + fourk boundary checks survive
  * (those modules still exist). The original pin documented that the three
- * sniffing pipelines had deliberately different vocabularies; with cloudstream
+ * sniffing pipelines had deliberately different vocabularies; with the extension
  * gone, the remaining stremio vs fourk divergence is still pinned.
  *
  * Deterministic: pure-function imports only.

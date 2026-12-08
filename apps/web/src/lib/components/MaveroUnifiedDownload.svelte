@@ -71,8 +71,8 @@
    * URL LIFETIME: resolved URLs are never persisted (no localStorage/
    * sessionStorage, no long-lived caches) — reopening re-resolves.
    *
-   * Phase 2 (2026-12-08, large-removal): the CloudStream Extension feature
-   * was removed; the panel now shows only Stremio add-on sources.
+   * Phase 2 (2026-12-08): the Extension feature was removed; the panel
+   * now shows only Stremio add-on sources.
    */
 
   // ----- Props (the SAME contract the parent DownloadSheet passed to

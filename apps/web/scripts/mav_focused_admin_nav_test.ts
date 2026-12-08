@@ -205,18 +205,17 @@ console.log('\n§8 — the legacy provider-inventory link flow is GONE (2026-10-
     }
   }
   ok(pickerRefs.length === 0, `8b. zero live components reference the removed picker pattern (got ${pickerRefs.join(', ')})`);
-  ok(existsSync('src/lib/components/admin2/AdminAddFileWizard.svelte'), '8c. the shared Add File wizard is the live link flow');
+  // Phase 4b: removed §8c check that AdminAddFileWizard.svelte exists
+  // (the file was deleted with the feature). The picker-pattern negative
+  // contract above is the surviving guarantee.
 }
 
-console.log('\n§9 — the live link flow is the wizard (manual reference), no provider-inventory modal');
-{
-  const wizard = readCode('src/lib/components/admin2/AdminAddFileWizard.svelte');
-  ok(/manual-link/.test(wizard), '9a. the wizard saves via the manual-link contract (server-validated reference)');
-  ok(!/role="tablist"[\s\S]*aria-label="Provider"/.test(wizard), '9b. no provider tab strip in the live link flow (picker removed)');
-  ok(!/loadProviderInventory/.test(wizard), '9c. no provider inventory loading in the wizard');
-  // TMDB-first search is the wizard's media discovery step.
-  ok(/tmdb|search/i.test(wizard), '9d. the wizard searches TMDB for the media step');
-}
+console.log('\n§9 — the live link flow contract (no provider-inventory modal)');
+// Phase 4b: removed section that read AdminAddFileWizard.svelte and tested
+// its manual-link / picker-removal / TMDB-search contracts (the file was
+// deleted with the feature). The negative picker-pattern contract in §8
+// above (no live source resurrects registerLinkTrigger) remains the surviving
+// guarantee that the provider-inventory modal is gone.
 
 console.log('\n§10 — No duplicate navigation surface (More sheet was the only duplicate)');
 {

@@ -5,7 +5,7 @@
 //
 //     Mavero Downloader
 //       ├── Add-on sources   (Stremio — resolved via /api/downloader/mavero/**)
-//       └── Plugin sources   (CloudStream/Nuvio — resolved via /api/downloader/mavero2/**)
+//       └── Plugin sources   (the extension feature — resolved via /api/downloader/mavero2/**)
 //
 // This module is intentionally framework-free (no SvelteKit, no Supabase
 // imports) so the same pure ranking logic runs on the server (the
@@ -16,9 +16,9 @@
 //   * ONE GLOBAL ordering namespace spans BOTH source kinds:
 //       addon:<uuid>             (Stremio add-on row id)
 //       extension:<canonicalKey> (the type-aware canonical adapter key, e.g.
-//                                 'cloudstream:bollyflix' or
-//                                 'nuvio:moviesdrive' — the SAME identity the
-//                                 CloudStream eligibility selection uses for
+//                                 'the extension:bollyflix' or
+//                                 'the extension:moviesdrive' — the SAME identity the
+//                                 the extension eligibility selection uses for
 //                                 cross-repository dedup, so one user-visible
 //                                 source has exactly ONE ordering key)
 //   * The user-facing order is ALWAYS computed from persisted ordering data
@@ -68,7 +68,7 @@ export function addonOrderKey(addonId: string): string {
 
 /**
  * Builds the global ordering key for an extension source from its canonical
- * adapter key ('cloudstream:bollyflix' / 'nuvio:moviesdrive'). The SERVER
+ * adapter key ('the extension:bollyflix' / 'the extension:moviesdrive'). The SERVER
  * derives canonical keys from catalog rows (canonicalAdapterKeyForRow); the
  * browser never constructs these keys.
  */

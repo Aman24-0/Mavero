@@ -108,7 +108,7 @@ const playbackResolve = read('src/routes/api/playback/resolve/+server.ts');
 ok(/no-store/.test(playbackResolve), '5a. /api/playback/resolve keeps no-store (stream URLs)');
 
 // 5b/5c: the legacy /api/playback/stremio routes were removed in Phase 1 of
-// the Vidara+Abyss hosting implementation (the obsolete MAVERO Player
+// the deleted hosting implementation (the obsolete MAVERO Player
 // aggregate playback branch). No cache-header assertion needed for them.
 
 // ============================================================

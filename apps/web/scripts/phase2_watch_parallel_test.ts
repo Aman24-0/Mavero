@@ -16,7 +16,7 @@ import path from 'node:path';
  * before the gate clears, so unauthorized adult requests don't trigger
  * unnecessary episode fetches).
  *
- * Phase 1 (Vidara+Abyss hosting implementation) removed the former
+ * Phase 1 (the deleted hosting implementation) removed the former
  * `maveroPlayerAvailable` server-gated addon-resolution availability check
  * — the entire MAVERO Player virtual source branch was retired. The watch
  * page server load now parallelizes only detail + streamingConfig.

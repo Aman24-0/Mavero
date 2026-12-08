@@ -1,10 +1,10 @@
 /**
  * Admin 2.0 — Integrations page server.
  *
- * Phase 2 (2026-12-08, large-removal): the CloudStream Extension feature was
+ * Phase 2 (2026-12-08, large-removal): the Extension feature was
  * removed entirely. The page now exposes ONLY the Stremio add-on surface.
  * The `?tab=extension` URL is no longer accepted; `?tab=addon` is the only
- * valid tab and is the default. All CloudStream/repository/extension/builder
+ * valid tab and is the default. All extension/builder
  * actions and imports were deleted with the feature.
  */
 
@@ -50,7 +50,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   await requireAdmin(locals, { redirectTo: REDIRECT });
 
   // URL-driven tab state: default = addon. `?tab=extension` (the historical
-  // CloudStream tab) is rejected with a 400 + a helpful message rather than
+  // extension tab) is rejected with a 400 + a helpful message rather than
   // silently rendering nothing.
   const tab = url.searchParams.get('tab') ?? 'addon';
   if (!VALID_TABS.has(tab)) {

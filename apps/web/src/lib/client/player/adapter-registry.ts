@@ -20,11 +20,9 @@ import { VidlyPlayerAdapter } from './providers/vidly-adapter';
  * PlaybackManager calls `pickAdapter(source)` to find the first adapter
  * whose `canHandle(source)` returns true.
  *
- * Phase 3 (2026-12-08, large-removal): the CineSrc, VidLink, Vidy, and
- * MoviesNexus adapters were deleted with their providers. The registry now
- * covers: DirectPlayerAdapter (native HLS/Dash), VidSrc, Viduki, VidApiQzz,
- * CinemaOS, VidPhantom, VidStuck, VidRift, Tgvid, ZxcStream, Vidly, and the
- * generic EmbedPlayerAdapter fallback.
+ * The registry covers: DirectPlayerAdapter (native HLS/Dash), VidSrc,
+ * Viduki, VidApiQzz, CinemaOS, VidPhantom, VidStuck, VidRift, Tgvid,
+ * ZxcStream, Vidly, and the generic EmbedPlayerAdapter fallback.
  *
  * Registration order:
  *   1. DirectPlayerAdapter — handles `source.type === 'direct'`.

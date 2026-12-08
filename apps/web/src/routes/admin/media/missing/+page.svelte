@@ -2,8 +2,8 @@
   /**
    * Missing Media admin page.
    *
-   * Phase 3 (2026-12-08, large-removal): the hosting layer (Abyss/Vidara +
-   * DemandService + media_availability_requests + media_items tables) was
+   * Phase 3 (2026-12-08): the hosting layer (the deleted providers +
+   * the demand-tracking tables) was
    * deleted. This page is RETAINED for future use — its route, shell, and
    * nav entry stay. With no data source left, it renders a clean empty state.
    *

@@ -28,7 +28,7 @@ sheet/section/badge primitives. A migration is a UI REWRITE of five live pages (
 as recently as 2026-10-16: bulk reposition in content-rules, the Reposition editor in
 api-sources), not a consolidation — it cannot preserve behavior by construction and needs its own
 owner-approved design task. The boundary is also deliberately porous: admin2's own
-`AdminCloudStreamManager.svelte` imports v1 `AdminStatusBadge`.
+_(deleted components are no longer listed)_
 
 ## Analytics (2026-12 — PostHog)
 

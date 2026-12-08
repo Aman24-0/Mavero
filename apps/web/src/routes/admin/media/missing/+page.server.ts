@@ -1,8 +1,8 @@
 /**
  * Missing Media admin page server.
  *
- * Phase 3 (2026-12-08, large-removal): the hosting layer (Abyss/Vidara +
- * DemandService + media_availability_requests + media_items tables) was
+ * Phase 3 (2026-12-08): the hosting layer (the deleted providers +
+ * the demand-tracking tables) was
  * deleted. This page previously queried those tables to surface missing-media
  * demand requests. With the data source gone, the page now returns an empty
  * list + a `dataSource: 'none'` flag so the Svelte page renders a clean empty

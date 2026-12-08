@@ -38,7 +38,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const source = await resolveSource(locals.supabase, body, wantsFast ? { deadlineMs: 5_500 } : {});
 
     // Phase 3 (2026-12-08, large-removal): the missing-media demand tracking
-    // was removed with the hosting layer (Vidara/Abyss + DemandService deleted).
+    // was removed with the hosting layer.
     // The Missing Media admin page now renders an empty state.
 
     // Phase 2 (security) — the client only ever receives opaque stream ids,
@@ -136,6 +136,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 };
 
 // Phase 3 (2026-12-08, large-removal): the `recordDemandIfNeeded` function
-// was deleted with the hosting layer. The Mavero-hosted providers (Vidara +
-// Abyss), the DemandService, and the media_availability_requests table are
+// was deleted with the hosting layer. The Mavero-hosted providers,
+// the DemandService, and the media_availability_requests table are
 // all gone. The Missing Media admin page now renders an empty state.

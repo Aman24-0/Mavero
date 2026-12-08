@@ -128,7 +128,7 @@
   // anime provider — all sources are now opaque options selected by name.
   //
   // The legacy "MAVERO Player" virtual source was removed in Phase 1 of the
-  // Vidara + Abyss hosting implementation. The Stremio addon DOWNLOADER
+  // the deleted hosting implementation. The Stremio addon DOWNLOADER
   // surface (Download sheet, external player / download) is the dedicated
   // path for Stremio addon direct files; the native player no longer has an
   // addon-streams entry in the embed/source selector.
@@ -385,7 +385,7 @@
     // PlayerShell reject stale events from an old source after a source switch.
     // MAVP-4 Issue 1: 'timeupdate' and 'ready' are forwarded as PRESENTATION
     // signals for the embed presentation gate — the timeupdate-only adapters
-    // (VidStuck, Viduki, MoviesNexus, VidApiQzz) never emit play/pause, so
+    // (VidStuck, Viduki, VidApiQzz) never emit play/pause, so
     // their first progress/ready event is the earliest reliable proof that
     // the provider surface is presenting. Direct sources never emit manager
     // events, so everything forwarded here is embed-only by construction.
@@ -548,7 +548,7 @@
     // source is AUTHORITATIVE for initial playback on ALL content types.
     //
     // Previous behavior (movies): saved → default → fallback. A stale
-    // local savedSourceId (e.g. SLast from an old session on Device B)
+    // local savedSourceId from an old session on Device B
     // would override the admin-configured default (VidStuck), causing
     // the user to see the wrong provider on cross-device resume.
     //
@@ -856,7 +856,7 @@
     resumeApplied = false;
     // Phase 4: pass the current playback position as startPosition so the
     // manager can append startAt URL params for embed providers that
-    // support it (VidSrc, VidLink, VidY, CineSrc, VidAPI.qzz.io).
+    // support it (VidSrc, VidAPI.qzz.io).
     // For the INITIAL load, startPosition = resumeTime (from saved progress).
     // For MANUAL source switches, startPosition = currentPlaybackTime
     // (the position the user was at in the previous source).

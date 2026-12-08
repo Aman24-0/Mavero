@@ -2,7 +2,7 @@
   /**
    * Admin 2.0 — Integrations workspace.
    *
-   * Phase 2 (2026-12-08, large-removal): the CloudStream Extension feature was
+   * Phase 2 (2026-12-08, large-removal): the Extension feature was
    * removed entirely. The page now exposes ONLY the Stremio add-on surface.
    * The `?tab=extension` URL is no longer accepted (the server rejects it);
    * the "Add Integration" sheet offers only the Stremio manifest-URL flow.
@@ -137,7 +137,7 @@
   </AdminPage>
 </AdminAppShell>
 
-<!-- Add Integration sheet (Stremio manifest flow only — CloudStream flow removed in Phase 2) -->
+<!-- Add Integration sheet (Stremio manifest flow only — extension flow removed) -->
 {#if addSheetOpen}
   <AdminSheet open={addSheetOpen} title="Add Integration" onClose={closeAddSheet}>
     <div class="a2-add-flow">

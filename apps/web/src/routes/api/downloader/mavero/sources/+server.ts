@@ -19,7 +19,7 @@ import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimit, clientId
  *
  *     { ok: true, sources: [{ kind: 'addon', id, name, position }] }
  *
- * Phase 2 (2026-12-08, large-removal): the CloudStream Extension feature was
+ * Phase 2 (2026-12-08): the Extension feature was
  * removed entirely. The endpoint now returns ONLY add-on (Stremio) sources.
  * The `extensionTabs` argument to rankUnifiedSources is permanently `[]`; the
  * `plugin` kind still exists in the shared type for backward compatibility but
@@ -121,7 +121,7 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
     console.warn('[MaveroDownloader/sources] addon catalog failed', error instanceof StreamServiceError ? error.code : error);
   }
 
-  // Phase 2: the CloudStream extension catalog is gone. The extension tabs
+  // Phase 2: the extension catalog is gone. The extension tabs
   // are permanently empty; consideredExtensions stays 0.
   const extensionTabs: Array<{ extensionId: string; extensionName: string; canonicalKey: string }> = [];
   const consideredExtensions = 0;

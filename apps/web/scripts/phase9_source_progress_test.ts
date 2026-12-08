@@ -31,7 +31,7 @@ assert.doesNotMatch(watchRoute, /\$: if \(!selectedSourceId && sourceOptions\.le
 // Priority: default → saved → fallback. This was deliberately INVERTED from
 // the original saved → default → fallback by the cross-device progress
 // conflict fix (1996029 — "fix: cross-device progress conflict resolution with
-// positionUpdatedAt"): a stale local savedSourceId (e.g. SLast from an old
+// positionUpdatedAt"): a stale local savedSourceId (e.g. a stale source from an old
 // session on Device B) must NOT override the admin-configured default; the
 // saved source remains the fallback when no default is configured. The
 // three-tier validation + fallback chain itself (the Phase 9 intent) is

@@ -33,7 +33,7 @@ export function parseResolverRequest(input: unknown): ResolverRequest {
   // Season/episode semantics are unchanged: anime series use the TV
   // contract (TMDB TV id + season + episode); anime movies already flow
   // through the movie contract. The internal Mavero identity ('anime' in
-  // media_items/content_type and progress records) is NOT affected — this
+  // the content type and progress records) is NOT affected — this
   // mapping exists only inside the resolver request boundary.
   const mediaType: ContentType = input.mediaType === 'anime' ? 'series' : input.mediaType;
 

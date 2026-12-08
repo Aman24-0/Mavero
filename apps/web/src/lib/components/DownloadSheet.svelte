@@ -154,8 +154,8 @@
       // resolved server-side by /api/downloader/json and rendered inline by
       // JsonDownload. The iframe URL state stays null for all three. The
       // retired 'mavero-downloader-2' slug no longer has a branch here —
-      // its registry row is disabled (migration 20261004000000) and its
-      // CloudStream sources resolve through the unified panel above.
+      // its registry row is disabled (migration 20261004000000) and the
+      // unified panel above handles all sources.
       urlCandidates = [];
       alternateUrl = null;
       useAlternate = false;
@@ -372,8 +372,8 @@
   $: iframeTitle = activeProvider ? `${activeProvider.name} for ${title || 'this title'}` : 'Download';
   $: hasProviders = filteredProviders.length > 0;
   // Phase 14 → FINAL TASK: the built-in Mavero Downloader renders the
-  // UNIFIED source panel INLINE — one chip rail carrying BOTH add-on
-  // (green) and CloudStream/Nuvio plugin (blue) sources, globally ordered.
+  // UNIFIED source panel INLINE — one chip rail carrying add-on sources,
+  // globally ordered.
   // The separate Downloader-2 inline branch is RETIRED: the provider row
   // is disabled at the registry level and its plugin resolution lives on
   // inside this panel (the same /mavero2 backend, permanent adapters,
@@ -502,15 +502,9 @@
           </div>
         {:else if isMaveroDownloader}
           <!-- FINAL TASK: the BUILT-IN Mavero Downloader — the UNIFIED
-               source panel rendered INLINE (no cross-origin iframe, no URL
-               template). ONE chip rail carries BOTH source kinds, globally
-               ordered: green Stremio add-on chips (the existing flow, per
-               /api/downloader/mavero/addon fetches) + blue CloudStream/Nuvio
-               plugin chips (the /mavero2 batch + per-source retry — the
-               permanent-adapter path, never the Builder). The two resolution
-               engines stay separate under one presentation layer; switching
-               providers unmounts this panel (fresh state, fresh resolution
-               on open — the URL-lifetime contract, plan §40.7). -->
+               source panel rendered INLINE. ONE chip rail carries add-on
+               sources, globally ordered. Switching providers unmounts this
+               panel (fresh state, fresh resolution on open). -->
           <div class="dl-mavero-panel">
             <MaveroUnifiedDownload
               contentId={maveroContentId}

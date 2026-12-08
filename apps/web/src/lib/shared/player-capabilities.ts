@@ -101,7 +101,7 @@ export function defaultCapabilitiesForSource(source: PlayerSource | null): Provi
 //     the parent cannot command the provider to play/pause — it can only
 //     OBSERVE the provider's own play/pause state changes.
 //   - `seek` is `true` only when a parent→player seek COMMAND is documented
-//     (not just a `seeked` event). Only CineSrc has this.
+//     (not just a `seeked` event). Only verified providers have this.
 
 /**
  * VidSrc — vidsrc.io/vidsrc/docs.
@@ -129,66 +129,6 @@ export const VIDSRC_CAPABILITIES: ProviderPlaybackCapabilities = {
   pause: false,
   volume: false,
   subtitles: true,
-  quality: false,
-  fullscreen: true,
-  pictureInPicture: false,
-  postMessage: true,
-  nextEpisode: true,
-};
-
-/**
- * VidLink — vidlink.pro homepage "Api Documentation".
- *
- * VERIFIED: PLAYER_EVENT postMessage (play/pause/seeked/ended/timeupdate
- * with currentTime+duration).
- * VERIFIED: MEDIA_DATA postMessage (continue-watching).
- * VERIFIED: ?startAt= URL param.
- * VERIFIED: nextbutton= (next episode).
- * VERIFIED: ?sub_file= / ?sub_label= (subtitles via URL).
- * VERIFIED: fullscreen (allowfullscreen).
- * NOT VERIFIED: seek command (only a `seeked` event).
- * NOT VERIFIED: quality.
- * NOT VERIFIED: PiP.
- */
-export const VIDLINK_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: true,
-  currentTime: true,
-  duration: true,
-  seek: false,
-  startAt: true,
-  play: false,
-  pause: false,
-  volume: false,
-  subtitles: true,
-  quality: false,
-  fullscreen: true,
-  pictureInPicture: false,
-  postMessage: true,
-  nextEpisode: true,
-};
-
-/**
- * VidY — vidy.st homepage "Docs".
- *
- * VERIFIED: PLAYER_EVENT postMessage (timeupdate/play/pause/ended with
- * currentTime+duration, posted as JSON STRINGS — need JSON.parse).
- * VERIFIED: MEDIA_DATA postMessage.
- * VERIFIED: ?progress= URL param (start at N seconds).
- * VERIFIED: ?nextEpisode= / ?episodeSelector= / ?autoplayNextEpisode=.
- * VERIFIED: fullscreen (allowfullscreen, allow="encrypted-media; autoplay").
- * NOT VERIFIED: seek command.
- * NOT VERIFIED: subtitles, quality, PiP.
- */
-export const VIDY_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: true,
-  currentTime: true,
-  duration: true,
-  seek: false,
-  startAt: true,
-  play: false,
-  pause: false,
-  volume: false,
-  subtitles: false,
   quality: false,
   fullscreen: true,
   pictureInPicture: false,
@@ -260,47 +200,6 @@ export const CINEMAOS_CAPABILITIES: ProviderPlaybackCapabilities = {
 };
 
 /**
- * CineSrc — cinesrc.st/docs.
- *
- * VERIFIED: FULL bidirectional postMessage API.
- *   Events (player→parent): cinesrc:ready, cinesrc:play, cinesrc:pause,
- *     cinesrc:timeupdate {currentTime, duration}, cinesrc:seeking,
- *     cinesrc:seeked, cinesrc:ended, cinesrc:volumechange, cinesrc:ratechange,
- *     cinesrc:loadedmetadata {duration}, cinesrc:nextepisode, cinesrc:skipintro,
- *     cinesrc:sourceused, cinesrc:close, cinesrc:error, cinesrc:response.
- *   Commands (parent→player): JSON-RPC {type:"cinesrc:command", command, args}
- *     — play, pause, seek, setVolume, setMuted, setPlaybackRate,
- *     getCurrentTime, getDuration, getPaused. Getters return via
- *     cinesrc:response.
- * VERIFIED: ?t= URL param (startAt).
- * VERIFIED: ?quality= URL param.
- * VERIFIED: ?autonext= URL param (next episode).
- * VERIFIED: fullscreen (allowfullscreen, allow="autoplay; fullscreen;
- *   picture-in-picture").
- * VERIFIED: PiP (allow="picture-in-picture").
- * NOT VERIFIED: subtitles (not in the documented customization params).
- *
- * This is the ONLY provider with VERIFIED bidirectional commands. It serves
- * as the reference implementation for the Phase 3 adapter contract.
- */
-export const CINESRC_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: true,
-  currentTime: true,
-  duration: true,
-  seek: true,
-  startAt: true,
-  play: true,
-  pause: true,
-  volume: true,
-  subtitles: false,
-  quality: true,
-  fullscreen: true,
-  pictureInPicture: true,
-  postMessage: true,
-  nextEpisode: true,
-};
-
-/**
  * VidAPI.qzz.io — vidapi.qzz.io homepage.
  *
  * VERIFIED: MEDIA_DATA postMessage (progress.watched / progress.duration /
@@ -309,7 +208,7 @@ export const CINESRC_CAPABILITIES: ProviderPlaybackCapabilities = {
  * VERIFIED: ?nextbutton= (next episode).
  * VERIFIED: ?sub_file= / ?sub_label= (subtitles via URL).
  * VERIFIED: fullscreen (allowfullscreen).
- * NOT VERIFIED: PLAYER_EVENT stream (unlike vidlink.pro sibling — VidAPI.qzz.io
+ * NOT VERIFIED: PLAYER_EVENT stream (VidAPI.qzz.io
  *   posts ONLY MEDIA_DATA, not play/pause/ended events).
  * NOT VERIFIED: seek, quality, PiP.
  *
@@ -360,45 +259,6 @@ export const VIDPHANTOM_CAPABILITIES: ProviderPlaybackCapabilities = {
   pictureInPicture: false,
   postMessage: true,
   nextEpisode: false,
-};
-
-/**
- * MoviesNexus — moviesnexus.fun homepage "API & Embed Documentation" +
- * live/code verification (2026-09-26).
- *
- * VERIFIED (live postMessage capture, https://www.moviesnexus.fun origin):
- *   MOVIE_NEXUS_SERVERS {servers:[{id,name}]} and
- *   MOVIE_NEXUS_SERVER_FAILED {failedServerId} (undocumented, discovered
- *   live; the player auto-falls-back to the next server after emitting it).
- * VERIFIED (provider player bundle code): PLAYER_FULLSCREEN_CHANGE
- *   {isFullscreen:boolean} posted to window.parent.
- * VERIFIED (provider documentation, per integration spec):
- *   PLAYER_PROGRESS {currentTime,duration}. Live capture was not possible
- *   from the verification environment (upstream servers failed there), so
- *   the adapter validates the payload shape defensively.
- * VERIFIED: ?sv= server selection (4k, upcloud, nova, hydra, multiaudio,
- *   multiaudio2 — Mavero exposes ONLY 4k and multiaudio2 as sources).
- * VERIFIED: ?startAt= URL param (resume, seconds) — the documented resume
- *   parameter; no `t` alias appears in the current documentation.
- * VERIFIED: ?sub= (pre-select subtitle language), ?autoNext= (TV, default 1),
- *   allowfullscreen in the documented iframe snippet.
- * NOT VERIFIED: play/pause/seek/volume/quality/PiP as parent commands.
- */
-export const MOVIESNEXUS_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: true,
-  currentTime: true,
-  duration: true,
-  seek: false,
-  startAt: true,
-  play: false,
-  pause: false,
-  volume: false,
-  subtitles: true,
-  quality: false,
-  fullscreen: true,
-  pictureInPicture: false,
-  postMessage: true,
-  nextEpisode: true,
 };
 
 /**
@@ -672,29 +532,12 @@ export const VIDLY_CAPABILITIES: ProviderPlaybackCapabilities = {
 
 export const PROVIDER_CAPABILITY_MAP: Record<string, ProviderPlaybackCapabilities> = {
   'vidsrc': VIDSRC_CAPABILITIES,
-  'vidlink': VIDLINK_CAPABILITIES,
-  'vidy': VIDY_CAPABILITIES,
   'viduki': VIDUKI_CAPABILITIES,
   'cinemaos': CINEMAOS_CAPABILITIES,
-  'cinesrc': CINESRC_CAPABILITIES,
   'vidapi-qzz': VIDAPI_QZZ_CAPABILITIES,
   'vidphantom': VIDPHANTOM_CAPABILITIES,
-  'moviesnexus': MOVIESNEXUS_CAPABILITIES,
   'vidstuck': VIDSTUCK_CAPABILITIES,
   'vidrift': VIDRIFT_CAPABILITIES,
-  // Blue Velvet (2026-10): API-resolved DIRECT HLS source — direct playback
-  // is fully observable by Mavero's own player (the generic direct contract:
-  // every capability true except nextEpisode/postMessage, which are
-  // provider-side concepts direct playback does not use). Seeded source is
-  // DISABLED until upstream CORS allowlisting is verified.
-  'blue-velvet': DIRECT_PLAYBACK_CAPABILITIES,
-  // Vixolity (2026-10): IMDb-keyed DIRECT HLS source — direct playback is
-  // fully observable by Mavero's own player (the generic direct contract,
-  // same as Blue Velvet). Seeded source is DISABLED until end-to-end
-  // browser playback is verified.
-  'vixolity': DIRECT_PLAYBACK_CAPABILITIES,
-  // TGVID (2026-10): verified TGFLIX_EVENT/TGFLIX_CMD contract (see
-  // TGVID_CAPABILITIES above).
   'tgvid': TGVID_CAPABILITIES,
   // ZXCStream (2026-10): no documented message protocol — black-box embed
   // with the verified `color` accent hook only.

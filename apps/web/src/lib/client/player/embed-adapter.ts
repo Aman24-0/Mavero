@@ -22,15 +22,15 @@ import type { AdapterLoadContext, PlayerEvent, PlayerEventHandler, PlayerProvide
  *   - `load` — when the iframe finishes loading (`on:load` in PlayerViewport).
  *   - `provider-error` — currently never emitted in Phase 1 (Phase 3 will
  *     add provider-specific postMessage listeners that can signal errors,
- *     e.g. CineSrc's `cinesrc:error` event).
+ *     e.g. the provider's error event).
  *
  * Capabilities reflect this black-box state: only `fullscreen` is `true`
  * (because the iframe's `allowfullscreen` attribute is set, allowing the
  * provider's own player to enter fullscreen). Every other capability is
  * `false` until a provider-specific adapter (Phase 3) overrides it.
  *
- * Phase 3 will register provider-specific embed adapters (VidSrc, VidLink,
- * CineSrc, VidY, VidAPI.qzz.io, Viduki) ahead of this generic adapter in
+ * Provider-specific embed adapters (VidSrc, VidAPI.qzz.io, Viduki) are
+ * registered ahead of this generic adapter in
  * the registry; `canHandle()` will match by source URL origin.
  */
 export class EmbedPlayerAdapter implements PlayerProviderAdapter {

@@ -10,7 +10,7 @@ import { PostMessageAdapterBase, extractNumber, safeParseMessage } from './post-
  *   {type:"MEDIA_DATA", data:{id, type:"movie",
  *    progress:{watched:1194, duration:6360, percentage:18.7}}}
  *
- * Unlike its sibling vidlink.pro, VidAPI.qzz.io does NOT post a PLAYER_EVENT
+ * VidAPI.qzz.io does NOT post a PLAYER_EVENT
  * stream — only MEDIA_DATA. This means no play/pause/ended events are
  * available. The adapter normalizes the progress data into timeupdate events.
  *

@@ -20,7 +20,7 @@
  * generates uses the path form.
  *
  * Internal identity (unchanged):
- *   - media_items.canonical_key = 'movie:tmdb:278' / 'series:tmdb:1396' (DB)
+ *   - the canonical key = 'movie:tmdb:278' / 'series:tmdb:1396' (DB)
  *   - NormalizedMediaItem.id = 'movie-278' / 'series-1396' (TMDB adapter)
  *   - Public route uses bare TMDB ID: 278, 1396, 30984, 1311031
  *

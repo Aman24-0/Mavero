@@ -20,14 +20,6 @@
  *      subtitles…", Skip Intro impossible). Pins the CONTROLLER-KEY guard
  *      behaviorally through the REAL controller and the REAL intro lookup.
  *
- *   §3 BLUE VELVET VARIANTS — the CDN sends no ACAO (live-verified), so the
- *      hls.js engine can never read the manifest and Chromium's NATIVE path
- *      (canPlayType 'maybe') played without any quality surface. Fix: the
-      resolver parses the master's REAL variants into the existing
- *      `qualities` contract. Pins: parse truth table on the LIVE master
- *      shape (2160p/1080p/720p/480p), same-token URL validation, degrade-on-
- *      failure, adapter wiring.
- *
  *   §4 LANDSCAPE RIGHT-ALIGNMENT — the approved layout puts the secondary
  *      controls on the RIGHT edge in landscape only (portrait stays
  *      left-aligned). (CSS contracts; the rendered geometry QA lives in
@@ -49,7 +41,7 @@ const shell = read('src/lib/components/player/PlayerShell.svelte');
 const watchRoute = read('src/routes/watch/[type]/[id]/+page.svelte');
 const sharedPlayer = read('src/lib/shared/player.ts');
 const controls = read('src/lib/components/player/PlayerControls.svelte');
-const bluevelvet = read('src/lib/server/resolver/bluevelvet.ts');
+// Phase 4b: removed section that tested Blue Velvet variant parsing (deleted with the feature)
 const introClient = read('src/lib/client/player/intro/intro-client.ts');
 
 let passed = 0;
@@ -148,82 +140,11 @@ console.log('\n§2 — controller-key stale guards (the drop-everything bug)');
 }
 
 // ===========================================================================
-// §3 — BLUE VELVET VARIANT DISCOVERY (the quality-selector fix).
+// Phase 4b: removed §3 — BLUE VELVET VARIANT DISCOVERY section (tested
+//          the deleted resolver module (removed with the
+//          feature). Tests for parseBlueVelvetVariants /
+//          discoverBlueVelvetVariants / adapter wiring removed.
 // ===========================================================================
-console.log('\n§3 — Blue Velvet master variant discovery');
-{
-  const bv = await import('$lib/server/resolver/bluevelvet');
-
-  // The LIVE master shape (fetched through the production resolve API,
-  // 2026-10-13 — Avengers): 4 variants, RESOLUTION + BANDWIDTH attrs.
-  const LIVE_MASTER = 'https://zcdn.bluevelvet.space/play/1RkpobcnKWooTvVr.0gjDML1WQeQ86RTICGLXulfAbsd2ilR5HPpe29C0qAM08yhfwsVB-YQQ-W/master.m3u8';
-  const LIVE_BODY = [
-    '#EXTM3U',
-    '#EXT-X-VERSION:6',
-    '#EXT-X-INDEPENDENT-SEGMENTS',
-    '#EXT-X-STREAM-INF:BANDWIDTH=16153229,RESOLUTION=3840x2160,CODECS="avc1.640033,mp4a.40.2",FRAME-RATE=23.974',
-    'v0/index.m3u8',
-    '#EXT-X-STREAM-INF:BANDWIDTH=6140529,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",FRAME-RATE=23.974',
-    'v1/index.m3u8',
-    '#EXT-X-STREAM-INF:BANDWIDTH=3113776,RESOLUTION=1280x720,CODECS="avc1.4d401f,mp4a.40.2",FRAME-RATE=23.974',
-    'v2/index.m3u8',
-    '#EXT-X-STREAM-INF:BANDWIDTH=1320129,RESOLUTION=852x480,CODECS="avc1.4d401e,mp4a.40.2",FRAME-RATE=23.974',
-    'v3/index.m3u8',
-    '',
-  ].join('\n');
-
-  const parsed = bv.parseBlueVelvetVariants(LIVE_MASTER, LIVE_BODY);
-  ok(parsed.length === 4, `3a. the verified 4-variant master parses to 4 entries (got ${parsed.length})`);
-  const heights = parsed.map((v) => v.height);
-  ok(JSON.stringify(heights) === JSON.stringify([2160, 1080, 720, 480]), `3b. RESOLUTION heights are the manifest's real values (got ${JSON.stringify(heights)})`);
-  ok(parsed[0]?.url.toString() === 'https://zcdn.bluevelvet.space/play/1RkpobcnKWooTvVr.0gjDML1WQeQ86RTICGLXulfAbsd2ilR5HPpe29C0qAM08yhfwsVB-YQQ-W/v0/index.m3u8', '3c. relative URIs resolve against the master URL');
-
-  const shaped = bv.discoverBlueVelvetVariants;
-
-  // Label derivation: manifest RESOLUTION height (never the coded frame
-  // height — the 3832x1600 variant of the user's Termux master is "2160p").
-  const shaped2 = bv.parseBlueVelvetVariants(LIVE_MASTER, LIVE_BODY);
-  void shaped; void shaped2;
-
-  // discover() end-to-end with a fake fetch: labels + bandwidth-desc order.
-  const fakePlaylistFetch = (async () => ({
-    ok: true,
-    headers: new Headers({ 'content-type': 'application/vnd.apple.mpegurl' }),
-    text: async () => LIVE_BODY,
-  })) as unknown as typeof fetch;
-  const discovered = await bv.discoverBlueVelvetVariants(LIVE_MASTER, fakePlaylistFetch);
-  ok(discovered.length === 4, '3d. discover() maps the parsed variants onto the quality list');
-  ok(JSON.stringify(discovered.map((q) => q.label)) === JSON.stringify(['2160p', '1080p', '720p', '480p']), `3e. labels from RESOLUTION height, bandwidth-desc order (got ${JSON.stringify(discovered.map((q) => q.label))})`);
-  ok(JSON.stringify(parsed.map((v) => v.bitrate)) === JSON.stringify([16153229, 6140529, 3113776, 1320129]), `3e2. BANDWIDTH parses even as the FIRST attribute after the colon (live manifest shape; got ${JSON.stringify(parsed.map((v) => v.bitrate))})`);
-  ok(JSON.stringify(discovered.map((q) => q.bitrate)) === JSON.stringify([16153229, 6140529, 3113776, 1320129]), '3e3. the quality list carries the real bitrates');
-  ok(discovered.every((q) => q.url.startsWith('https://zcdn.bluevelvet.space/play/1RkpobcnKWooTvVr')), '3f. every advertised URL stays under the master\'s OWN token prefix');
-
-  // SECURITY truth table: never escape the token prefix / origin / shape.
-  const token = '1RkpobcnKWooTvVr';
-  const master = `https://zcdn.bluevelvet.space/play/${token}/master.m3u8`;
-  const reject = (body: string) => bv.parseBlueVelvetVariants(master, body).length;
-  ok(reject(['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080', `../${token}2/index.m3u8`].join('\n')) === 0, '3g. ../ traversal out of the token prefix rejected');
-  ok(reject(['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080', 'https://evil.example/v0/index.m3u8'].join('\n')) === 0, '3h. cross-origin variant URLs rejected');
-  ok(reject(['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080', 'v0/index.m3u8?x=1'].join('\n')) === 0, '3i. query strings rejected');
-  ok(reject(['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080', 'v0/index.mp4'].join('\n')) === 0, '3j. non-.m3u8 targets rejected');
-  ok(reject(['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080', 'v0/seg%2F..%2Findex.m3u8'].join('\n')) === 0, '3k. percent-encoded separators rejected');
-  ok(reject(['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080', '../other-token/master.m3u8'].join('\n')) === 0, '3l. a DIFFERENT token is outside this master\'s prefix (rejected)');
-  // Non-master URLs (child playlist / other origin) parse to nothing.
-  ok(bv.parseBlueVelvetVariants('https://zcdn.bluevelvet.space/play/token/v0/index.m3u8', LIVE_BODY).length === 0, '3m. a non-master base URL is refused (master-path contract)');
-  ok(bv.parseBlueVelvetVariants('https://elsewhere.example/play/t/master.m3u8', LIVE_BODY).length === 0, '3n. a non-BV base URL is refused');
-
-  // Degradation: failures NEVER break resolution.
-  const httpFail = (async () => ({ ok: false, status: 500, headers: new Headers(), text: async () => '' })) as unknown as typeof fetch;
-  ok((await bv.discoverBlueVelvetVariants(master, httpFail)).length === 0, '3o. HTTP failure → empty list (resolution continues)');
-  const jsonFail = (async () => ({ ok: true, headers: new Headers({ 'content-type': 'application/json' }), text: async () => '{"ready":true}' })) as unknown as typeof fetch;
-  ok((await bv.discoverBlueVelvetVariants(master, jsonFail)).length === 0, '3p. non-playlist body → empty list');
-  const throwFail = (async () => { throw new TypeError('network down'); }) as unknown as typeof fetch;
-  ok((await bv.discoverBlueVelvetVariants(master, throwFail)).length === 0, '3q. network throw → empty list (fire-and-degrade)');
-
-  // Adapter wiring: qualities ride the resolve result ONLY when discovered.
-  ok(/const qualities = await discoverBlueVelvetVariants\(safeUrl\);/.test(bluevelvet), '3r. the adapter runs discovery on the validated master URL');
-  ok(/\.\.\.\(qualities\.length > 0 \? \{ qualities \} : \{\}\),/.test(bluevelvet), '3s. qualities attach ONLY when the manifest genuinely exposed variants (never fabricated)');
-}
 
 // ===========================================================================
 // §4 — LANDSCAPE RIGHT-ALIGNMENT (the approved layout change).

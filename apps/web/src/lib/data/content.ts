@@ -86,7 +86,7 @@ export type MediaItem = {
   /**
    * Phase 7F+ (anime routing): external IDs available for this title.
    * The resolver picks the ID each provider actually supports
-   * (MegaPlay→anilist, Yenime→mal, VidLink→tmdb for non-anime, etc.).
+   * (various providers map to different ID sources).
    */
   externalIds?: {
     tmdb?: string;

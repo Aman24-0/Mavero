@@ -3,8 +3,8 @@ import type { ProviderPlaybackCapabilities } from './capabilities';
 
 /**
  * Normalized playback events that flow from a ProviderAdapter to the
- * PlaybackManager. Provider-specific adapters (VidSrc, VidLink, CineSrc,
- * VidY, VidAPI.qzz.io, Viduki, etc. — see the Phase 0 capability matrix)
+ * PlaybackManager. Provider-specific adapters (VidSrc, VidAPI.qzz.io,
+ * Viduki, etc. — see the capability matrix)
  * translate their provider-specific postMessage payloads into this common
  * shape.
  *
@@ -31,7 +31,7 @@ export type PlayerEvent =
   | { type: 'provider-error'; message: string; code?: string }
   /**
    * Provider next-up signal (VidRift `vidrift:nextup-play` /
-   * `vidrift:episode`; CineSrc's `cinesrc:nextepisode` can map to this
+   * `vidrift:episode`; the provider's nextepisode event can map to this
    * later). The provider's Up Next action fired — the watch route
    * navigates through its EXISTING episode navigation.
    *
@@ -87,7 +87,7 @@ export type AdapterLoadContext = {
 /**
  * Phase 3: result of a command sent to an adapter. Commands are async
  * because provider adapters may need to post a message and await a
- * response (e.g. CineSrc's `cinesrc:response` for getters).
+ * response (e.g. the provider's documented response event for getters).
  *
  * - `ok: true` — the command was accepted by the adapter. For getters,
  *   `value` contains the result.
@@ -134,7 +134,7 @@ export type CommandResult<T = void> =
  *     `{ ok: false, reason: 'unsupported' }` without calling the adapter.
  *   - Commands MUST NOT throw for normal unsupported operations — return
  *     a `CommandResult` instead.
- *   - Only CineSrc has VERIFIED bidirectional commands (play/pause/seek/
+ *   - Only verified providers have bidirectional commands (play/pause/seek/
  *     setVolume/setMuted/setPlaybackRate/getCurrentTime/getDuration/
  *     getPaused via JSON-RPC). All other provider adapters are one-way
  *     event emitters — they report events but do not accept commands.
@@ -203,7 +203,7 @@ export interface PlayerProviderAdapter {
    * Phase 3 fix: provide the iframe element reference to the adapter.
    * Called by the PlaybackManager after the iframe renders (via the
    * watch route's `onIframeReady` callback → PlayerShell → PlayerViewport).
-   * Adapters that need `iframe.contentWindow.postMessage(...)` (CineSrc)
+   * Adapters that need `iframe.contentWindow.postMessage(...)`
    * store the ref for command targeting. Adapters that don't need it
    * (direct adapter, event-only embed adapters) ignore this call.
    */
@@ -211,8 +211,8 @@ export interface PlayerProviderAdapter {
 
   /**
    * Phase 4: the URL query parameter name this provider uses for startAt
-   * (e.g. 'startAt' for VidSrc/VidLink/VidAPI.qzz.io, 't' for CineSrc,
-   * 'progress' for VidY/VidStuck). Returns `null` if the provider does not
+   * (e.g. 'startAt' for VidSrc/VidAPI.qzz.io,
+   * 'progress' for VidStuck). Returns `null` if the provider does not
    * support startAt. The manager uses this to append `?param=N` to the resolved
    * embed URL when a resume position exists and the adapter supports it.
    */

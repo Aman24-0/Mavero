@@ -84,7 +84,7 @@ for (const { config, file } of MAPPING_TARGETS) {
 }
 
 // Phase 2 (2026-12-08, large-removal): the adapter-build-executor was deleted
-// with the CloudStream Extension feature. build_executor_function.mjs is gone.
+// with the extension feature. build_executor_function.mjs is gone.
 // The executor-shims/env-dynamic-private.ts file SURVIVES — it is reused by
 // build_warm_function.mjs and build_livetv_scheduler_function.mjs as the
 // $env/dynamic/private alias when bundling those Netlify functions. The check

@@ -45,12 +45,12 @@ export const MAVERO_DOWNLOADER_PROVIDER_ID = 'mavero-downloader';
 
 /**
  * The stable slug of the BUILT-IN "Mavero Downloader 2" provider (CS-5,
- * CloudStream). Same registry mechanism as MAVERO_DOWNLOADER_PROVIDER_ID:
+ * the extension). Same registry mechanism as MAVERO_DOWNLOADER_PROVIDER_ID:
  * the row is seeded in download_providers (migration
- * 20261101000001_cloudstream_cs5_downloader2.sql), the public config
+ * 20261101000001_the extension_cs5_downloader2.sql), the public config
  * endpoint rewrites its placeholder templates to the request origin, and
  * the DownloadSheet recognizes the slug and renders the
- * MaveroCloudStreamDownload panel INLINE (CloudStream extensions — a
+ * Maverothe extensionDownload panel INLINE (the extension extensions — a
  * completely separate resolution path from the Stremio addon panel).
  * Kept here (shared, pure) so the server injector/rewriter, the client
  * sheet, and the tests all reference ONE constant.

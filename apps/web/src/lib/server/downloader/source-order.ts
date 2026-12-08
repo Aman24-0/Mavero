@@ -22,15 +22,13 @@
  *     public read policy — CS-1 RLS posture).
  *   * Position values are bounded safe integers ≥ 1 (1-based contract).
  *   * The source key format is validated BEFORE it reaches a query
- *     (addon:<uuid> | extension:(cloudstream|nuvio):<name>) — the same
- *     format the table CHECK enforces.
+ *     (addon:<uuid>) — the same format the table CHECK enforces.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
 import {
   addonOrderKey,
-  extensionOrderKey,
   rankUnifiedSources,
   type RankAddonTab,
   type RankExtensionTab,
@@ -84,10 +82,6 @@ function isRpcMissing(error: unknown): boolean {
 // ---------------------------------------------------------------------------
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// The JS twin of the migration's POSIX check ('^extension:(cloudstream|nuvio):[^[:space:]]{1,180}$')
-// — JS regex has no POSIX classes, so \S (any non-whitespace) is the exact
-// equivalent (Postgres [^[:space:]] == JS \S).
-const CANONICAL_RE = /^(cloudstream|nuvio):\S{1,180}$/;
 
 /** The addon ordering key (validated UUID). Throws on a malformed id. */
 export function validatedAddonOrderKey(addonId: string): string {
@@ -98,20 +92,8 @@ export function validatedAddonOrderKey(addonId: string): string {
   return key;
 }
 
-/**
- * The extension ordering key from a CANONICAL adapter key
- * ('cloudstream:bollyflix' / 'nuvio:moviesdrive'). Throws on a malformed key.
- */
-export function validatedExtensionOrderKey(canonicalAdapterKey: string): string {
-  if (!CANONICAL_RE.test(canonicalAdapterKey)) {
-    throw new Error('The extension ordering key is invalid.');
-  }
-  return extensionOrderKey(canonicalAdapterKey);
-}
-
 function isValidOrderKeyShape(sourceKey: string): boolean {
   if (sourceKey.startsWith('addon:')) return UUID_RE.test(sourceKey.slice(6));
-  if (sourceKey.startsWith('extension:')) return CANONICAL_RE.test(sourceKey.slice(10));
   return false;
 }
 
@@ -287,8 +269,8 @@ export async function setGlobalSourcePosition(
  * and every repo-enabled + enabled extension (the backfill set). The admin
  * position controls display these ranks; the mutation recomputes them.
  *
- * Returns a map keyed by the FULL ordering key ('addon:<uuid>' |
- * 'extension:<canonicalKey>') → 1-based dense global rank. Degrades to the
+ * Returns a map keyed by the FULL ordering key ('addon:<uuid>')
+ * → 1-based dense global rank. Degrades to the
  * fallback order when the ordering table is absent (pre-migration), so the
  * admin position display works before the migration lands.
  */
@@ -306,119 +288,19 @@ export async function computeAdminGlobalPositions(client: OrderClient): Promise<
     addonName: row.name,
   })) satisfies RankAddonTab[];
 
-  // Extensions: repo-enabled + enabled rows in catalog order (repository
-  // created_at → internal_name) — the SAME order the backfill + the
-  // /mavero2/tabs eligibility use.
-  const { data: repoData, error: repoError } = await client
-    .from('cloudstream_repositories')
-    .select('id,enabled,created_at')
-    .order('created_at', { ascending: true });
-  if (repoError) throw new Error(`Repository order lookup failed: ${repoError.message}`);
-  const repoOrder = new Map(((repoData ?? []) as Array<{ id: string; enabled: boolean }>).map((repo, index) => [repo.id, index]));
-  const repoEnabled = new Set(((repoData ?? []) as Array<{ id: string; enabled: boolean }>).filter((repo) => repo.enabled).map((repo) => repo.id));
-
-  const { data: extData, error: extError } = await client
-    .from('cloudstream_extensions')
-    .select('repository_id,internal_name,name,enabled,integration_type');
-  if (extError) throw new Error(`Extension order lookup failed: ${extError.message}`);
-  const extensionTabs = ((extData ?? []) as Array<{ repository_id: string; internal_name: string; name: string | null; enabled: boolean; integration_type: string }>)
-    .filter((row) => repoEnabled.has(row.repository_id) && row.enabled)
-    .sort((a, b) => {
-      const orderDiff = (repoOrder.get(a.repository_id) ?? 0) - (repoOrder.get(b.repository_id) ?? 0);
-      if (orderDiff !== 0) return orderDiff;
-      return a.internal_name.localeCompare(b.internal_name);
-    })
-    .map((row) => {
-      const canonicalKey = row.integration_type === 'nuvio'
-        ? `nuvio:${row.internal_name.toLowerCase()}`
-        : `cloudstream:${row.internal_name.toLowerCase()}`;
-      return {
-        // The canonical key doubles as the tab correlation id — unique per
-        // user-visible source, so the ranked output maps back exactly.
-        extensionId: canonicalKey,
-        extensionName: row.name ?? row.internal_name,
-        canonicalKey,
-      };
-    })
-    // Canonical dedup (first in catalog order wins — the SAME rule the
-    // user-facing eligibility selection applies): one user-visible source
-    // has exactly one ordering key, so the admin rank map can never count
-    // a phantom duplicate row.
-    .filter((tab, index, list) => list.findIndex((candidate) => candidate.canonicalKey === tab.canonicalKey) === index) satisfies RankExtensionTab[];
+  // Phase 2: the extension catalog is gone.
+  // The extension tabs are permanently empty.
+  const extensionTabs: RankExtensionTab[] = [];
 
   const order = await getGlobalSourceOrder(client);
   const ranked = rankUnifiedSources(addonTabs, extensionTabs, order);
-  // Map ranks back onto their ordering keys by EXACT id correlation — the
-  // extension tab id IS the canonical key here (unique per user-visible
-  // source), and the add-on id is the unique row UUID, so no ambiguity is
-  // possible even when an internal name appears under both integration
-  // types.
   const positions = new Map<string, number>();
   for (const source of ranked) {
     if (source.kind === 'addon') {
       positions.set(`addon:${source.id}`, source.position);
-    } else {
-      positions.set(`extension:${source.id}`, source.position);
     }
   }
   return positions;
 }
 
-// ---------------------------------------------------------------------------
-// Extension position mutation (admin surface — PART G)
-// ---------------------------------------------------------------------------
 
-/**
- * Moves ONE CloudStream/Nuvio extension to a 1-based global position (task
- * PART G: the plugin counterpart of the add-on position control, in the
- * SAME global ordering namespace). The extension's ordering key is derived
- * from its row through the canonical adapter key — never the bare name
- * (cross-integration name collisions cannot cross wires).
- *
- * Returns the mutation result + the FRESH global position map (the caller
- * patches every displayed position from it, not just the moved row).
- */
-export async function setExtensionPosition(
-  client: OrderClient,
-  id: unknown,
-  position: number,
-): Promise<{ result: SetSourcePositionResult; positions: Map<string, number> }> {
-  const extensionId = typeof id === 'string' && id.length > 0 ? id : null;
-  if (extensionId === null) {
-    return {
-      result: { ok: false, code: 'INVALID_KEY', message: 'An extension id is required.' },
-      positions: new Map(),
-    };
-  }
-  const { data, error } = await client
-    .from('cloudstream_extensions')
-    .select('id,internal_name,integration_type')
-    .eq('id', extensionId)
-    .maybeSingle();
-  if (error || data === null) {
-    return {
-      result: { ok: false, code: 'NOT_FOUND', message: 'Extension not found.' },
-      positions: new Map(),
-    };
-  }
-  const row = data as { internal_name: string; integration_type: string };
-  const canonicalKey = row.integration_type === 'nuvio'
-    ? `nuvio:${row.internal_name.toLowerCase()}`
-    : `cloudstream:${row.internal_name.toLowerCase()}`;
-
-  let orderKey: string;
-  try {
-    orderKey = validatedExtensionOrderKey(canonicalKey);
-  } catch {
-    return {
-      result: { ok: false, code: 'INVALID_KEY', message: 'The extension ordering key is invalid.' },
-      positions: new Map(),
-    };
-  }
-
-  const result = await setGlobalSourcePosition(client, orderKey, position);
-  const positions = result.ok
-    ? await computeAdminGlobalPositions(client).catch(() => new Map<string, number>())
-    : new Map<string, number>();
-  return { result, positions };
-}

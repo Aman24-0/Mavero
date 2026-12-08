@@ -64,7 +64,7 @@ const IMDB_ID_PATTERN = /^tt\d{7,9}$/;
 /**
  * Validates the IMDb id supplied by the resolver context. Rejects missing,
  * empty, non-IMDb-shaped values (including bare TMDB numeric ids) — same
- * defensive pattern as vixolity.ts.
+ * defensive pattern as the other direct resolvers.
  */
 function requireImdbId(raw: string | undefined): string {
   const value = typeof raw === 'string' ? raw.trim() : '';
@@ -153,7 +153,7 @@ export const vidmoviesAdapter: ProviderAdapter = {
   integrationType: 'api',
   adapterId: VIDMOVIES_ADAPTER_ID,
   async resolve(context): Promise<AdapterResult | null> {
-    // 1. Defensive media-type gate (mirrors bluevelvet/vixolity/vidsrc).
+    // 1. Defensive media-type gate (mirrors vidsrc).
     if (context.request.mediaType !== 'movie' && context.request.mediaType !== 'series') {
       throw new ResolverError('UNSUPPORTED_MEDIA_TYPE');
     }

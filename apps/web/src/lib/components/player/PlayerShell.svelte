@@ -682,11 +682,8 @@
       serverFallbackTried = [];
     }
   }
-  // Phase 4b (large-removal): the defaultServer hint was removed — the
-  // default-source concept is gone. The player preselects servers[0] (the
-  // first resolved server) with no preference. The resolver still exposes ALL
-  // enabled servers so the player sheet can list them; the user can switch
-  // manually from the sheet.
+  // Preselect the first resolved server (servers[0]) — the player plays the
+  // first source that resolves; the user can switch from the sheet.
   $: if (source && source.sourceId === sourceIdentity && !selectedServer && servers.length > 1) {
     selectedServer = servers[0].url;
   }
@@ -1684,7 +1681,7 @@
     wakeLockSupported = Boolean('wakeLock' in navigator && (navigator as WakeLockNavigator).wakeLock?.request);
     mediaSessionSupported = Boolean('mediaSession' in navigator && (navigator as MediaSessionNavigator).mediaSession);
     // Phase 6: register Media Session action handlers for DIRECT playback only.
-    // Embed sources cannot be commanded reliably (except CineSrc, but the
+    // Embed sources cannot be commanded reliably (the
     // postMessage round-trip makes Media Session state updates unreliable).
     if (mediaSessionSupported) registerMediaSessionHandlers();
     // MAVP-2 Phase 5: track the REAL viewport orientation so per-orientation
@@ -2305,8 +2302,8 @@
   //
   // Reveal conditions (whichever arrives first):
   //   1. First provider playback signal — normalized 'play' (VidRift,
-  //      VidSrc, VidLink, VidY, CineSrc) or 'timeupdate'/'ready' (the
-  //      timeupdate-only adapters: VidStuck, Viduki, MoviesNexus,
+  //      VidSrc) or 'timeupdate'/'ready' (the
+  //      timeupdate-only adapters: VidStuck, Viduki,
   //      VidApiQzz). Fully event-driven; no timer decides the reveal.
   //   2. An observable tap into the embed (the cross-origin-safe window
   //      blur/focus signal) — the user interacting with the provider UI
@@ -2362,9 +2359,9 @@
     // embeds must never be hidden behind the loading card indefinitely).
     if (!embedSurfacePresenting) startEmbedPresentFailOpen();
     // Phase 3 fix: forward the iframe element ref to the watch route so
-    // provider adapters (CineSrc) can post commands to
+    // provider adapters can post commands to
     // iframe.contentWindow.postMessage(payload, origin) — the documented
-    // CineSrc API target. Without this ref, commands cannot reach the
+    // provider API target. Without this ref, commands cannot reach the
     // provider's player.
     if (iframeElement) onIframeReady(iframeElement);
     // Phase 6 audit fix: do NOT acquire the wake lock here. iframe load only
@@ -2392,7 +2389,7 @@
   // the watch route from the PlaybackManager. 'play'/'pause'/'ended' drive
   // the wake lock + completion mirroring as before. MAVP-4 Issue 1: the
   // forward now also carries 'timeupdate'/'ready' (emitted by the
-  // timeupdate-only adapters — VidStuck, Viduki, MoviesNexus, VidApiQzz),
+  // timeupdate-only adapters — VidStuck, Viduki, VidApiQzz),
   // which are presentation signals for the embed presentation gate.
   function handleEmbedPlaybackEvent(event: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready'; sourceId?: string }) {
     if (source?.type !== 'embed') return;
@@ -3178,7 +3175,7 @@
   // ----- Phase 6: Media Session -----
   //
   // Media Session metadata + action handlers for DIRECT playback only.
-  // Embed sources cannot be commanded reliably (except CineSrc, but the
+  // Embed sources cannot be commanded reliably (the
   // postMessage round-trip makes Media Session state updates unreliable).
   //
   // Action handlers registered: play, pause, seekbackward, seekforward, seekto.

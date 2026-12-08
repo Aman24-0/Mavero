@@ -716,9 +716,9 @@ export class PlaybackManager {
   /**
    * Phase 3 fix: provide the iframe element reference to the active adapter.
    * Called by the watch route after the iframe renders (via PlayerShell's
-   * `onIframeReady` callback). CineSrc's adapter stores the ref so its
+   * `onIframeReady` callback). the provider adapter stores the ref so its
    * `sendCommand()` can post to `iframe.contentWindow.postMessage(payload,
-   * origin)` — the documented CineSrc API target.
+   * origin)` — the provider's documented API target.
    *
    * Race-condition-safe: only forwards to the current session's adapter.
    */

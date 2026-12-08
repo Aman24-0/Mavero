@@ -189,8 +189,6 @@ export type PlayerSource = {
       /** Round 42 — per-entry protocol ('hls' | 'dash'); absent = 'hls'. Round 50 — 'mp4' added for VidMovies rows. */
       protocol?: 'hls' | 'dash' | 'mp4';
     }>;
-    // Phase 4b: the defaultServer hint was removed — the default-source concept
-    // is gone. The player plays the first resolved server (servers[0]).
   };
   error?: {
     code: string;
@@ -369,20 +367,6 @@ export type PlayerPlaybackState =
    * yet prepared), which keeps the provider-availability messaging.
    */
   | 'title-unavailable';
-
-/**
- * Player UI V2 (Part 1, Phase 1B): the STABLE provider identifier for Blue
- * Velvet — the provider row's unique `slug` (migration
- * 20261112000000_blue_velvet_provider.sql, unique constraint on
- * streaming_providers.slug). Player-shell layout changes scoped to Blue
- * Velvet key on THIS value — never on a display-name string.
- */
-export const BLUEVELVET_PROVIDER_SLUG = 'blue-velvet' as const;
-
-/** True when the given stable provider slug identifies Blue Velvet. */
-export function isBlueVelvetProvider(providerSlug: string | null | undefined): boolean {
-  return providerSlug === BLUEVELVET_PROVIDER_SLUG;
-}
 
 export const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 

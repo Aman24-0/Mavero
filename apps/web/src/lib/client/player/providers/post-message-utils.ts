@@ -32,7 +32,7 @@ export function safeParseMessage<T>(data: unknown, isShape: (value: unknown) => 
   if (typeof data === 'object' && !Array.isArray(data)) {
     return isShape(data) ? data : null;
   }
-  // If the data is a string, try parsing as JSON (VidY posts JSON strings).
+  // If the data is a string, try parsing as JSON (some providers post JSON strings).
   if (typeof data === 'string') {
     try {
       const parsed: unknown = JSON.parse(data);
@@ -49,7 +49,7 @@ export function safeParseMessage<T>(data: unknown, isShape: (value: unknown) => 
 /**
  * Create a type guard for a record with a specific `type` string field.
  * Used to validate that a postMessage payload matches a provider's expected
- * message type (e.g. `{ type: 'PLAYER_EVENT' }` for VidLink).
+ * message type (e.g. `{ type: 'PLAYER_EVENT' }`).
  */
 export function isMessageOfType<T extends string>(
   value: unknown,
@@ -123,7 +123,7 @@ export function setActiveIframeWindowResolver(resolver: ActiveIframeWindowResolv
  *
  * Subclasses MUST set:
  *   - `readonly origin` — the provider's documented HTTPS origin (e.g.
- *     `'https://vidlink.pro'`). Messages from any other origin are dropped.
+ *     `'https://example.com'`). Messages from any other origin are dropped.
  */
 export abstract class PostMessageAdapterBase {
   /** The provider's documented HTTPS origin. Messages from other origins are dropped. */

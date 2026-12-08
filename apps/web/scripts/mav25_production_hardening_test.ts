@@ -479,7 +479,7 @@ const scrolledOf = (el: unknown) => (el as { __scrolled: () => { left: number; b
     'G4a. the budget is spent BEFORE the attempt (re-entrant scans can never re-arm it)');
   ok(/retrySource[\s\S]*?source\.autoRetryDone = true;[\s\S]*?await resolveAddonSource\(source\);/.test(component),
     'G4b. a manual add-on retry spends the automatic budget too (no manual+automatic stacking)');
-  // Phase 2 (large-removal): G4c + G4d removed — the plugin (CloudStream)
+  // Phase 2 (large-removal): G4c + G4d removed — the plugin (the extension feature)
   // retry path was deleted with the feature. resolvePluginExtension is gone.
 
   // Bounded scheduler + cancellation.
@@ -521,7 +521,7 @@ const scrolledOf = (el: unknown) => (el as { __scrolled: () => { left: number; b
 
   // Source counters/status semantics unchanged.
   // Phase 2 (large-removal): G9a removed — the plugin-specific counting rule
-  // (link.kind !== 'external') was deleted with the CloudStream feature.
+  // (link.kind !== 'external') was deleted with the extension feature.
   ok(component.includes("source.status === 'unavailable' || source.status === 'failed'"),
     'G9b. the Failed pill still renders while a source resolves/retries (before any hide)');
   ok('§G downloader component contracts');

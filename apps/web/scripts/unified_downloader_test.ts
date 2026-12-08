@@ -8,7 +8,7 @@
  *       positioned interleaving, dense positions, deterministic ties)
  *   §B  the source-order service (fake PostgREST clients): read + RPC-first
  *       mutation + read-modify-write fallback + honest TABLE_MISSING,
- *       computeAdminGlobalPositions, setExtensionPosition
+ *       computeAdminGlobalPositions
  *   §C  the /api/downloader/mavero/sources endpoint: validation boundaries,
  *       the separate rate-limit bucket, the adult-guard boundary, and
  *       source-scan composition invariants (both catalogs reused, never
@@ -45,10 +45,10 @@ import {
   getGlobalSourceOrder,
   setGlobalSourcePosition,
   computeAdminGlobalPositions,
-  setExtensionPosition,
   validatedAddonOrderKey,
-  validatedExtensionOrderKey,
 } from '$lib/server/downloader/source-order';
+// Phase 4b: removed setExtensionPosition + validatedExtensionOrderKey imports
+// (those exports were deleted from source-order.ts).
 
 let passed = 0;
 function ok(condition: unknown, label: string) {
@@ -220,8 +220,8 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
   ok(extensionOrderKey('cloudstream:bollyflix') === 'extension:cloudstream:bollyflix', 'A8: extensionOrderKey format');
   ok(validatedAddonOrderKey(A1) === `addon:${A1}`, 'A8: validatedAddonOrderKey accepts a UUID');
   assert.throws(() => validatedAddonOrderKey('not-a-uuid'), /invalid/i, 'A8: validatedAddonOrderKey rejects a malformed id');
-  ok(validatedExtensionOrderKey('nuvio:moviesdrive') === 'extension:nuvio:moviesdrive', 'A8: validatedExtensionOrderKey accepts a canonical key');
-  assert.throws(() => validatedExtensionOrderKey('bollyflix'), /invalid/i, 'A8: validatedExtensionOrderKey rejects a bare name');
+  // Phase 4b: removed validatedExtensionOrderKey assertions (the export was
+  // deleted from source-order.ts). extensionOrderKey still exists.
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +233,6 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
   const orderRows = [
     { source_key: `addon:${A1}`, position: 1 },
     { source_key: `addon:${A2}`, position: 2 },
-    { source_key: 'extension:cloudstream:bollyflix', position: 3 },
   ];
   const tables = {
     downloader_source_order: { rows: orderRows, error: null },
@@ -242,19 +241,11 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
       { id: A2, name: 'HdHub', ordering: 1, created_at: '2026-01-02' },
       { id: A3, name: 'Orion', ordering: 2, created_at: '2026-01-03' },
     ], error: null },
-    cloudstream_repositories: { rows: [
-      { id: 'repo-1', name: 'Megix', enabled: true, created_at: '2026-02-01' },
-    ], error: null },
-    cloudstream_extensions: { rows: [
-      { repository_id: 'repo-1', internal_name: 'Bollyflix', name: 'Bollyflix', enabled: true, integration_type: 'cloudstream' },
-      { repository_id: 'repo-1', internal_name: 'MoviesDrive', name: 'MoviesDrive', enabled: true, integration_type: 'cloudstream' },
-      { repository_id: 'repo-1', internal_name: 'VegaMovies', name: 'VegaMovies', enabled: false, integration_type: 'cloudstream' },
-    ], error: null },
   };
 
   // B1 read: rows → entries.
   const entries = await getGlobalSourceOrder(fakeClient({ downloader_source_order: { rows: orderRows, error: null } }));
-  ok(entries.length === 3 && entries[0]?.sourceKey === `addon:${A1}` && entries[0]?.position === 1, 'B1: getGlobalSourceOrder reads the persisted rows');
+  ok(entries.length === 2 && entries[0]?.sourceKey === `addon:${A1}` && entries[0]?.position === 1, 'B1: getGlobalSourceOrder reads the persisted rows');
   ok(entries.every((entry) => entry.position >= 1), 'B1: entries carry 1-based positions');
 
   // B2 read: table missing → [] (pre-migration degradation, never throws).
@@ -268,7 +259,7 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
 
   // B4 set: RPC unavailable → read-modify-write fallback.
   const rmwClient = fakeClient(tables);
-  const rmwResult = await setGlobalSourcePosition(rmwClient, 'extension:cloudstream:moviesdrive', 2);
+  const rmwResult = await setGlobalSourcePosition(rmwClient, `addon:${A3}`, 1);
   ok(rmwResult.ok, 'B4: the read-modify-write fallback succeeds when the RPC is missing');
   const update = rmwClient.writes.find((write) => write.op === 'update' && write.table === 'downloader_source_order');
   ok(update !== undefined, 'B4: the fallback persists the renumbered position');
@@ -286,23 +277,14 @@ console.log('unified_downloader_test: ONE downloader, global ordering, admin pos
   const outOfRange = await setGlobalSourcePosition(fakeClient(tables), `addon:${A3}`, 99);
   ok(!outOfRange.ok && outOfRange.code === 'INVALID_POSITION' && /between 1 and/.test(outOfRange.message), 'B6: an out-of-range position is rejected with the range message');
 
-  // B7 computeAdminGlobalPositions: the merged rank map.
+  // B7 computeAdminGlobalPositions: the merged rank map (addons only — extensions removed).
   const adminPositions = await computeAdminGlobalPositions(fakeClient(tables));
   ok(adminPositions.get(`addon:${A1}`) === 1 && adminPositions.get(`addon:${A2}`) === 2, 'B7: positioned addons carry their persisted ranks');
-  ok(adminPositions.get('extension:cloudstream:bollyflix') === 3, 'B7: positioned extensions carry their persisted ranks');
-  ok(adminPositions.get('extension:cloudstream:moviesdrive') === 5, 'B7: the unpositioned extension falls back after the unpositioned ADD-ON (the documented fallback order)');
-  ok(adminPositions.get(`addon:${A3}`) === 4, 'B7: the unpositioned add-on falls back after the positioned block (addons before extensions)');
-  ok(!adminPositions.has('extension:cloudstream:vegamovies'), 'B7: a disabled extension is NOT ranked (it is not a user-facing source)');
+  ok(adminPositions.get(`addon:${A3}`) === 3, 'B7: the unpositioned add-on falls back after the positioned block');
 
-  // B8 setExtensionPosition: derives the canonical key from the ROW (not the bare name).
-  const extClient = fakeClient({
-    cloudstream_extensions: { rows: [{ id: 'ext-1', internal_name: 'MoviesDrive', integration_type: 'cloudstream' }], error: null },
-    downloader_source_order: { rows: [], error: null },
-  });
-  const notFound = await setExtensionPosition(extClient, 'ext-404', 1);
-  ok(!notFound.result.ok && notFound.result.code === 'NOT_FOUND', 'B8: an unknown extension id reports NOT_FOUND');
-  const invalidId = await setExtensionPosition(extClient, 42, 1);
-  ok(!invalidId.result.ok && invalidId.result.code === 'INVALID_KEY', 'B8: a non-string extension id is rejected');
+  // Phase 4b: removed §B8 setExtensionPosition section (the export was
+  // deleted from source-order.ts). The B1-B7 read/set/computeAdminGlobalPositions
+  // contracts above remain the surviving source-order service guarantees.
 }
 
 // ---------------------------------------------------------------------------
