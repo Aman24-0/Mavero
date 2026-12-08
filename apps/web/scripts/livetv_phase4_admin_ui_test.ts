@@ -17,8 +17,10 @@
  *       harmlessly ignored; no tab navigation exists in the UI.
  *   §4  R-1 source-first main page — heading, ONE Add Source button, one
  *       row per source (name/type/toggle/Edit); NO mapping/EPG/overview UI.
- *   §5  R-1 toggle contract — bound to the persisted `enabled`, optimistic
- *       override with automatic restore, rapid-repeat cancel, a11y switch.
+ *   §5  R-1 toggle contract — driven by the shared createOptimisticToggle
+ *       helper (one helper for Live TV, Embed and DirectStream); keeps the
+ *       optimistic value on success, reverts + surfaces the server message
+ *       on failure, double-tap guard, a11y switch.
  *   §6  R-1 Edit sheet — config form + divider + the source's OWN bounded
  *       channel section (scoping guard, pagination, loading/empty/error).
  *   §7  R-1 create sheet — per-type fields (R-0 fix preserved), visibility
@@ -56,6 +58,7 @@ function ok(condition: unknown, label: string) {
 const shell = readCode('src/lib/components/admin2/AdminAppShell.svelte');
 const livetvServer = readCode('src/routes/admin/system/livetv/+page.server.ts');
 const livetvPage = readCode('src/routes/admin/system/livetv/+page.svelte');
+const toggleHelper = readCode('src/lib/shared/optimistic-toggle.svelte.ts');
 const overviewServer = readCode('src/routes/admin/+page.server.ts');
 const overviewPage = readCode('src/routes/admin/+page.svelte');
 const adminService = readCode('src/lib/server/livetv/admin-service.ts');
@@ -132,19 +135,25 @@ console.log('\n§4 — R-1 source-first main page (heading + ONE Add Source + th
   ok(/listLivetvEntries|listLivetvChannels|listLivetvEpgSources/.test(adminService), '4m. the services behind them remain implemented');
 }
 
-console.log('\n§5 — R-1 toggle contract (persisted enabled, optimistic restore)');
+console.log('\n§5 — R-1 toggle contract (shared optimistic helper; keeps value on success, reverts on failure)');
 {
-  ok(/sourceToggleOverrides = \$state<Record<string, boolean>>\(\{\}\)/.test(livetvPage), '5a. per-source optimistic overrides are tracked (one in-flight intent per source)');
-  ok(/function displayedEnabled\(source: LivetvAdminSourceRow\): boolean \{[\s\S]{0,200}override === undefined \? source\.enabled : override/.test(livetvPage), '5b. the switch renders the PERSISTED `enabled` (the override only reflects the in-flight intent)');
-  ok(/role="switch"/.test(livetvPage) && /aria-checked=\{displayedEnabled\(source\)\}/.test(livetvPage), '5c. the toggle is a real a11y switch (role + aria-checked)');
-  ok(/aria-label="\{displayedEnabled\(source\) \? 'Disable' : 'Enable'\} source \{source\.name\}"/.test(livetvPage), '5d. the switch is labeled per source');
-  ok(/name="enabled" value=\{displayedEnabled\(source\) \? 'false' : 'true'\}/.test(livetvPage), '5e. the hidden field submits the toggle target from the displayed (persisted/override) state');
-  ok(/if \(isToggling\(source\)\) \{[\s\S]{0,80}cancel\(\)/.test(livetvPage), '5f. rapid repeated requests are CANCELLED (one in-flight request per source)');
-  ok(/disabled=\{isToggling\(source\)\}/.test(livetvPage), '5g. the switch is disabled while its request is in flight');
-  ok(/delete overrides\[source\.id\];[\s\S]{0,120}sourceToggleOverrides = overrides/.test(livetvPage), '5h. the override clears when the request settles — on failure the persisted value re-renders automatically');
-  ok(/await update\(\{ reset: false \}\)/.test(livetvPage), '5i. the enhance completion keeps the form data (no input reset) and refreshes the load');
+  // BUG 3 fix: the old per-page use:enhance toggleEnhanceFor cleared the
+  // override on success and fell back to stale data.sources (no
+  // invalidateAll), so the switch looked unchanged until a manual refresh.
+  // The toggle now uses the ONE shared createOptimisticToggle helper used by
+  // Live TV, Embed and DirectStream. On success the optimistic value is KEPT;
+  // on failure the helper reverts and surfaces the server's message inline.
+  ok(/import \{ createOptimisticToggle \} from '\$lib\/shared\/optimistic-toggle\.svelte'/.test(livetvPage), '5a. the toggle imports the shared optimistic helper (one helper across Live TV, Embed and DirectStream)');
+  ok(/const toggle = createOptimisticToggle\(\)/.test(livetvPage) && /toggle\.init\(source\.id, source\.enabled\)/.test(livetvPage), '5b. the helper is instantiated and initialised from each source row (persisted enabled → optimistic state)');
+  ok(/role="switch"/.test(livetvPage) && /aria-checked=\{toggle\.states\[source\.id\] \?\? source\.enabled\}/.test(livetvPage), '5c. the toggle is a real a11y switch (role + aria-checked bound to the displayed state)');
+  ok(/aria-label="\{\(toggle\.states\[source\.id\] \?\? source\.enabled\) \? 'Disable' : 'Enable'\} source \{source\.name\}"/.test(livetvPage), '5d. the switch is labeled per source');
+  ok(/onclick=\{\(\) => toggleLivetvSource\(source\)\}/.test(livetvPage) && !/name="enabled" value=\{displayedEnabled/.test(livetvPage), '5e. the toggle is a button invoking the shared helper (no per-row form or hidden enabled field)');
+  ok(/toggle\.inFlight\[source\.id\]/.test(livetvPage) && /if \(inFlight\[id\]\) return/.test(toggleHelper), '5f. rapid repeated requests are blocked (one in-flight request per source — double-tap guard in the helper)');
+  ok(/disabled=\{toggle\.inFlight\[source\.id\]\}/.test(livetvPage), '5g. the switch is disabled while its request is in flight');
+  ok(/states\[id\] = oldState/.test(toggleHelper) && !/delete overrides\[source\.id\]/.test(livetvPage), '5h. the helper reverts on failure and KEEPS the optimistic value on success (the override is NOT cleared on settle — the old buggy clear-on-success is gone)');
+  ok(/unwrapAction\(res\)/.test(livetvPage), '5i. the toggle unwraps the SvelteKit action envelope (reads payload.ok, not the raw response)');
   ok(!/status === 'active'[\s\S]{0,120}enabled|enabled.*status === 'active'/.test(livetvPage.slice(livetvPage.indexOf('toggleSource'))), '5j. the toggle never conflates the operational status with enablement');
-  ok(/\{#each data\.sources as source/.test(livetvPage) && (livetvPage.match(/action="\?\/toggleSource"/g) ?? []).length === 1, '5k. exactly ONE per-row toggle form (each row carries only its own id)');
+  ok(/\{#each data\.sources as source/.test(livetvPage) && !/action="\?\/toggleSource"/.test(livetvPage), '5k. no per-row toggle form — the toggle is a shared-helper button (one control per row, no <form action="?/toggleSource">)');
 }
 
 console.log('\n§6 — R-1 Edit sheet (config form + divider + the source\u2019s own channels)');
