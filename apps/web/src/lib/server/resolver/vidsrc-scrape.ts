@@ -319,7 +319,11 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const ADAPTER_BUDGET_MS = 2_500;
     // 2026-12-04 — Part 5: 3.5s -> 2.5s. Same rationale: the shared cache +
     // negative cache remove the wasted calls that needed the extra budget.
-    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 2_500 };
+    // nxsha: 4.5s — nxsha fetches a 30-entry server list through the worker
+    // and then fans out to 8 scrapers, which measures 3-4s in production;
+    // 2.5s discarded every result, so the player showed no Nxsha servers.
+    // 4.5s still fits inside the 5.5s fast-path deadline.
+    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 4_500 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
       const budget = ADAPTER_BUDGET_BY_LABEL[label] ?? ADAPTER_BUDGET_MS;
       return Promise.race([
