@@ -74,8 +74,10 @@
     document.addEventListener('keydown', handleKeydown);
   });
   onDestroy(() => {
-    document.removeEventListener('click', handleOutsideClick);
-    document.removeEventListener('keydown', handleKeydown);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('click', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeydown);
+    }
   });
 </script>
 

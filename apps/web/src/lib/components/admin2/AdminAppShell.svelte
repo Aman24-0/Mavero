@@ -72,7 +72,7 @@
     document.addEventListener('keydown', onKeydown);
   });
   onDestroy(() => {
-    document.removeEventListener('keydown', onKeydown);
+    if (typeof document !== 'undefined') document.removeEventListener('keydown', onKeydown);
   });
 
   // ── Route-aware title + eyebrow ───────────────────────────────
