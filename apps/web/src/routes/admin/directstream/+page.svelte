@@ -1,0 +1,152 @@
+<script lang="ts">
+  /**
+   * DirectStream — native adapters + Nxsha scrapers + config (redesign v2).
+   * ALL DirectStream config lives here and ONLY here.
+   */
+  import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
+  import type { PageData, ActionData } from './$types';
+
+  let { data, form }: { data: PageData; form: ActionData } = $props();
+
+  const nativeAdapters = $derived([
+    { name: 'Vidsrc', key: 'vidsrcEnabled', enabled: data.dsConfig.vidsrcEnabled, meta: 'Direct adapter · HLS' },
+    { name: 'Vidstream', key: 'vidstreamEnabled', enabled: data.dsConfig.vidstreamEnabled, meta: 'Direct adapter · per-language URLs' },
+    { name: 'VidVelvet', key: 'vidvelvetEnabled', enabled: data.dsConfig.vidvelvetEnabled, meta: 'Direct adapter · HLS' },
+    { name: 'VidMovies', key: 'vidmoviesEnabled', enabled: data.dsConfig.vidmoviesEnabled, meta: 'Direct adapter · MP4' },
+    { name: 'VidFlix', key: 'moonflixEnabled', enabled: data.dsConfig.moonflixEnabled, meta: 'Direct adapter · HLS' },
+  ]);
+
+  const enabledAdapters = $derived(nativeAdapters.filter(a => a.enabled).length);
+  const enabledScrapers = $derived((data.nxshaScrapers ?? []).filter((s: Record<string, unknown>) => s.enabled).length);
+
+  // Optimistic toggle state (local copy that flips instantly)
+  let adapterState = $state<Record<string, boolean>>({});
+  $effect(() => {
+    adapterState = {
+      vidsrcEnabled: data.dsConfig.vidsrcEnabled,
+      vidstreamEnabled: data.dsConfig.vidstreamEnabled,
+      vidvelvetEnabled: data.dsConfig.vidvelvetEnabled,
+      vidmoviesEnabled: data.dsConfig.vidmoviesEnabled,
+      moonflixEnabled: data.dsConfig.moonflixEnabled,
+    };
+  });
+
+  async function toggleAdapter(key: string) {
+    const old = adapterState[key];
+    adapterState[key] = !old; // optimistic flip
+    const form = new FormData();
+    form.set('ds_vidsrc_enabled', String(adapterState.vidsrcEnabled));
+    form.set('ds_vidstream_enabled', String(adapterState.vidstreamEnabled));
+    form.set('ds_vidvelvet_enabled', String(adapterState.vidvelvetEnabled));
+    form.set('ds_vidmovies_enabled', String(adapterState.vidmoviesEnabled));
+    form.set('ds_moonflix_enabled', String(adapterState.moonflixEnabled));
+    form.set('ds_nxsha_enabled', String(data.dsConfig.nxshaEnabled));
+    try {
+      await fetch('?/saveConfig', { method: 'POST', body: form });
+    } catch {
+      adapterState[key] = old; // revert on failure
+    }
+  }
+
+  async function toggleScraper(scraperId: string, currentEnabled: boolean) {
+    const form = new FormData();
+    form.set('scraper_id', scraperId);
+    form.set('enabled', String(!currentEnabled));
+    try {
+      await fetch('?/toggleScraper', { method: 'POST', body: form });
+    } catch { /* fail soft */ }
+  }
+</script>
+
+<svelte:head><title>DirectStream — Mavero Admin</title><meta name="robots" content="noindex,nofollow" /></svelte:head>
+
+<AdminAppShell active="directstream">
+  <div class="mav-page-bar">
+    <p class="mav-lead">Mavero's native player: adapters, Nxsha scrapers and their config.</p>
+  </div>
+
+  {#if form?.message}<div class="mav-error">{form.message}</div>{/if}
+
+  <!-- Native adapters -->
+  <div class="mav-card">
+    <div class="mav-card-h"><h2>Native adapters</h2><span class="mav-sub">{enabledAdapters} enabled</span></div>
+    <div class="mav-rows">
+      {#each nativeAdapters as adapter (adapter.name)}
+        <div class="mav-row">
+          <span class="mav-row-ic">▶</span>
+          <div class="mav-row-main">
+            <div class="mav-row-name">
+              {adapter.name}
+              {#if adapterState[adapter.key]}<span class="mav-chip ok">ACTIVE</span>{:else}<span class="mav-chip mute">OFF</span>{/if}
+            </div>
+            <div class="mav-row-meta">{adapter.meta}</div>
+          </div>
+          <div class="mav-row-actions">
+            <button
+              class="mav-tg"
+              class:on={adapterState[adapter.key]}
+              onclick={() => toggleAdapter(adapter.key)}
+              aria-label="Toggle {adapter.name}"
+            ></button>
+          </div>
+        </div>
+      {/each}
+    </div>
+  </div>
+
+  <!-- Nxsha scrapers -->
+  <div class="mav-card">
+    <div class="mav-card-h"><h2>Nxsha scrapers</h2><span class="mav-sub">{enabledScrapers} enabled</span></div>
+    <div class="mav-rows">
+      {#each data.nxshaScrapers as scraper (scraper.scraper_id)}
+        <div class="mav-row">
+          <span class="mav-row-ic">◆</span>
+          <div class="mav-row-main">
+            <div class="mav-row-name">
+              {scraper.scraper_id}
+              {#if scraper.enabled}<span class="mav-chip ok">ACTIVE</span>{:else}<span class="mav-chip mute">OFF</span>{/if}
+            </div>
+            <div class="mav-row-meta">{scraper.scraper_id}</div>
+          </div>
+          <div class="mav-row-actions">
+            <button
+              class="mav-tg"
+              class:on={scraper.enabled}
+              onclick={() => toggleScraper(scraper.scraper_id, scraper.enabled)}
+              aria-label="Toggle {scraper.scraper_id}"
+            ></button>
+          </div>
+        </div>
+      {/each}
+      {#if (data.nxshaScrapers?.length ?? 0) === 0}
+        <div class="mav-empty">No Nxsha scrapers configured.</div>
+      {/if}
+    </div>
+  </div>
+</AdminAppShell>
+
+<style>
+  .mav-page-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .mav-lead { font-size: 12.5px; color: var(--a2-text-muted); margin: 0; }
+  .mav-card { background: linear-gradient(180deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-border); border-radius: 16px; padding: 16px; }
+  .mav-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .mav-card-h h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .mav-sub { font-size: 11.5px; color: var(--a2-text-dim); }
+  .mav-rows { display: flex; flex-direction: column; gap: 8px; }
+  .mav-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 13px; background: var(--a2-surface-1); border: 1px solid var(--a2-border); transition: border-color 0.15s, background 0.15s; }
+  .mav-row:hover { border-color: var(--a2-border-strong); background: var(--a2-surface-2); }
+  .mav-row-ic { width: 34px; height: 34px; border-radius: 9px; flex: 0 0 auto; display: grid; place-items: center; background: var(--a2-surface-3); font-size: 15px; }
+  .mav-row-main { min-width: 0; flex: 1 1 auto; }
+  .mav-row-name { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mav-row-meta { font-size: 11.5px; color: var(--a2-text-dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mav-row-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+  .mav-chip { font-family: var(--a2-font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; padding: 2.5px 7px; border-radius: 6px; font-weight: 600; }
+  .mav-chip.ok { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; }
+  .mav-chip.mute { background: rgba(255, 246, 235, 0.06); color: var(--a2-text-dim); }
+  .mav-tg { width: 38px; height: 22px; border-radius: 99px; background: rgba(255, 246, 235, 0.13); position: relative; flex: 0 0 auto; transition: background 0.18s; border: none; cursor: pointer; }
+  .mav-tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
+  .mav-tg.on { background: var(--a2-amber); }
+  .mav-tg.on::after { transform: translateX(16px); }
+  .mav-empty { text-align: center; padding: 32px; color: var(--a2-text-dim); font-size: 13px; }
+  .mav-error { padding: 10px 14px; background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: 11px; color: var(--a2-red); font-size: 12.5px; }
+</style>

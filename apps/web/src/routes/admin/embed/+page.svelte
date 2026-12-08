@@ -668,7 +668,7 @@
   <meta name="robots" content="noindex,nofollow" />
 </svelte:head>
 
-<AdminAppShell active="api-sources">
+<AdminAppShell active="embed">
   <AdminPage
     eyebrow="System"
     title="API & Sources"

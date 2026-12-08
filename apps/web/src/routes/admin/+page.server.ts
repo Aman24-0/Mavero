@@ -1,23 +1,58 @@
 import type { PageServerLoad } from './$types';
 import { requireAdmin } from '$lib/server/streaming/admin-auth';
-import { getAdminOverview } from '$lib/server/streaming/admin-service';
+import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import { getDownloadersAdminOverview } from '$lib/server/downloader/admin-service';
 import { getAddonsAdminOverview } from '$lib/server/streaming/stremio/admin-addons';
 import { getLivetvAdminOverview } from '$lib/server/livetv/admin-service';
 
 export const load: PageServerLoad = async ({ locals }) => {
   await requireAdmin(locals, { redirectTo: '/admin' });
-  const [overview, downloadersOverview, addonsOverview, livetvOverview] = await Promise.all([
-    getAdminOverview(locals.supabase),
-    // Optional cards on the overview — each degrades gracefully if its
-    // tables don't exist yet (pre-migration environments) so the admin
-    // overview never 500s.
+
+  const started = Date.now();
+  const adminClient = createSupabaseAdminClient();
+
+  // Parallel load — all queries fire at once (Part 11a: no sequential awaits)
+  const [embedResult, dsConfigResult, scrapersResult, downloadersOverview, addonsOverview, livetvOverview] = await Promise.all([
+    // Embed sources: count of template/embed/custom sources (not direct)
+    adminClient
+      .from('streaming_sources')
+      .select('id', { count: 'exact', head: true })
+      .eq('enabled', true)
+      .eq('visibility', 'public')
+      .in('status', ['active', 'experimental'])
+      .in('integration_type', ['template', 'embed', 'custom']),
+    // DirectStream config (adapter toggles)
+    adminClient.from('app_config').select('*').eq('id', 1).single(),
+    // Nxsha scrapers count
+    adminClient.from('nxsha_scrapers').select('scraper_id,enabled'),
+    // Integrations (all degrade gracefully)
     getDownloadersAdminOverview(locals.supabase).catch(() => null),
     getAddonsAdminOverview(locals.supabase).catch(() => null),
-    // Unified Live TV (Phase 4) — the mobile-reachability surface for the
-    // /admin/system/livetv workspace (System destinations live on the
-    // Overview for mobile, per the mav_focused_admin_nav contract).
     getLivetvAdminOverview(locals.supabase).catch(() => null),
   ]);
-  return { overview, downloadersOverview, addonsOverview, livetvOverview };
+
+  // Compute DirectStream source count from live data (Part 7: auto-includes future adapters)
+  const cfg = dsConfigResult.data as Record<string, unknown> | null;
+  const adapterCount = [
+    cfg?.direct_stream_vidsrc_enabled,
+    cfg?.direct_stream_vidstream_enabled,
+    cfg?.direct_stream_vidvelvet_enabled,
+    cfg?.direct_stream_vidmovies_enabled,
+    cfg?.direct_stream_moonflix_enabled,
+  ].filter(Boolean).length;
+  const scraperCount = (scrapersResult.data ?? []).filter((s: Record<string, unknown>) => s.enabled).length;
+
+  const elapsed = Date.now() - started;
+  console.log(`[admin/overview] loaded in ${elapsed}ms`);
+
+  return {
+    embedSourceCount: embedResult.count ?? 0,
+    directStreamCount: adapterCount + scraperCount,
+    adapterCount,
+    scraperCount,
+    downloadersOverview,
+    addonsOverview,
+    livetvOverview,
+    loadMs: elapsed,
+  };
 };

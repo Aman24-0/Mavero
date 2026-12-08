@@ -1,219 +1,120 @@
 <script lang="ts">
   /**
-   * Admin 2.0 — Overview (Phase B)
-   *
-   * Operational dashboard answering: "What is happening in Mavero right
-   * now, and what requires my attention?"
-   *
-   * Phase B: migrated to the new AdminPage framework (header + body
-   * slots), with a refined navigation that no longer needs an explicit
-   * `active` prop — AdminAppShell now derives the active item from the
-   * route via `page.url.pathname`.
-   *
-   * Sections:
-   *   - SYSTEM STATUS — quick health overview
-   *   - HOSTING & MEDIA — quick links to media/hosting management
-   *   - INTEGRATIONS — secondary metric cards
+   * Overview — redesign v2.
+   * Exactly 2 stat cards: Embed sources + DirectStream sources.
+   * Compact integrations grid.
    */
-  import { Database, Download, Layers3, Puzzle, ShieldCheck, Tv, Wifi } from 'lucide-svelte';
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
-  import AdminPage from '$lib/components/admin2/AdminPage.svelte';
-  import AdminStatus from '$lib/components/admin2/AdminStatus.svelte';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
+
+  const downloaderCount = $derived(data.downloadersOverview?.providerCount ?? 0);
+  const addonCount = $derived(data.addonsOverview?.addonCount ?? 0);
+  const livetvCount = $derived(data.livetvOverview?.sources?.enabled ?? 0);
 </script>
 
-<svelte:head>
-  <title>Admin — Mavero</title>
-  <meta name="robots" content="noindex,nofollow" />
-</svelte:head>
+<svelte:head><title>Overview — Mavero Admin</title><meta name="robots" content="noindex,nofollow" /></svelte:head>
 
-<AdminAppShell>
-  <AdminPage eyebrow="Mavero / Control" title="Overview" accent="cyan">
-
-    <!-- ============================================================
-         SYSTEM STATUS — quick health overview
-         ============================================================ -->
-    <section class="a2-section">
-      <div class="a2-section-head">
-        <h2 class="a2-section-title">System Status</h2>
-        <AdminStatus label="Operational" tone="green" />
+<AdminAppShell active="overview">
+  <!-- 2 stat cards -->
+  <div class="mav-stats">
+    <div class="mav-stat">
+      <span class="mav-stat-ic">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h16M4 12h16M4 17h10"/>
+        </svg>
+      </span>
+      <div>
+        <div class="mav-stat-num">{data.embedSourceCount}</div>
+        <div class="mav-stat-lbl">Embed sources</div>
+        <div class="mav-stat-hint">CinemaOS · VidRift · VidStuck …</div>
       </div>
-      <div class="a2-metric-grid">
-        <a class="a2-metric-card" href="/admin/system/api-sources">
-          <div class="a2-metric-icon"><ShieldCheck size={18} /></div>
-          <div class="a2-metric-value">{data.overview.providerCount}</div>
-          <div class="a2-metric-label">Providers</div>
-          <div class="a2-metric-status">{data.overview.activeProviderCount} enabled</div>
-        </a>
-        <a class="a2-metric-card" href="/admin/system/api-sources?tab=sources">
-          <div class="a2-metric-icon"><Wifi size={18} /></div>
-          <div class="a2-metric-value">{data.overview.sourceCount}</div>
-          <div class="a2-metric-label">Sources</div>
-          <div class="a2-metric-status">{data.overview.activeSourceCount} enabled</div>
-        </a>
-        <a class="a2-metric-card" href="/admin/system/api-sources?tab=categories">
-          <div class="a2-metric-icon"><Layers3 size={18} /></div>
-          <div class="a2-metric-value">{data.overview.categoryCount}</div>
-          <div class="a2-metric-label">Categories</div>
-          <div class="a2-metric-status">Custom ordering</div>
-        </a>
-        <div class="a2-metric-card">
-          <div class="a2-metric-icon"><Database size={18} /></div>
-          <div class="a2-metric-value">v{data.overview.configVersion}</div>
-          <div class="a2-metric-label">Config Version</div>
-          <div class="a2-metric-status">Invalidates on mutation</div>
-        </div>
+    </div>
+    <div class="mav-stat">
+      <span class="mav-stat-ic">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/>
+        </svg>
+      </span>
+      <div>
+        <div class="mav-stat-num">{data.directStreamCount}</div>
+        <div class="mav-stat-lbl">DirectStream sources</div>
+        <div class="mav-stat-hint">{data.adapterCount} adapters · {data.scraperCount} Nxsha scrapers</div>
       </div>
-    </section>
+    </div>
+  </div>
 
-    <!-- ============================================================
-         INTEGRATIONS — secondary metrics
-         (Phase 2: the duplicate "Hosting & Media" quick-grid was removed;
-         those destinations are already in the sidebar. The Overview now
-         follows the brief — dashboard + summary + contextual shortcuts,
-         not a second full admin menu.)
-         2026-10 admin restructure: Live TV Sources moved here from the
-         System Status grid — it's an integration, not a core source.
-         ============================================================ -->
-    {#if data.downloadersOverview || data.addonsOverview || data.livetvOverview}
-      <section class="a2-section">
-        <div class="a2-section-head">
-          <h2 class="a2-section-title">Integrations</h2>
-        </div>
-        <div class="a2-metric-grid a2-secondary">
-          {#if data.livetvOverview}
-            <a class="a2-metric-card" href="/admin/system/livetv">
-              <div class="a2-metric-icon"><Tv size={18} /></div>
-              <div class="a2-metric-value">{data.livetvOverview.sources.total}</div>
-              <div class="a2-metric-label">Live TV Sources</div>
-              <div class="a2-metric-status">{data.livetvOverview.sources.enabled} enabled · {data.livetvOverview.epg.sources} EPG</div>
-            </a>
-          {/if}
-          {#if data.downloadersOverview}
-            <a class="a2-metric-card" href="/admin/system/downloads">
-              <div class="a2-metric-icon"><Download size={18} /></div>
-              <div class="a2-metric-value">{data.downloadersOverview.providerCount}</div>
-              <div class="a2-metric-label">Downloaders</div>
-              <div class="a2-metric-status">{data.downloadersOverview.enabledCount} enabled · {data.downloadersOverview.defaultCount} default</div>
-            </a>
-          {/if}
-          {#if data.addonsOverview}
-            <a class="a2-metric-card" href="/admin/system/integrations">
-              <div class="a2-metric-icon"><Puzzle size={18} /></div>
-              <div class="a2-metric-value">{data.addonsOverview.addonCount}</div>
-              <div class="a2-metric-label">Add-ons</div>
-              <div class="a2-metric-status">{data.addonsOverview.enabledCount} enabled</div>
-            </a>
-          {/if}
-        </div>
-      </section>
-    {/if}
-  </AdminPage>
+  <!-- Compact integrations grid -->
+  <div class="mav-card">
+    <div class="mav-card-h"><h2>Integrations</h2><span class="mav-sub">compact</span></div>
+    <div class="mav-int-grid">
+      <div class="mav-int">
+        <span class="mav-int-ic">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="6" width="18" height="12" rx="2.4"/><path d="M8 21h8"/>
+          </svg>
+        </span>
+        <div><div class="mav-int-n">{livetvCount}</div><div class="mav-int-l">Live TV</div></div>
+      </div>
+      <div class="mav-int">
+        <span class="mav-int-ic">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4v10m0 0 4-4m-4 4-4-4M5 19h14"/>
+          </svg>
+        </span>
+        <div><div class="mav-int-n">{downloaderCount}</div><div class="mav-int-l">Downloaders</div></div>
+      </div>
+      <div class="mav-int">
+        <span class="mav-int-ic">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 4h4v3a2 2 0 1 0 0 4v3H8v-3a2 2 0 1 0 0-4V4h2z"/>
+          </svg>
+        </span>
+        <div><div class="mav-int-n">{addonCount}</div><div class="mav-int-l">Add-ons</div></div>
+      </div>
+    </div>
+  </div>
 </AdminAppShell>
 
 <style>
-  .a2-section {
-    margin-bottom: var(--a2-space-8);
-  }
-
-  .a2-section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: var(--a2-space-4);
-  }
-
-  .a2-section-title {
-    margin: 0;
-    font-family: var(--a2-font-sans);
-    font-size: var(--a2-text-lg);
-    font-weight: 600;
-    color: var(--a2-text);
-    letter-spacing: -0.01em;
-  }
-
-  /* Metric grid */
-  .a2-metric-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--a2-space-3);
-  }
-  .a2-metric-grid.a2-secondary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  /* Metric cards */
-  .a2-metric-card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--a2-space-1);
-    padding: var(--a2-space-4);
-    background: var(--a2-surface-3);
+  .mav-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .mav-stat {
+    background: linear-gradient(180deg, var(--a2-surface-2), var(--a2-bg-2));
     border: 1px solid var(--a2-border);
-    border-radius: var(--a2-radius-md);
-    text-decoration: none;
-    color: inherit;
-    transition: background var(--a2-motion-micro) var(--a2-ease-out),
-                border-color var(--a2-motion-micro) var(--a2-ease-out),
-                transform var(--a2-motion-micro) var(--a2-ease-out);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
   }
-  a.a2-metric-card:hover {
-    background: var(--a2-surface-4);
-    border-color: var(--a2-border-strong);
-    transform: translateY(-1px);
+  .mav-stat-ic {
+    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: 0 0 auto;
+    background: var(--a2-amber-soft); color: var(--a2-amber);
   }
+  .mav-stat-num { font-family: var(--a2-font-mono); font-size: 24px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; color: var(--a2-text); }
+  .mav-stat-lbl { font-family: var(--a2-font-mono); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--a2-text-dim); margin-top: 6px; }
+  .mav-stat-hint { font-size: 11px; color: var(--a2-text-muted); margin-top: 5px; }
 
-  .a2-metric-icon {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    margin-bottom: var(--a2-space-2);
-    border-radius: var(--a2-radius-sm);
-    background: var(--a2-cyan-soft);
-    color: var(--a2-cyan);
-  }
+  .mav-card { background: linear-gradient(180deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-border); border-radius: 16px; padding: 16px; }
+  .mav-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .mav-card-h h2 { font-size: 14px; font-weight: 600; margin: 0; color: var(--a2-text); }
+  .mav-sub { font-size: 11.5px; color: var(--a2-text-dim); }
 
-  .a2-metric-value {
-    font-family: var(--a2-font-sans);
-    font-size: var(--a2-text-2xl);
-    font-weight: 700;
-    color: var(--a2-text-bright);
-    line-height: 1;
+  .mav-int-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .mav-int {
+    display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 11px;
+    background: var(--a2-surface-1); border: 1px solid var(--a2-border);
   }
-
-  .a2-metric-label {
-    font-size: var(--a2-text-xs);
-    font-weight: 600;
-    color: var(--a2-text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+  .mav-int-ic {
+    width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; flex: 0 0 auto;
+    background: var(--a2-surface-3); color: var(--a2-text-muted);
   }
-
-  .a2-metric-status {
-    font-size: var(--a2-text-2xs);
-    color: var(--a2-text-dim);
-    margin-top: var(--a2-space-1);
-  }
-
-  /* MAV-FOCUSED (2026-10): the quick-action card CSS was removed together
-     with its markup (the svelte-check unused-selector warnings were the
-     dead-code signal). The metric cards below carry the overview grid. */
-
-  /* Responsive */
-  @media (max-width: 1024px) {
-    .a2-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
+  .mav-int-n { font-family: var(--a2-font-mono); font-size: 15px; font-weight: 600; line-height: 1; color: var(--a2-text); }
+  .mav-int-l { font-size: 10.5px; color: var(--a2-text-dim); margin-top: 3px; letter-spacing: 0.02em; }
 
   @media (max-width: 640px) {
-    .a2-metric-grid,
-    .a2-metric-grid.a2-secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--a2-space-2); }
-    .a2-section { margin-bottom: var(--a2-space-6); }
-  }
-
-  @media (min-width: 1920px) {
-    .a2-metric-grid { gap: var(--a2-space-4); }
+    .mav-stat { padding: 14px; }
+    .mav-stat-num { font-size: 20px; }
   }
 </style>
