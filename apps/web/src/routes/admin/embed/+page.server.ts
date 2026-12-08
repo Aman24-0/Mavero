@@ -489,6 +489,34 @@ export const actions: Actions = {
       return fail(result.status === 'unknown' ? 503 : 400, { message: result.message, mutationStatus: result.status });
     }
   },
+  // BUG 3 FIX: saveAllDefaults — one request, four content types.
+  // Reads slot_movie / slot_tv / slot_anime / slot_adult from the form.
+  // For each non-empty value: calls setDefaultSourceSlots(client, type, [id]).
+  // For each empty value: calls setDefaultSourceSlots(client, type, []) to clear.
+  // Returns a single JSON result (no redirect) so the sheet can show inline feedback.
+  saveAllDefaults: async ({ request, locals }) => {
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
+    try {
+      const form = await request.formData();
+      const types = ['movie', 'tv', 'anime', 'adult'] as const;
+      const saved: string[] = [];
+      for (const type of types) {
+        const sourceId = String(form.get(`slot_${type}`) ?? '');
+        if (sourceId) {
+          await setDefaultSourceSlots(locals.supabase, type, [sourceId]);
+          saved.push(`${type} → ${sourceId}`);
+        } else {
+          await setDefaultSourceSlots(locals.supabase, type, []);
+          saved.push(`${type} → none`);
+        }
+      }
+      return { ok: true, message: `Defaults updated: ${saved.join(', ')}` };
+    } catch (error) {
+      if (isRedirect(error)) throw error;
+      const result = classifyAdminMutationError(error, 'Unable to save default sources.');
+      return fail(result.status === 'unknown' ? 503 : 400, { message: result.message, error: result.message });
+    }
+  },
   clearDefault: async ({ request, locals }) => {
     await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
     try {

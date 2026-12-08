@@ -45,6 +45,7 @@
   let editSheetOpen = $state(false);
   let editingSource = $state<Record<string, unknown> | null>(null);
   let defaultsSheetOpen = $state(false);
+  let defaultsMessage = $state('');
 
   function openAddSource() {
     editingSource = null;
@@ -59,10 +60,14 @@
     editingSource = null;
   }
   function openDefaults() {
+    defaultsMessage = '';
     defaultsSheetOpen = true;
   }
   function closeDefaults() {
     defaultsSheetOpen = false;
+  }
+  function onDefaultsSaved(msg: string) {
+    defaultsMessage = msg;
   }
 
   // Optimistic toggle
@@ -117,6 +122,7 @@
   </div>
 
   {#if data.notice}<div class="mav-notice"><Check size={14} /> {data.notice}</div>{/if}
+  {#if defaultsMessage}<div class="mav-notice"><Check size={14} /> {defaultsMessage}</div>{/if}
   {#if form?.message}<div class="mav-error">{form.message}</div>{/if}
 
   <!-- Source list -->
@@ -162,9 +168,9 @@
 <DefaultsSheet
   open={defaultsSheetOpen}
   sources={data.sources}
-  defaults={null}
   defaultSlots={data.defaultSlots as Record<string, unknown>[]}
   onClose={closeDefaults}
+  onSaved={onDefaultsSaved}
 />
 
 <style>

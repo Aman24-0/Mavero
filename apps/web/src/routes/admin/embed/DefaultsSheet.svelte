@@ -1,13 +1,13 @@
 <script lang="ts">
   /**
-   * DefaultsSheet — redesign v2 (Part 8).
+   * DefaultsSheet — redesign v2 (Part 8, fixed).
    * ONE sheet, four rows: Movies · Series · Anime · Adult.
    * ONE dropdown per row. ONE "Save all 4" button.
    *
-   * Backend mapping: the current config stores default source IDs per content
-   * type (single default per type via the `default_source_slots` table or the
-   * legacy `defaults` object). This sheet maps the 4 UI selections to the
-   * `saveDefaultSlots` action which accepts source IDs per category.
+   * FIX (BUG 3): posts to `saveAllDefaults` action (not saveDefaultSlots).
+   * The action reads slot_movie/slot_tv/slot_anime/slot_adult and calls
+   * setDefaultSourceSlots for each. The sheet reads back from defaultSlots
+   * (category + source_id rows) for pre-selection on reopen.
    */
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
   import { X } from 'lucide-svelte';
@@ -15,18 +15,17 @@
   let {
     open = false,
     sources = [] as Record<string, unknown>[],
-    defaults = null as Record<string, unknown> | null,
     defaultSlots = [] as Record<string, unknown>[],
     onClose,
+    onSaved,
   }: {
     open?: boolean;
     sources?: Record<string, unknown>[];
-    defaults?: Record<string, unknown> | null;
     defaultSlots?: Record<string, unknown>[];
     onClose: () => void;
+    onSaved?: (message: string) => void;
   } = $props();
 
-  // The 4 content types
   const types = [
     { key: 'movie', label: 'Movies', sub: 'movie' },
     { key: 'tv', label: 'Series', sub: 'tv' },
@@ -34,7 +33,6 @@
     { key: 'adult', label: 'Adult', sub: 'adult' },
   ];
 
-  // Build dropdown options from sources + a "none" option
   const sourceOptions = $derived([
     { value: '', label: '— None —' },
     ...(sources ?? []).map((s: Record<string, unknown>) => ({
@@ -43,42 +41,44 @@
     })),
   ]);
 
-  // Current selections (initialized from existing defaults)
   let selections = $state<Record<string, string>>({ movie: '', tv: '', anime: '', adult: '' });
+  let errorMsg = $state('');
+  let saving = $state(false);
 
+  // Pre-select from defaultSlots (each row: { category, source_id })
   $effect(() => {
-    // Read from defaultSlots (the ordered-slot table) or from legacy defaults
     const init: Record<string, string> = { movie: '', tv: '', anime: '', adult: '' };
-    if (defaultSlots && defaultSlots.length > 0) {
-      for (const slot of defaultSlots) {
-        const cat = String(slot.category ?? '');
-        if (cat in init) init[cat] = String(slot.source_id ?? '');
-      }
-    } else if (defaults) {
-      // Legacy: defaults object has movie_default_source_id, tv_default_source_id, etc.
-      init.movie = String((defaults as Record<string, unknown>).movie_default_source_id ?? '');
-      init.tv = String((defaults as Record<string, unknown>).tv_default_source_id ?? '');
-      init.anime = String((defaults as Record<string, unknown>).anime_default_source_id ?? '');
-      init.adult = String((defaults as Record<string, unknown>).adult_default_source_id ?? '');
+    for (const slot of defaultSlots ?? []) {
+      const cat = String(slot.category ?? slot.content_type ?? '');
+      const sid = String(slot.source_id ?? '');
+      if (cat in init && sid) init[cat] = sid;
     }
     selections = init;
   });
 
-  // Build the form data for the single save action
-  function buildFormData(): FormData {
-    const fd = new FormData();
-    for (const t of types) {
-      fd.set(`slot_${t.key}`, selections[t.key] || '');
-    }
-    return fd;
-  }
-
   async function saveAll() {
+    saving = true;
+    errorMsg = '';
     try {
-      await fetch('?/saveDefaultSlots', { method: 'POST', body: buildFormData() });
-      onClose();
+      const fd = new FormData();
+      fd.set('slot_movie', selections.movie || '');
+      fd.set('slot_tv', selections.tv || '');
+      fd.set('slot_anime', selections.anime || '');
+      fd.set('slot_adult', selections.adult || '');
+
+      const res = await fetch('?/saveAllDefaults', { method: 'POST', body: fd });
+      const json = await res.json() as { ok?: boolean; message?: string; error?: string };
+
+      if (json.ok) {
+        onClose();
+        onSaved?.(json.message ?? 'Defaults updated.');
+      } else {
+        errorMsg = json.error ?? json.message ?? 'Save failed.';
+      }
     } catch {
-      // fail soft — keep the sheet open so the user can retry
+      errorMsg = 'Network error — could not reach the server.';
+    } finally {
+      saving = false;
     }
   }
 </script>
@@ -95,6 +95,7 @@
         <p style="font-size: 12px; color: var(--a2-text-muted); line-height: 1.6; margin: 0;">
           Pick one default per content type. All four save together.
         </p>
+        {#if errorMsg}<div class="mav-error">{errorMsg}</div>{/if}
         <div class="mav-def-grid">
           {#each types as t (t.key)}
             <div class="mav-def-row">
@@ -114,7 +115,9 @@
       </div>
       <div class="mav-sheet-f">
         <button type="button" class="mav-pill" onclick={onClose}>Cancel</button>
-        <button type="button" class="mav-pill primary" onclick={saveAll}>Save all 4</button>
+        <button type="button" class="mav-pill primary" onclick={saveAll} disabled={saving}>
+          {saving ? 'Saving…' : 'Save all 4'}
+        </button>
       </div>
     </div>
   </div>
@@ -134,6 +137,8 @@
   .mav-def-type small { display: block; font-family: var(--a2-font-mono); font-size: 9px; color: var(--a2-text-dim); letter-spacing: 0.1em; text-transform: uppercase; margin-top: 2px; }
   .mav-pill { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 11px; background: var(--a2-surface-1); border: 1px solid var(--a2-border-strong); font-size: 12.5px; font-weight: 500; color: var(--a2-text); cursor: pointer; }
   .mav-pill.primary { background: var(--a2-amber); border-color: var(--a2-amber); color: var(--a2-amber-ink); font-weight: 600; }
+  .mav-pill:disabled { opacity: 0.5; cursor: default; }
   .mav-icon-btn { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--a2-surface-2); border: 1px solid var(--a2-border); color: var(--a2-text-muted); cursor: pointer; }
+  .mav-error { padding: 10px 14px; background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: 11px; color: var(--a2-red); font-size: 12.5px; }
   @media (max-width: 640px) { .mav-def-row { grid-template-columns: 1fr; gap: 6px; } }
 </style>
