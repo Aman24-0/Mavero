@@ -60,9 +60,9 @@
     background: rgba(255, 77, 109, .05);
   }
   .tone-info {
-    color: var(--color-secondary);
-    border-color: rgba(0, 217, 255, .35);
-    background: rgba(0, 217, 255, .05);
+    color: var(--a2-amber);
+    border-color: rgba(245, 165, 36, .22);
+    background: rgba(245, 165, 36, .06);
   }
   .tone-neutral {
     color: var(--color-text-muted);
