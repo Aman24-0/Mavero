@@ -4,6 +4,7 @@
    * Custom ordering used by the source sheet.
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
+  import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -83,7 +84,10 @@
           <input type="hidden" name="id" value={editing.id} />
           <div class="mav-field"><label>Name</label><input class="mav-input" name="name" value={editing.name} /></div>
           <div class="mav-field"><label>Order</label><input class="mav-input" type="number" name="ordering" value={editing.ordering} /></div>
-          <div class="mav-field"><label>Enabled</label><select name="enabled" class="mav-input"><option value="true" selected={editing.enabled}>Enabled</option><option value="false" selected={!editing.enabled}>Disabled</option></select></div>
+          <div class="mav-field"><label>Enabled</label>
+            <MavDropdown value={String(editing.enabled)} options={[{value:'true',label:'Enabled'},{value:'false',label:'Disabled'}]} onchange={(v) => { if (editing) editing.enabled = v === 'true'; }} />
+            <input type="hidden" name="enabled" value={String(editing.enabled)} />
+          </div>
         </div>
         <div class="mav-sheet-f"><button type="button" class="mav-pill" onclick={closeEditor}>Cancel</button><button type="submit" class="mav-pill primary">Save</button></div>
       </form>

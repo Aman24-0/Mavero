@@ -24,8 +24,7 @@
   import { onMount } from 'svelte';
   import { enhance } from '$app/forms';
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
-  import AdminPage from '$lib/components/admin2/AdminPage.svelte';
-  import AdminFormSection from '$lib/components/admin/AdminFormSection.svelte';
+    import AdminFormSection from '$lib/components/admin/AdminFormSection.svelte';
   import { ShieldCheck, Check, AlertCircle, Loader2, ToggleLeft, ToggleRight, Link2, Send, MessageCircle, Tv } from 'lucide-svelte';
   import type { PageData, ActionData } from './$types';
 
@@ -108,11 +107,10 @@
 </svelte:head>
 
 <AdminAppShell active="feature-control">
-  <AdminPage
-    eyebrow="System"
-    title="Feature Control"
-    accent="cyan"
-  >
+  <div class="mav-page-bar">
+    <p class="mav-lead">Feature Control configuration.</p>
+    
+  </div>
     {#if adultPolicySuccess}
       <div class="a2-notice" role="status"><Check size={14} /> {adultPolicySuccess}</div>
     {/if}
@@ -239,7 +237,7 @@
         </div>
       </form>
     </section>
-  </AdminPage>
+  
 </AdminAppShell>
 
 <style>

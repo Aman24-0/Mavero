@@ -128,7 +128,7 @@
     <div class="mav-rows">
       {#each embedSources as src (src.id)}
         <div class="mav-row">
-          <span class="mav-row-ic">{src.icon ? <img src={src.icon} alt="" width="20" height="20" /> : '🔗'}</span>
+          <span class="mav-row-ic">{#if src.icon}<img src={src.icon} alt="" width="20" height="20" />{:else}🔗{/if}</span>
           <div class="mav-row-main">
             <div class="mav-row-name">
               {src.name}
@@ -162,8 +162,8 @@
 <DefaultsSheet
   open={defaultsSheetOpen}
   sources={data.sources}
-  defaults={data.defaults}
-  defaultSlots={data.defaultSlots}
+  defaults={null}
+  defaultSlots={data.defaultSlots as Record<string, unknown>[]}
   onClose={closeDefaults}
 />
 

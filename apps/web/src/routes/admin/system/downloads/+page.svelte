@@ -4,8 +4,8 @@
    * Full CRUD for downloader providers. No redirects to legacy UI.
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
-  import AdminPage from '$lib/components/admin2/AdminPage.svelte';
-  import AdminSheet from '$lib/components/admin/AdminSheet.svelte';
+  import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
+    import AdminSheet from '$lib/components/admin/AdminSheet.svelte';
   import AdminFormSection from '$lib/components/admin/AdminFormSection.svelte';
   import AdminStatusBadge from '$lib/components/admin/AdminStatusBadge.svelte';
   import AdminAddButton from '$lib/components/admin/AdminAddButton.svelte';
@@ -16,6 +16,7 @@
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
   let sheetOpen = $state(false);
+  let dlType = $state('embed');
   let editing: any = $state(null);
 
   function openCreate() { editing = null; sheetOpen = true; }
@@ -26,8 +27,10 @@
 <svelte:head><title>Downloads — Mavero Admin</title><meta name="robots" content="noindex,nofollow" /></svelte:head>
 
 <AdminAppShell active="downloads">
-  <AdminPage eyebrow="System" title="Downloads" accent="cyan">
-    {#snippet actions()}<AdminAddButton label="Add downloader" onclick={openCreate} />{/snippet}
+  <div class="mav-page-bar">
+    <p class="mav-lead">Downloads configuration.</p>
+    <div class="mav-page-actions"><AdminAddButton label="Add downloader" onclick={openCreate} /></div>
+  </div>
 
     {#if data.notice}<div class="a2-notice" role="status"><Check size={14} /> {data.notice}</div>{/if}
     {#if form?.message}<div class="a2-form-error" role="alert">{form.message}</div>{/if}
@@ -73,7 +76,7 @@
         {/each}
       </div>
     {/if}
-  </AdminPage>
+  
 </AdminAppShell>
 
 {#if sheetOpen}
@@ -84,10 +87,8 @@
         <label class="a2-field"><span>Name</span><input name="name" required value={editing?.name ?? ''} /></label>
         <label class="a2-field"><span>Slug</span><input name="slug" required value={editing?.slug ?? ''} /></label>
         <label class="a2-field"><span>Type</span>
-          <select name="type">
-            <option value="embed" selected={editing?.type === 'embed'}>Embed</option>
-            <option value="json" selected={editing?.type === 'json'}>JSON</option>
-          </select>
+          <MavDropdown value={dlType} options={[{value:'embed',label:'Embed'},{value:'json',label:'JSON'}]} onchange={(v) => dlType = v} />
+          <input type="hidden" name="type" value={dlType} />
         </label>
         <label class="a2-field"><span>Icon URL</span><input name="icon" type="url" value={editing?.icon ?? ''} placeholder="https://example.com/icon.svg" /></label>
         <label class="a2-field"><span>Ordering</span><input type="number" name="ordering" value={editing?.ordering ?? 0} /></label>

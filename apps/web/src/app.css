@@ -619,3 +619,75 @@ html[data-a2-dialog-open] body { overflow: hidden; }
   .a2-workspace :global([style*="a2-spin"]) { animation: none !important; }
   .a2-workspace :global(.spin) { animation: none !important; }
 }
+
+/* ============================================================
+   Admin Redesign v2 — global page-bar + row/card/sheet/pill/tg styles
+   (shared across all admin pages so each page doesn't redefine them)
+   ============================================================ */
+.mav-page-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mav-lead { font-size: 12.5px; color: var(--a2-text-muted); margin: 0; min-width: 0; }
+.mav-page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mav-pill {
+  display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 11px;
+  background: var(--a2-surface-1); border: 1px solid var(--a2-border-strong); font-size: 12.5px; font-weight: 500;
+  color: var(--a2-text); cursor: pointer; transition: background 0.16s, border-color 0.16s;
+}
+.mav-pill:hover { background: var(--a2-surface-2); border-color: rgba(255, 246, 235, 0.22); }
+.mav-pill.primary { background: var(--a2-amber); border-color: var(--a2-amber); color: var(--a2-amber-ink); font-weight: 600; }
+.mav-pill.primary:hover { background: var(--a2-amber-hi); }
+.mav-pill.sm { height: 32px; padding: 0 11px; font-size: 11.5px; border-radius: 9px; }
+.mav-card { background: linear-gradient(180deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-border); border-radius: 16px; padding: 16px; }
+.mav-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.mav-card-h h2 { font-size: 14px; font-weight: 600; margin: 0; color: var(--a2-text); }
+.mav-sub { font-size: 11.5px; color: var(--a2-text-dim); }
+.mav-rows { display: flex; flex-direction: column; gap: 8px; }
+.mav-row {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 13px;
+  background: var(--a2-surface-1); border: 1px solid var(--a2-border); transition: border-color 0.15s, background 0.15s;
+}
+.mav-row:hover { border-color: var(--a2-border-strong); background: var(--a2-surface-2); }
+.mav-row-ic { width: 34px; height: 34px; border-radius: 9px; flex: 0 0 auto; display: grid; place-items: center; background: var(--a2-surface-3); font-size: 15px; overflow: hidden; }
+.mav-row-main { min-width: 0; flex: 1 1 auto; }
+.mav-row-name { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--a2-text); }
+.mav-row-meta { font-size: 11.5px; color: var(--a2-text-dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mav-row-actions { display: flex; gap: 6px; flex: 0 0 auto; align-items: center; }
+.mav-chip { font-family: var(--a2-font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; padding: 2.5px 7px; border-radius: 6px; font-weight: 600; }
+.mav-chip.ok { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; }
+.mav-chip.warn { background: rgba(251, 146, 60, 0.16); color: #fdba74; }
+.mav-chip.mute { background: rgba(255, 246, 235, 0.06); color: var(--a2-text-dim); }
+.mav-icon-btn {
+  width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+  background: var(--a2-surface-2); border: 1px solid var(--a2-border); color: var(--a2-text-muted);
+  cursor: pointer; transition: all 0.15s;
+}
+.mav-icon-btn:hover { color: var(--a2-text); border-color: var(--a2-border-strong); background: var(--a2-surface-3); }
+.mav-icon-btn.danger:hover { color: var(--a2-red); border-color: rgba(248, 113, 113, 0.35); }
+.mav-tg {
+  width: 38px; height: 22px; border-radius: 99px; background: rgba(255, 246, 235, 0.13);
+  position: relative; flex: 0 0 auto; transition: background 0.18s; border: none; cursor: pointer;
+}
+.mav-tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
+.mav-tg.on { background: var(--a2-amber); }
+.mav-tg.on::after { transform: translateX(16px); }
+.mav-empty { text-align: center; padding: 32px; color: var(--a2-text-dim); font-size: 13px; }
+.mav-notice { display: inline-flex; align-items: center; gap: 7px; padding: 10px 14px; background: var(--a2-green-soft); border: 1px solid var(--a2-green-border); border-radius: 11px; color: var(--a2-green); font-size: 12.5px; }
+.mav-error { padding: 10px 14px; background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: 11px; color: var(--a2-red); font-size: 12.5px; }
+.mav-input {
+  width: 100%; height: 42px; border-radius: 11px; background: var(--a2-surface-1);
+  border: 1px solid var(--a2-border-strong); color: var(--a2-text); padding: 0 13px;
+  font: inherit; font-size: 13.5px; outline: none; transition: border-color 0.15s;
+}
+.mav-input:focus { border-color: var(--a2-amber); box-shadow: 0 0 0 3px var(--a2-amber-soft); }
+.mav-section-label { font-family: var(--a2-font-mono); font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--a2-amber); padding-bottom: 2px; }
+.mav-field label { display: block; font-family: var(--a2-font-mono); font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--a2-text-dim); margin-bottom: 7px; }
+.mav-sheet-wrap { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; }
+.mav-sheet-bg { position: absolute; inset: 0; background: rgba(6, 4, 3, 0.74); backdrop-filter: blur(3px); }
+.mav-sheet {
+  position: relative; width: min(540px, 100%); max-height: 86vh; background: var(--a2-glass);
+  border: 1px solid var(--a2-border-strong); border-radius: 20px; backdrop-filter: blur(26px);
+  display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.95);
+}
+.mav-sheet-h { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--a2-border); }
+.mav-sheet-h h3 { font-size: 15px; font-weight: 600; flex: 1; margin: 0; color: var(--a2-text); }
+.mav-sheet-b { overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
+.mav-sheet-f { padding: 14px 18px; border-top: 1px solid var(--a2-border); display: flex; gap: 9px; justify-content: flex-end; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }

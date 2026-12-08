@@ -109,7 +109,7 @@
         </div>
         <div class="mav-field">
           <label>Slug {source ? '(immutable)' : ''}</label>
-          <input class="mav-input" name="slug" value={slug} {disabled: !!source} style={source ? 'opacity: 0.55' : ''} required />
+          <input class="mav-input" name="slug" value={slug} disabled={!!source} style="opacity: {source ? '0.55' : '1'}" required />
         </div>
         <div class="mav-field">
           <label>Provider</label>
@@ -130,11 +130,11 @@
         </div>
         <div class="mav-field">
           <label>Movie template</label>
-          <input class="mav-input" name="movie_template" value={movieTemplate} placeholder="https://example.com/embed/movie/{tmdb_id}" />
+          <input class="mav-input" name="movie_template" value={movieTemplate} placeholder={'https://example.com/embed/movie/{tmdb_id}'} />
         </div>
         <div class="mav-field">
           <label>Series template</label>
-          <input class="mav-input" name="series_template" value={seriesTemplate} placeholder="https://example.com/embed/tv/{tmdb_id}?s={season}&e={episode}" />
+          <input class="mav-input" name="series_template" value={seriesTemplate} placeholder={'https://example.com/embed/tv/{tmdb_id}?s={season}&e={episode}'} />
         </div>
 
         <!-- Availability -->

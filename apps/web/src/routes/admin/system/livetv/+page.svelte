@@ -38,8 +38,8 @@
   import { invalidateAll } from '$app/navigation';
   import { formatLocalDateTimeWithZone } from '$lib/shared/datetime';
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
-  import AdminPage from '$lib/components/admin2/AdminPage.svelte';
-  import AdminStatusBadge from '$lib/components/admin/AdminStatusBadge.svelte';
+  import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
+    import AdminStatusBadge from '$lib/components/admin/AdminStatusBadge.svelte';
   import AdminSheet from '$lib/components/admin/AdminSheet.svelte';
   import AdminFormSection from '$lib/components/admin/AdminFormSection.svelte';
   import AdminConfirmDialog from '$lib/components/admin2/AdminConfirmDialog.svelte';
@@ -381,6 +381,8 @@
    * must key on what the admin SELECTED, not on `editingSource`, which is
    * always null while creating). Edit mode keys on the immutable row type.
    */
+  let editStatus = $state('experimental');
+  let editVisibility = $state('public');
   let newSourceType: string = $state(CREATE_TYPES[0]);
   // 2026-10 round 6 — Task 3: dual-mode Add Source (URL input vs File upload).
   // When the source type is 'm3u_playlist' AND we're in CREATE mode, the
@@ -605,18 +607,19 @@
   <meta name="robots" content="noindex,nofollow" />
 </svelte:head>
 
-<AdminAppShell>
-  <AdminPage eyebrow="Mavero / System" title="Live TV" accent="cyan">
-    <!-- Single header row: heading on the left (AdminPage), controls on the right. -->
-    {#snippet actions()}
-      <form method="POST" action="?/setNavVisibility" class="nav-toggle-form" title={data.navVisible ? 'Live TV is shown in the nav for everyone. Click to hide it from guests/users (admins still see it).' : 'Live TV is hidden from guests/users (admins still see it). Click to show it for everyone.'}>
+<AdminAppShell active="livetv">
+  <div class="mav-page-bar">
+    <p class="mav-lead">Live TV configuration.</p>
+    <div class="mav-page-actions">
+      <form method="POST" action="?/setNavVisibility" style="display:contents" title={data.navVisible ? 'Live TV is shown in the nav for everyone. Click to hide it from guests/users (admins still see it).' : 'Live TV is hidden from guests/users (admins still see it). Click to show it for everyone.'}>
         <input type="hidden" name="visible" value={data.navVisible ? 'false' : 'true'} />
-        <button type="submit" class="a2-btn" aria-pressed={data.navVisible} aria-label="Toggle Live TV nav visibility">
+        <button type="submit" class="mav-pill" aria-pressed={data.navVisible} aria-label="Toggle Live TV nav visibility">
           {data.navVisible ? 'Nav: Visible' : 'Nav: Hidden (admins only)'}
         </button>
       </form>
-      <button type="button" class="a2-btn a2-btn-primary" onclick={openCreateSource}><Plus size={15} /> Add Source</button>
-    {/snippet}
+      <button type="button" class="mav-pill primary" onclick={openCreateSource}><Plus size={15} /> Add Source</button>
+    </div>
+  </div>
     {#if form?.notice}
       <div class="notice notice-ok" role="status">{form.notice}</div>
     {:else if form?.message}
@@ -689,11 +692,8 @@
               <input class="a2-input" type="text" name="slug" value="" maxlength="120" pattern="[a-z0-9]+(-[a-z0-9]+)*" />
             </label>
             <label class="a2-field"><span>Source type *</span>
-              <select class="a2-input" name="sourceType" required bind:value={newSourceType}>
-                {#each CREATE_TYPES as type}
-                  <option value={type}>{SOURCE_TYPE_LABELS[type]}</option>
-                {/each}
-              </select>
+              <MavDropdown value={newSourceType} options={CREATE_TYPES.map((t: string) => ({ value: t, label: SOURCE_TYPE_LABELS[t] ?? t }))} onchange={(v) => newSourceType = v} />
+              <input type="hidden" name="sourceType" value={newSourceType} required />
             </label>
           {:else}
             <input type="hidden" name="sourceType" value={editingSource.source_type} />
@@ -782,18 +782,12 @@
         </AdminFormSection>
         <AdminFormSection heading="Availability & registry state">
           <label class="a2-field"><span>Status</span>
-            <select class="a2-input" name="status">
-              {#each SOURCE_STATUSES as status}
-                <option value={status} selected={(editingSource?.status ?? 'experimental') === status}>{SOURCE_STATUS_LABELS[status]}</option>
-              {/each}
-            </select>
+            <MavDropdown value={editStatus} options={SOURCE_STATUSES.map((s: string) => ({ value: s, label: SOURCE_STATUS_LABELS[s] ?? s }))} onchange={(v) => editStatus = v} />
+            <input type="hidden" name="status" value={editStatus} />
           </label>
           <label class="a2-field"><span>Show on Live TV page (visibility)</span>
-            <select class="a2-input" name="visibility">
-              <option value="public" selected={editingSource ? editingSource.visibility === 'public' : true}>public — eligible when ON</option>
-              <option value="internal" selected={editingSource ? editingSource.visibility === 'internal' : false}>internal (admin diagnostics)</option>
-              <option value="hidden" selected={editingSource?.visibility === 'hidden'}>hidden</option>
-            </select>
+            <MavDropdown value={editVisibility} options={[{value:'public',label:'public — eligible when ON'},{value:'internal',label:'internal (admin diagnostics)'},{value:'hidden',label:'hidden'}]} onchange={(v) => editVisibility = v} />
+            <input type="hidden" name="visibility" value={editVisibility} />
           </label>
           <label class="a2-field"><span>Default priority (0 = first)</span>
             <input class="a2-input" type="number" name="priority" value={editingSource?.priority ?? 100} min="0" max="100000" step="1" />
@@ -981,7 +975,7 @@
       </form>
       <p class="a2-muted">The database cascades/foreign keys remain the final safety net; the counts above were computed live at page load.</p>
     </AdminConfirmDialog>
-  </AdminPage>
+  
 </AdminAppShell>
 
 <style>

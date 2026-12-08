@@ -8,8 +8,7 @@
    * the "Add Integration" sheet offers only the Stremio manifest-URL flow.
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
-  import AdminPage from '$lib/components/admin2/AdminPage.svelte';
-  import AdminSheet from '$lib/components/admin/AdminSheet.svelte';
+    import AdminSheet from '$lib/components/admin/AdminSheet.svelte';
   import AdminStatusBadge from '$lib/components/admin/AdminStatusBadge.svelte';
   import AdminAddButton from '$lib/components/admin/AdminAddButton.svelte';
   import { Puzzle, Check, RefreshCw, Trash2, Power, Edit3 } from 'lucide-svelte';
@@ -84,15 +83,10 @@
 <svelte:head><title>Add-ons — Mavero Admin</title><meta name="robots" content="noindex,nofollow" /></svelte:head>
 
 <AdminAppShell active="integrations">
-  <AdminPage
-    eyebrow="System"
-    title="Add-ons"
-    accent="cyan"
-    tabs={[
-      { id: 'addon', label: 'Add-on', href: '?tab=addon', active: tab === 'addon' },
-    ]}
-  >
-    {#snippet actions()}<AdminAddButton label="Add Integration" onclick={openAddSheet} />{/snippet}
+  <div class="mav-page-bar">
+    <p class="mav-lead">Add-ons configuration.</p>
+    <div class="mav-page-actions"><AdminAddButton label="Add Integration" onclick={openAddSheet} /></div>
+  </div>
 
     {#if data.notice}<div class="a2-notice" role="status"><Check size={14} /> {data.notice}</div>{/if}
     {#if form?.message}<div class="a2-form-error" role="alert">{form.message}</div>{/if}
@@ -134,7 +128,7 @@
         {/each}
       </div>
     {/if}
-  </AdminPage>
+  
 </AdminAppShell>
 
 <!-- Add Integration sheet (Stremio manifest flow only — extension flow removed) -->

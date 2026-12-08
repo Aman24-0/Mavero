@@ -7,6 +7,8 @@
    * there is nothing to fan out and no per-user write storm.
    */
   import { onMount } from 'svelte';
+  import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
+  import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
   import { Send, Trash2, Megaphone, Info, AlertTriangle } from 'lucide-svelte';
   import type { PageData } from './$types';
 
@@ -75,6 +77,7 @@
 
 <svelte:head><title>Notifications · Mavero Admin</title></svelte:head>
 
+<AdminAppShell active="notifications">
 <section class="an-page">
   <header class="an-head">
     <p class="an-eyebrow">Mavero / Control</p>
@@ -95,11 +98,7 @@
       <div class="an-row">
         <label class="an-field">
           <span>Level</span>
-          <select bind:value={level}>
-            <option value="info">Info</option>
-            <option value="update">Update</option>
-            <option value="alert">Alert</option>
-          </select>
+          <MavDropdown value={level} options={[{value:"info",label:"Info"},{value:"warning",label:"Warning"},{value:"error",label:"Error"}]} onchange={(v) => level = v} />
         </label>
         <label class="an-field">
           <span>Expires in (days)</span>
@@ -144,6 +143,7 @@
     </div>
   </div>
 </section>
+</AdminAppShell>
 
 <style>
   .an-page { display: grid; gap: 20px; padding: 4px 0 32px; }
