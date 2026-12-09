@@ -128,25 +128,68 @@ export async function getOwnSubscription(
 
 export type AdminSubscriptionView = AdSubscriptionRow & { email: string | null };
 
+/**
+ * FIX 4: load EVERY user (service-role Auth API) with a LEFT JOIN to
+ * ad_free_subscriptions. A user with NO subscription row still appears
+ * (status=null, expires_at=null) so the owner can activate their own
+ * account. Returns: user_id, email, created_at, status, expires_at,
+ * started_at, amount_paise, note, updated_at.
+ */
+export type AdminUserWithSubscription = {
+  user_id: string;
+  email: string | null;
+  created_at: string | null;
+  status: string | null;
+  expires_at: string | null;
+  started_at: string | null;
+  amount_paise: number;
+  note: string | null;
+  updated_at: string | null;
+};
+
+export async function listUsersWithSubscriptions(admin: SupabaseAdminClient): Promise<AdminUserWithSubscription[]> {
+  // Fetch all users (Auth API) + all subscription rows concurrently.
+  const [usersResult, subsResult] = await Promise.all([
+    admin.auth.admin.listUsers(),
+    admin.from('ad_free_subscriptions').select('*'),
+  ]);
+  if (usersResult.error) throwAdError('List users', usersResult.error);
+  const subsByUserId = new Map<string, AdSubscriptionRow>();
+  for (const row of (subsResult.data ?? []) as AdSubscriptionRow[]) {
+    subsByUserId.set(row.user_id, row);
+  }
+  const users = usersResult.data?.users ?? [];
+  return users.map((u) => {
+    const sub = subsByUserId.get(u.id);
+    return {
+      user_id: u.id,
+      email: u.email ?? null,
+      created_at: u.created_at ?? null,
+      status: sub?.status ?? null,
+      expires_at: sub?.expires_at ?? null,
+      started_at: sub?.started_at ?? null,
+      amount_paise: sub?.amount_paise ?? 2900,
+      note: sub?.note ?? null,
+      updated_at: sub?.updated_at ?? null,
+    };
+  });
+}
+
+/** Back-compat alias (the old name returned only users WITH a subscription). */
 export async function listAllSubscriptions(admin: SupabaseAdminClient): Promise<AdminSubscriptionView[]> {
-  const { data, error } = await admin
-    .from('ad_free_subscriptions')
-    .select('*')
-    .order('updated_at', { ascending: false });
-  if (error) throwAdError('List subscriptions', error);
-  const rows = (data ?? []) as AdSubscriptionRow[];
-  if (rows.length === 0) return [];
-  // Resolve emails via the admin Auth API (service-role).
-  const { data: usersData, error: usersError } = await admin.auth.admin.listUsers();
-  if (usersError) {
-    // Still return the rows — email is best-effort, never a hard failure.
-    return rows.map((r) => ({ ...r, email: null }));
-  }
-  const emailById = new Map<string, string | null>();
-  for (const u of usersData.users ?? []) {
-    emailById.set(u.id, u.email ?? null);
-  }
-  return rows.map((r) => ({ ...r, email: emailById.get(r.user_id) ?? null }));
+  const rows = await listUsersWithSubscriptions(admin);
+  return rows
+    .filter((r) => r.status !== null)
+    .map((r) => ({
+      user_id: r.user_id,
+      status: r.status as string,
+      amount_paise: r.amount_paise,
+      started_at: r.started_at,
+      expires_at: r.expires_at,
+      note: r.note,
+      updated_at: r.updated_at as string,
+      email: r.email,
+    }));
 }
 
 /** Activate 30 days from now (status='active', expires_at = now + 30 days). */

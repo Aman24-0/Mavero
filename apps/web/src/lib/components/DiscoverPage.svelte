@@ -1,11 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { getContext } from 'svelte';
   import { getContinueWatching } from '$lib/client/progress/service';
   import { syncAuthenticatedState } from '$lib/client/progress/cloud';
   import { continueWatchingRecords } from '$lib/shared/progress-merge';
   import { progressToMedia } from '$lib/client/progress/presenter';
   import { page } from '$app/state';
   import AdSlot from '$lib/components/ads/AdSlot.svelte';
+
+  // FIX 2: the hero ad is a carousel SLIDE. adsAllowed decides whether the
+  // sponsored slide (+ its indicator dot) is added to the carousel. The
+  // toggle state comes from the server (root layout setContext), so an
+  // ad-free user gets the normal carousel with NO extra empty slide.
+  const adFreeCtx = getContext<() => boolean>('mavero:hasActiveAdFree');
+  const adsAllowed = $derived(!(adFreeCtx?.() ?? false));
   // Technical SEO remediation: the canonical host is the FIXED production
   // origin — never the request's origin (forged Host headers / deployment
   // subdomains must not self-canonicalize). `/` and `/discover` render the
@@ -557,7 +565,12 @@
   );
   // Reset activeIndex if it's out of bounds after featuredItems changes.
   let activeIndex = $state(0);
-  let activeHero = $derived(featuredItems[activeIndex]);
+  // FIX 2: the carousel's total slide count = featured items + 1 sponsored
+  // slide (only when ads are allowed). Every rotation/nav/dot uses this.
+  let heroSlideCount = $derived(featuredItems.length + (adsAllowed ? 1 : 0));
+  // The sponsored slide sits at index === featuredItems.length (the last).
+  let heroAdIndex = $derived(featuredItems.length);
+  let activeHero = $derived(activeIndex < featuredItems.length ? featuredItems[activeIndex] : undefined);
   let activeHeroImage = $derived(activeHero?.item.backdrop?.trim() || activeHero?.item.poster?.trim() || '');
   let heroFavoriteKey = $derived(activeHero ? `${activeHero.item.type}:${activeHero.item.id}` : '');
   let isHeroFavorite = $derived(heroFavoriteSet.has(heroFavoriteKey));
@@ -565,9 +578,10 @@
   $effect(() => {
     if (heroFavoriteKey && !destroyed) void refreshHeroFavoriteState();
   });
-  // Clamp activeIndex when featuredItems shrinks.
+  // Clamp activeIndex when the carousel shrinks (use heroSlideCount so the
+  // sponsored slide index stays valid).
   $effect(() => {
-    if (activeIndex >= featuredItems.length && featuredItems.length) activeIndex = 0;
+    if (heroSlideCount > 0 && activeIndex >= heroSlideCount) activeIndex = 0;
   });
 
   // ============================================================
@@ -583,7 +597,7 @@
   // behavior change.
   // ============================================================
   $effect(() => {
-    if (featuredItems.length >= 2) queueGalleryRotation();
+    if (heroSlideCount >= 2) queueGalleryRotation();
   });
 
   function clearTimers() {
@@ -596,12 +610,12 @@
   // ONE rotation entry point: always clears any pending timer first —
   // duplicate timers are impossible by construction.
   function queueGalleryRotation() {
-    if (featuredItems.length < 2 || galleryPaused || reducedMotion || destroyed) return;
+    if (heroSlideCount < 2 || galleryPaused || reducedMotion || destroyed) return;
     if (galleryRotationTimer) clearTimeout(galleryRotationTimer);
     galleryRotationTimer = setTimeout(() => {
       galleryRotationTimer = undefined;
       if (galleryPaused || reducedMotion || destroyed || document.hidden) return;
-      scrollToSlide((activeIndex + 1) % featuredItems.length, true);
+      scrollToSlide((activeIndex + 1) % heroSlideCount, true);
       // THE lifecycle fix (Follow-up task 2 §5): re-queue after every
       // automatic advance so the normal cadence is exactly 4s forever.
       queueGalleryRotation();
@@ -661,11 +675,11 @@
   }
 
   function handleHeroKeydown(event: KeyboardEvent) {
-    if (!featuredItems.length) return;
-    if (event.key === 'ArrowRight') { event.preventDefault(); manualHeroNav((activeIndex + 1) % featuredItems.length); }
-    else if (event.key === 'ArrowLeft') { event.preventDefault(); manualHeroNav((activeIndex - 1 + featuredItems.length) % featuredItems.length); }
+    if (!heroSlideCount) return;
+    if (event.key === 'ArrowRight') { event.preventDefault(); manualHeroNav((activeIndex + 1) % heroSlideCount); }
+    else if (event.key === 'ArrowLeft') { event.preventDefault(); manualHeroNav((activeIndex - 1 + heroSlideCount) % heroSlideCount); }
     else if (event.key === 'Home') { event.preventDefault(); manualHeroNav(0); }
-    else if (event.key === 'End') { event.preventDefault(); manualHeroNav(featuredItems.length - 1); }
+    else if (event.key === 'End') { event.preventDefault(); manualHeroNav(heroSlideCount - 1); }
     else if (event.key === ' ') { event.preventDefault(); if (galleryPaused) resumeGallery(); else pauseGallery(); }
   }
 
@@ -846,17 +860,28 @@
             </div>
           </div>
         {/each}
+        {#if adsAllowed}
+          <!-- FIX 2: the sponsored slide — same hero-slide geometry, SPONSORED
+               chip, no Play/See More buttons (tapping the ad opens the ad's
+               own destination, never app navigation). No autoplay audio. -->
+          <div class="hero-slide hero-ad-slide" class:active={activeIndex === heroAdIndex} role="group" aria-label="Sponsored content">
+            <AdSlot placement="hero.slide" nativeHeight={250} variant="hero-slide" />
+          </div>
+        {/if}
       </div>
 
-      {#if featuredItems.length > 1}
+      {#if heroSlideCount > 1}
         <div class="hero-nav">
-          <button class="hero-nav-btn" type="button" aria-label="Previous title" onclick={() => manualHeroNav((activeIndex - 1 + featuredItems.length) % featuredItems.length)}><ArrowLeft size={13} /></button>
+          <button class="hero-nav-btn" type="button" aria-label="Previous title" onclick={() => manualHeroNav((activeIndex - 1 + heroSlideCount) % heroSlideCount)}><ArrowLeft size={13} /></button>
           <div class="hero-dots" role="tablist" aria-label="Choose featured title">
             {#each featuredItems as slide, index}
               <button class:active={index === activeIndex} class="hero-dot" type="button" role="tab" aria-selected={index === activeIndex} aria-label={`Show ${slide.item.title}`} onclick={() => manualHeroNav(index)}></button>
             {/each}
+            {#if adsAllowed}
+              <button class:active={heroAdIndex === activeIndex} class="hero-dot" type="button" role="tab" aria-selected={heroAdIndex === activeIndex} aria-label="Show sponsored content" onclick={() => manualHeroNav(heroAdIndex)}></button>
+            {/if}
           </div>
-          <button class="hero-nav-btn" type="button" aria-label="Next title" onclick={() => manualHeroNav((activeIndex + 1) % featuredItems.length)}><ArrowRight size={13} /></button>
+          <button class="hero-nav-btn" type="button" aria-label="Next title" onclick={() => manualHeroNav((activeIndex + 1) % heroSlideCount)}><ArrowRight size={13} /></button>
         </div>
       {/if}
     </section>
@@ -869,12 +894,6 @@
       </div></div>
     </section>
   {/if}
-
-  <!-- Phase 1 ads: hero.slide — one sponsored card immediately under the
-       hero carousel (same surface treatment, SPONSORED label, lazy). -->
-  <div class="hero-ad-wrap">
-    <AdSlot placement="hero.slide" nativeHeight={250} />
-  </div>
 
   <div class="discover-body">
     {#if errorMessage}<div class="catalog-warning" role="alert">{errorMessage}</div>{/if}
@@ -1078,7 +1097,10 @@
   .hero-dot:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; border-radius: 50%; }
   .hero-dot.active::after { width: 16px; border-radius: 3px; background: var(--color-primary); box-shadow: var(--glow-primary); }
   .hero-fallback { min-height: 50vh; background: var(--color-bg); }
-  .hero-ad-wrap { padding: clamp(12px, 2vw, 20px) clamp(16px, 4vw, 40px); display: flex; justify-content: center; }
+  /* FIX 2: the sponsored hero slide fills the exact same geometry as a
+     normal hero slide (same width, height, scroll-snap). The AdSlot
+     hero-slide variant fills it; the SPONSORED chip sits in the corner. */
+  .hero-ad-slide { background: var(--color-surface, rgba(255, 255, 255, 0.03)); }
 
   /* === BODY === */
   .discover-body { padding: 0 0 40px; }

@@ -140,7 +140,7 @@
     # (or the same-origin proxy). No upstream CDN host is named here any more —
     # if STREAM_MASKING is ever turned off, re-add the media hosts or playback
     # will be CSP-blocked.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.clarity.ms https://bancadeltempoidea.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org https://bancadeltempoidea.org; media-src 'self' https://stream.maveroweb.space; font-src 'self'; connect-src 'self' https://www.clarity.ms https://*.clarity.ms https://stream.maveroweb.space https://ingest.maveroweb.space https://*.supabase.co https://eu.i.posthog.com https://image.tmdb.org https://sub.vdrk.site https://api.theintrodb.org https://bancadeltempoidea.org; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.clarity.ms https://bancadeltempoidea.org https://*.bancadeltempoidea.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https://stream.maveroweb.space; font-src 'self'; connect-src 'self' https://www.clarity.ms https://*.clarity.ms https://stream.maveroweb.space https://ingest.maveroweb.space https://*.supabase.co https://eu.i.posthog.com https://image.tmdb.org https://sub.vdrk.site https://api.theintrodb.org https://bancadeltempoidea.org https://*.bancadeltempoidea.org; frame-src *; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report"
 
 [[headers]]
   for = "/sw.js"

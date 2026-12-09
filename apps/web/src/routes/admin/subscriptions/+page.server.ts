@@ -7,7 +7,7 @@ import { fail } from '@sveltejs/kit';
 import { requireAdmin } from '$lib/server/streaming/admin-auth';
 import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import {
-  listAllSubscriptions,
+  listUsersWithSubscriptions,
   activateSubscription30,
   cancelSubscription,
 } from '$lib/server/ads/ad-service';
@@ -16,8 +16,10 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
   await requireAdmin(locals, { redirectTo: '/admin/subscriptions' });
   const admin = createSupabaseAdminClient();
-  const subscriptions = await listAllSubscriptions(admin);
-  return { subscriptions };
+  // FIX 4: every user appears, LEFT JOINed to their subscription (null when
+  // none) — the owner's own account shows up even with no subscription row.
+  const users = await listUsersWithSubscriptions(admin);
+  return { users };
 };
 
 export const actions: Actions = {
