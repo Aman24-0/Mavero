@@ -61,6 +61,12 @@
   }
 
   let showOverlay = $state(false);
+  // PRELOAD: the iframe is mounted (hidden) shortly after the host page
+  // mounts, so the ad is already painted when the user taps Play/Download.
+  // Without this the user watched a skeleton for ~3s and then saw the ad for
+  // only the remaining 2s of the countdown.
+  let preload = $state(false);
+  let countdownStarted = $state(false);
   let countdown = $state(COUNTDOWN_SECS);
   let canSkip = $state(false);
   let filled = $state(false);
@@ -87,6 +93,7 @@
     measuredHeight = 0;
     closed = false;
     showOverlay = false;
+    countdownStarted = false;
     // Gate 1: ad-free (server-derived, never localStorage).
     if (effectiveAdFree) { onDone(); return; }
     // Gate 2: session cap.
@@ -96,12 +103,29 @@
       if (!adsEnabled || !map.has(placement)) { onDone(); return; }
       // All gates pass — show the overlay.
       showOverlay = true;
-      startCountdown();
       startNoFillTimer();
+      // The countdown starts when the ad has actually painted (see the
+      // message handler). If the preloaded frame already reported filled we
+      // start immediately; otherwise a short grace timer guarantees the panel
+      // never hangs when there is no fill.
+      if (filledLatched) {
+        startCountdownOnce();
+      } else {
+        setTimeout(() => { if (!countdownStarted && !closed) startCountdownOnce(); }, 1200);
+      }
     });
   });
 
+  function startCountdownOnce(): void {
+    // Never run the countdown while the overlay is hidden (the frame preloads
+    // and may report filled long before the user taps Play).
+    if (!showOverlay || countdownStarted || closed) return;
+    countdownStarted = true;
+    startCountdown();
+  }
+
   function startCountdown(): void {
+    if (countdownTimer) return;
     countdownTimer = setInterval(() => {
       countdown -= 1;
       if (countdown <= 0) {
@@ -121,6 +145,8 @@
   }
 
   onMount(() => {
+    // Preload the ad frame so it is already painted when the user taps.
+    const t = setTimeout(() => { preload = true; }, 600);
     messageHandler = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return;
       const d = e.data as Record<string, unknown> | undefined;
@@ -134,7 +160,13 @@
           filled = true;
           measuredHeight = typeof d.height === 'number' ? d.height : 0;
           if (noFillTimer) { clearTimeout(noFillTimer); noFillTimer = null; }
-          bumpSessionCount();
+          if (showOverlay) bumpSessionCount();
+          // Report the verdict from the PARENT (same-origin fetch is far more
+          // reliable than the frame's XHR, which was silently failing and left
+          // the admin status grey forever).
+          void reportVerdict('filled', measuredHeight);
+          // The ad is on screen now — start the 5s countdown.
+          startCountdownOnce();
         }
       } else {
         // FIX 2e: once latched filled, ignore later empty verdicts (native
@@ -147,11 +179,26 @@
       }
     };
     window.addEventListener('message', messageHandler);
+    return () => clearTimeout(t);
   });
+
+  function reportVerdict(status: 'filled' | 'empty', height: number): void {
+    try {
+      void fetch('/api/ads/report', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ placement, status, height }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      /* best effort */
+    }
+  }
 
   function closeImmediately(): void {
     if (closed) return;
     closed = true;
+    if (!filledLatched) reportVerdict('empty', 0);
     cleanup();
     onDone();
   }
@@ -169,10 +216,21 @@
   onDestroy(cleanup);
 </script>
 
-{#if showOverlay && !closed}
+{#if preload && !closed}
+  <!-- Always mounted once preloaded: the iframe must NOT be re-created when the
+       overlay opens, otherwise the ad reloads and the user stares at a
+       skeleton. Hidden (not display:none) so it still lays out and paints. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="interstitial-overlay" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Sponsored content">
+  <div
+    class="interstitial-overlay"
+    class:hidden-overlay={!showOverlay}
+    onclick={(e) => e.stopPropagation()}
+    role="dialog"
+    aria-modal={showOverlay}
+    aria-hidden={!showOverlay}
+    aria-label="Sponsored content"
+  >
     <div class="interstitial-card">
       <span class="ad-chip">SPONSORED</span>
       <!-- FIX 1: the ad container has a fixed height (NATIVE_AD_H = 400px)
@@ -193,7 +251,9 @@
         {/if}
       </div>
       <div class="interstitial-footer">
-        {#if !canSkip}
+        {#if !countdownStarted}
+          <span class="countdown">Loading…</span>
+        {:else if !canSkip}
           <span class="countdown">Skip in {countdown}…</span>
         {:else}
           <button class="skip-btn" onclick={skip}>
@@ -214,6 +274,14 @@
     place-items: center;
     background: rgba(6, 4, 3, 0.82);
     backdrop-filter: blur(6px);
+  }
+  /* Preloaded but not shown: still laid out (so the iframe paints) but
+     invisible and click-through, so it never blocks the page. */
+  .interstitial-overlay.hidden-overlay {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    z-index: -1;
   }
   .interstitial-card {
     position: relative;
