@@ -1,7 +1,13 @@
 <script lang="ts">
   /**
    * /admin/ads — Adsterra ad-slot table + master switch + live status +
-   * diagnostics. Change a key/URL here, no deploy needed.
+   * diagnostics + Test now. Change a key/URL here, no deploy needed.
+   *
+   * FIX B: diagnostics merge sessionStorage entries + DB error rows
+   * (ad_slot_status) — newest first.
+   * FIX C: status dots read from ad_slot_status (loaded on page load).
+   * FIX D: every button shows feedback — :active scale, inline toast (1.5s
+   * fade), busy spinner while the request runs.
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
@@ -10,7 +16,7 @@
   import { unwrapAction } from '$lib/shared/action-response';
   import { invalidateAll } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { ExternalLink, Eye, Pencil, X, RefreshCw, Copy, Trash2 } from 'lucide-svelte';
+  import { ExternalLink, Eye, Pencil, X, RefreshCw, Copy, Trash2, Play, LoaderCircle } from 'lucide-svelte';
   import {
     getCspViolations, clearCspViolations,
     getAdDiagnostics, clearAdDiagnostics,
@@ -20,12 +26,24 @@
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
+  // FIX D: inline toast (fades in 1.5s).
+  let toast = $state('');
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  function showToast(msg: string) {
+    toast = msg;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast = ''; }, 1500);
+  }
   let notice = $state('');
   let errorMsg = $state('');
   $effect(() => {
     if (form?.ok) { notice = form.message ?? ''; errorMsg = ''; }
     else if (form?.message) { errorMsg = form.message; notice = ''; }
   });
+
+  // FIX D: busy state for buttons.
+  let refreshing = $state(false);
+  let copying = $state(false);
 
   // FIX 4a: master switch (optimistic).
   const master = createOptimisticToggle();
@@ -46,7 +64,6 @@
   $effect(() => {
     for (const s of data.slots) toggle.init(s.placement, s.enabled);
   });
-
   async function toggleSlot(placement: string) {
     const current = toggle.states[placement] ?? false;
     await toggle.run(placement, current, async () => {
@@ -59,7 +76,7 @@
     void invalidateAll();
   }
 
-  // FIX 4b: live status lookup (placement → latest status row).
+  // FIX C: live status lookup from DB (loaded on page load).
   function statusFor(placement: string): { status: string; detail: string | null; updated_at: string } | null {
     return data.statuses.find((s) => s.placement === placement) ?? null;
   }
@@ -69,84 +86,115 @@
     return 'none';
   }
 
-  // FIX 1: diagnostics — CSP violations + ad diagnostics (client-side, in-memory).
+  // FIX B: diagnostics — merge sessionStorage + DB error rows.
   let cspViolations = $state<CspViolation[]>([]);
   let adDiagnostics = $state<AdDiagnostic[]>([]);
+  let dbErrors = $state<Array<{ placement: string; detail: string | null; updated_at: string }>>([]);
   function refreshDiagnostics() {
     cspViolations = getCspViolations();
     adDiagnostics = getAdDiagnostics();
+    // DB error rows (ad_slot_status where status = 'error', incl. 'csp').
+    dbErrors = data.statuses.filter((s) => s.status === 'error');
+    showToast('Refreshed');
   }
   onMount(() => { refreshDiagnostics(); });
-  function copyDiagnostics() {
-    const text = JSON.stringify({ cspViolations, adDiagnostics }, null, 2);
-    try { void navigator.clipboard.writeText(text); notice = 'Diagnostics copied to clipboard.'; } catch { errorMsg = 'Clipboard unavailable.'; }
+
+  async function doRefreshAll() {
+    refreshing = true;
+    await invalidateAll();
+    refreshing = false;
+    refreshDiagnostics();
+  }
+
+  async function copyDiagnostics() {
+    copying = true;
+    const text = JSON.stringify({ cspViolations, adDiagnostics, dbErrors }, null, 2);
+    try { await navigator.clipboard.writeText(text); showToast('Copied'); } catch { showToast('Clipboard unavailable'); }
+    copying = false;
   }
   function clearDiagnostics() {
     clearCspViolations();
     clearAdDiagnostics();
     refreshDiagnostics();
+    showToast('Cleared');
+  }
+
+  // FIX B(d): Test now — loads a hidden /ads/frame iframe and reports inline.
+  let testPlacement = $state<string | null>(null);
+  let testResult = $state<string>('');
+  let testBusy = $state(false);
+  function testNow() {
+    const first = data.slots.find((s) => s.enabled);
+    if (!first) { showToast('No enabled slots'); return; }
+    testPlacement = first.placement;
+    testResult = 'Loading…';
+    testBusy = true;
+  }
+  function onTestLoad(e: Event) {
+    const iframe = e.currentTarget as HTMLIFrameElement;
+    injectStartMs = Date.now();
+    startTestPoll(iframe);
+  }
+  let injectStartMs = 0;
+  let testTimer: ReturnType<typeof setInterval> | null = null;
+  let testDeadline: ReturnType<typeof setTimeout> | null = null;
+  function startTestPoll(iframe: HTMLIFrameElement) {
+    const POLL_MS = 400;
+    const DEADLINE_MS = 12000;
+    testTimer = setInterval(() => {
+      try {
+        const doc = iframe.contentDocument;
+        if (doc && doc.body && (doc.body.scrollHeight > 40 || doc.querySelector('iframe, img, ins'))) {
+          testResult = 'Filled — the ad rendered.';
+          testBusy = false;
+          stopTestPoll();
+        }
+      } catch { /* cross-origin */ }
+    }, POLL_MS);
+    testDeadline = setTimeout(() => {
+      stopTestPoll();
+      if (testBusy) { testResult = 'Empty — no fill by 12s.'; testBusy = false; }
+    }, DEADLINE_MS);
+  }
+  function stopTestPoll() {
+    if (testTimer) { clearInterval(testTimer); testTimer = null; }
+    if (testDeadline) { clearTimeout(testDeadline); testDeadline = null; }
   }
 
   // Edit sheet state.
   let editing = $state<{ placement: string; kind: string; slot_key: string; script_url: string; container_id: string; width: string; height: string; enabled: boolean; notes: string } | null>(null);
   let sheetError = $state('');
-
   function startEdit(s: typeof data.slots[number]) {
     editing = {
-      placement: s.placement,
-      kind: s.kind,
-      slot_key: s.slot_key,
-      script_url: s.script_url,
-      container_id: s.container_id ?? '',
-      width: s.width != null ? String(s.width) : '',
-      height: s.height != null ? String(s.height) : '',
-      enabled: s.enabled,
-      notes: s.notes ?? '',
+      placement: s.placement, kind: s.kind, slot_key: s.slot_key, script_url: s.script_url,
+      container_id: s.container_id ?? '', width: s.width != null ? String(s.width) : '',
+      height: s.height != null ? String(s.height) : '', enabled: s.enabled, notes: s.notes ?? '',
     };
     sheetError = '';
   }
   function closeEdit() { editing = null; }
-
   async function saveSlot() {
     if (!editing) return;
     sheetError = '';
     const fd = new FormData();
-    fd.set('placement', editing.placement);
-    fd.set('kind', editing.kind);
-    fd.set('slot_key', editing.slot_key);
-    fd.set('script_url', editing.script_url);
-    fd.set('container_id', editing.container_id);
-    fd.set('width', editing.width);
-    fd.set('height', editing.height);
-    fd.set('enabled', String(editing.enabled));
+    fd.set('placement', editing.placement); fd.set('kind', editing.kind);
+    fd.set('slot_key', editing.slot_key); fd.set('script_url', editing.script_url);
+    fd.set('container_id', editing.container_id); fd.set('width', editing.width);
+    fd.set('height', editing.height); fd.set('enabled', String(editing.enabled));
     fd.set('notes', editing.notes);
     try {
       const res = await fetch('?/update', { method: 'POST', body: fd });
       const { ok, message } = await unwrapAction(res);
-      if (ok) {
-        editing = null;
-        notice = message ?? 'Updated.';
-        void invalidateAll();
-      } else {
-        sheetError = message ?? 'Update failed.';
-      }
-    } catch {
-      sheetError = 'Network error.';
-    }
+      if (ok) { editing = null; notice = message ?? 'Updated.'; void invalidateAll(); }
+      else { sheetError = message ?? 'Update failed.'; }
+    } catch { sheetError = 'Network error.'; }
   }
 
-  // Preview state — renders the slot live in a sandbox card.
   let previewing = $state<string | null>(null);
   function openPreview(placement: string) { previewing = placement; }
   function closePreview() { previewing = null; }
-
-  function maskKey(key: string): string {
-    return key.length > 6 ? `…${key.slice(-6)}` : key;
-  }
-
-  function fmtDate(iso: string): string {
-    try { return new Date(iso).toLocaleString(); } catch { return iso; }
-  }
+  function maskKey(key: string): string { return key.length > 6 ? `…${key.slice(-6)}` : key; }
+  function fmtDate(iso: string): string { try { return new Date(iso).toLocaleString(); } catch { return iso; } }
 </script>
 
 <svelte:head><title>Ads — Mavero Admin</title><meta name="robots" content="noindex,nofollow" /></svelte:head>
@@ -164,20 +212,15 @@
   <div class="mav-status">{data.statusLine}</div>
   {#if notice}<div class="mav-notice">{notice}</div>{/if}
   {#if errorMsg}<div class="mav-error">{errorMsg}</div>{/if}
+  {#if toast}<div class="mav-toast">{toast}</div>{/if}
 
-  <!-- FIX 4a: MASTER ON/OFF switch -->
+  <!-- Master ON/OFF switch -->
   <div class="mav-master-card" class:off={!(master.states['master'] ?? data.adsEnabled)}>
     <div class="mav-master-copy">
       <h2>Ads system</h2>
       <p>{master.states['master'] ?? data.adsEnabled ? 'ON — ads render across the app (Discover, Detail, Hero).' : 'OFF — every AdSlot renders nothing app-wide. No reserved space, no labels.'}</p>
     </div>
-    <button
-      class="mav-tg large"
-      class:on={master.states['master'] ?? data.adsEnabled}
-      disabled={master.inFlight['master']}
-      onclick={toggleMaster}
-      aria-label="Toggle ads system"
-    ></button>
+    <button class="mav-tg large" class:on={master.states['master'] ?? data.adsEnabled} disabled={master.inFlight['master']} onclick={toggleMaster} aria-label="Toggle ads system"></button>
   </div>
 
   <div class="mav-card">
@@ -185,17 +228,14 @@
       <h2>Ad slots</h2>
       <div class="mav-card-actions">
         <span class="mav-sub">{data.slots.length} entries</span>
-        <button class="mav-icon-btn" onclick={() => invalidateAll()} title="Refresh status"><RefreshCw size={14} /></button>
+        <button class="mav-icon-btn {refreshing ? 'busy' : ''}" onclick={doRefreshAll} title="Refresh status" disabled={refreshing}>
+          {#if refreshing}<LoaderCircle size={14} />{:else}<RefreshCw size={14} />{/if}
+        </button>
       </div>
     </div>
     <div class="mav-table">
       <div class="mav-thead">
-        <span>Placement</span>
-        <span>Kind</span>
-        <span>Size</span>
-        <span>Status</span>
-        <span>Enabled</span>
-        <span></span>
+        <span>Placement</span><span>Kind</span><span>Size</span><span>Status</span><span>Enabled</span><span></span>
       </div>
       {#each data.slots as s (s.placement)}
         <div class="mav-trow">
@@ -207,13 +247,7 @@
             <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}</span>
           </span>
           <span>
-            <button
-              class="mav-tg"
-              class:on={toggle.states[s.placement] ?? s.enabled}
-              disabled={toggle.inFlight[s.placement]}
-              onclick={() => toggleSlot(s.placement)}
-              aria-label="Toggle {s.placement}"
-            ></button>
+            <button class="mav-tg" class:on={toggle.states[s.placement] ?? s.enabled} disabled={toggle.inFlight[s.placement]} onclick={() => toggleSlot(s.placement)} aria-label="Toggle {s.placement}"></button>
           </span>
           <span class="mav-tcol-actions">
             <button class="mav-icon-btn" onclick={() => openPreview(s.placement)} title="Preview"><Eye size={15} /></button>
@@ -224,19 +258,33 @@
     </div>
   </div>
 
-  <!-- FIX 1: Diagnostics — CSP violations + ad fill diagnostics -->
+  <!-- Diagnostics — CSP violations + ad fill + DB errors + Test now -->
   <div class="mav-card">
     <div class="mav-card-h">
       <h2>Diagnostics</h2>
       <div class="mav-card-actions">
         <button class="mav-pill small" onclick={refreshDiagnostics}><RefreshCw size={13} /> Refresh</button>
-        <button class="mav-pill small" onclick={copyDiagnostics}><Copy size={13} /> Copy</button>
+        <button class="mav-pill small {copying ? 'busy' : ''}" onclick={copyDiagnostics} disabled={copying}>
+          {#if copying}<LoaderCircle size={13} />{:else}<Copy size={13} />{/if} Copy
+        </button>
         <button class="mav-pill small" onclick={clearDiagnostics}><Trash2 size={13} /> Clear</button>
+        <button class="mav-pill small primary {testBusy ? 'busy' : ''}" onclick={testNow} disabled={testBusy}>
+          {#if testBusy}<LoaderCircle size={13} />{:else}<Play size={13} />{/if} Test now
+        </button>
       </div>
     </div>
-    {#if cspViolations.length === 0 && adDiagnostics.length === 0}
-      <p class="mav-empty-inline">No CSP violations or ad-fill failures captured this session. Browse the app (Discover/Detail) then Refresh.</p>
+
+    {#if testPlacement}
+      <div class="mav-test-section">
+        <p class="mav-test-result">{testResult}</p>
+        <iframe src={`/ads/frame?placement=${encodeURIComponent(testPlacement)}`} width="100%" height="90" scrolling="no" frameborder="0" title="Ad test" onload={onTestLoad}></iframe>
+      </div>
     {/if}
+
+    {#if cspViolations.length === 0 && adDiagnostics.length === 0 && dbErrors.length === 0}
+      <p class="mav-empty-inline">No violations or failures captured. Browse the app (Discover/Detail) or Test now, then Refresh.</p>
+    {/if}
+
     {#if cspViolations.length > 0}
       <div class="mav-diag-section">
         <h3>CSP violations ({cspViolations.length})</h3>
@@ -248,6 +296,7 @@
         </div>
       </div>
     {/if}
+
     {#if adDiagnostics.length > 0}
       <div class="mav-diag-section">
         <h3>Ad fill failures ({adDiagnostics.length})</h3>
@@ -255,6 +304,18 @@
           <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Children</span><span>Duration</span><span>At</span></div>
           {#each adDiagnostics as d}
             <div class="mav-diag-row"><span>{d.placement}</span><span>{d.childrenFound}</span><span class="mav-mono">{d.durationMs}ms</span><span class="mav-mono">{d.at}</span></div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#if dbErrors.length > 0}
+      <div class="mav-diag-section">
+        <h3>Reported errors (DB, {dbErrors.length})</h3>
+        <div class="mav-diag-table">
+          <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Detail</span><span>At</span></div>
+          {#each dbErrors as e}
+            <div class="mav-diag-row"><span>{e.placement}</span><span class="mav-mono">{e.detail ?? '—'}</span><span class="mav-mono">{e.updated_at}</span></div>
           {/each}
         </div>
       </div>
@@ -304,14 +365,14 @@
   </div>
 {/if}
 
-<!-- Preview sheet — renders the slot live (always: admin preview overrides ad-free) -->
+<!-- Preview sheet -->
 {#if previewing}
   <div class="mav-sheet-wrap on" onclick={closePreview}>
     <div class="mav-sheet-bg"></div>
     <div class="mav-sheet" style="width:min(720px,100%);" onclick={(e) => e.stopPropagation()}>
       <div class="mav-sheet-h"><h3>Preview — {previewing}</h3><button type="button" class="mav-icon-btn" onclick={closePreview}><X size={15} /></button></div>
       <div class="mav-sheet-b">
-        <p style="font-size:12px;color:var(--a2-text-muted);margin:0 0 12px;">Live render of this slot as it appears in the app (ads-free gate bypassed for the preview).</p>
+        <p style="font-size:12px;color:var(--a2-text-muted);margin:0 0 12px;">Live render of this slot (ads-free gate bypassed).</p>
         <AdSlot placement={previewing} hasActiveAdFree={false} />
       </div>
     </div>
@@ -322,12 +383,26 @@
   .mav-page-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .mav-lead { font-size: 12.5px; color: var(--a2-text-muted); margin: 0; }
   .mav-page-actions { display: flex; gap: 8px; }
-  .mav-pill { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 11px; background: var(--a2-surface-1); border: 1px solid var(--a2-border-strong); font-size: 12.5px; font-weight: 500; color: var(--a2-text); cursor: pointer; text-decoration: none; transition: background 0.16s, border-color 0.16s; }
+  .mav-pill { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 11px; background: var(--a2-surface-1); border: 1px solid var(--a2-border-strong); font-size: 12.5px; font-weight: 500; color: var(--a2-text); cursor: pointer; text-decoration: none; transition: transform 0.1s, background 0.16s, border-color 0.16s, filter 0.1s; }
   .mav-pill:hover { background: var(--a2-surface-2); }
+  .mav-pill:active { transform: scale(0.97); filter: brightness(1.15); }
   .mav-pill.primary { background: var(--a2-amber); border-color: var(--a2-amber); color: var(--a2-amber-ink); font-weight: 600; }
+  .mav-pill:disabled { opacity: 0.5; cursor: default; }
+  .mav-pill.busy { opacity: 0.6; }
+  .mav-pill.small { height: 30px; padding: 0 10px; font-size: 11px; }
+  .mav-pill.small :global(svg) { animation: none; }
+  .mav-pill.busy :global(svg), .mav-icon-btn.busy :global(svg) { animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .mav-status { font-family: var(--a2-font-mono); font-size: 11px; color: var(--a2-amber); margin: 8px 0; letter-spacing: 0.04em; }
   .mav-notice { padding: 10px 14px; background: var(--a2-green-soft); border: 1px solid var(--a2-green-border); border-radius: 11px; color: var(--a2-green); font-size: 12.5px; margin-bottom: 12px; }
   .mav-error { padding: 10px 14px; background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: 11px; color: var(--a2-red); font-size: 12.5px; margin-bottom: 12px; }
+  /* FIX D: inline toast */
+  .mav-toast { position: sticky; top: 0; z-index: 50; padding: 8px 14px; background: var(--a2-amber); color: var(--a2-amber-ink); border-radius: 11px; font-size: 12px; font-weight: 600; margin-bottom: 12px; animation: toast-in 0.2s ease; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+  .mav-master-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: linear-gradient(135deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-amber); border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; }
+  .mav-master-card.off { border-color: var(--a2-border); opacity: 0.7; }
+  .mav-master-copy h2 { font-size: 15px; font-weight: 650; margin: 0 0 4px; color: var(--a2-text); }
+  .mav-master-copy p { font-size: 12px; color: var(--a2-text-muted); margin: 0; line-height: 1.5; }
   .mav-card { background: linear-gradient(180deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
   .mav-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
   .mav-card-h h2 { font-size: 14px; font-weight: 600; margin: 0; color: var(--a2-text); }
@@ -341,38 +416,38 @@
   .mav-tcol-pl { font-weight: 600; }
   .mav-tcol-kind { font-family: var(--a2-font-mono); font-size: 10px; color: var(--a2-amber); text-transform: uppercase; letter-spacing: 0.08em; }
   .mav-mono { font-family: var(--a2-font-mono); font-size: 11px; color: var(--a2-text-muted); }
-  /* FIX 4a: master switch card */
-  .mav-master-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: linear-gradient(135deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-amber); border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; }
-  .mav-master-card.off { border-color: var(--a2-border); opacity: 0.7; }
-  .mav-master-copy h2 { font-size: 15px; font-weight: 650; margin: 0 0 4px; color: var(--a2-text); }
-  .mav-master-copy p { font-size: 12px; color: var(--a2-text-muted); margin: 0; line-height: 1.5; }
-  .mav-tg.large { width: 52px; height: 30px; }
-  .mav-tg.large::after { width: 22px; height: 22px; top: 4px; left: 4px; }
-  .mav-tg.large.on::after { transform: translateX(22px); }
-  /* FIX 4b: live status dots */
   .mav-status-cell { display: flex; align-items: center; gap: 6px; }
   .mav-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
   .mav-dot.ok { background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, 0.5); }
   .mav-dot.err { background: #f87171; box-shadow: 0 0 6px rgba(248, 113, 113, 0.5); }
   .mav-dot.none { background: rgba(255, 246, 235, 0.15); }
   .mav-status-detail { font-size: 11px; color: var(--a2-text-dim); font-family: var(--a2-font-mono); }
-  /* FIX 1: diagnostics */
+  .mav-tg { width: 38px; height: 22px; border-radius: 99px; background: rgba(255, 246, 235, 0.13); position: relative; flex: 0 0 auto; transition: background 0.18s; border: none; cursor: pointer; }
+  .mav-tg:active { transform: scale(0.95); }
+  .mav-tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
+  .mav-tg.on { background: var(--a2-amber); }
+  .mav-tg.on::after { transform: translateX(16px); }
+  .mav-tg.large { width: 52px; height: 30px; }
+  .mav-tg.large::after { width: 22px; height: 22px; top: 4px; left: 4px; }
+  .mav-tg.large.on::after { transform: translateX(22px); }
+  .mav-tg:disabled { opacity: 0.5; cursor: default; }
+  .mav-tcol-actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .mav-icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--a2-surface-2); border: 1px solid var(--a2-border); color: var(--a2-text-muted); cursor: pointer; transition: transform 0.1s, filter 0.1s, color 0.15s; }
+  .mav-icon-btn:hover { color: var(--a2-text); border-color: var(--a2-border-strong); }
+  .mav-icon-btn:active { transform: scale(0.93); filter: brightness(1.2); }
+  .mav-icon-btn:disabled { opacity: 0.4; cursor: default; }
+  .mav-icon-btn.busy { opacity: 0.6; }
+  /* Diagnostics */
   .mav-empty-inline { font-size: 12px; color: var(--a2-text-dim); margin: 0; padding: 8px 0; }
+  .mav-test-section { margin-bottom: 14px; padding: 12px; background: var(--a2-surface-2); border-radius: 11px; border: 1px solid var(--a2-border); }
+  .mav-test-result { font-size: 12px; font-weight: 600; color: var(--a2-amber); margin: 0 0 8px; }
+  .mav-test-section iframe { width: 100%; border: 0; border-radius: 8px; background: transparent; }
   .mav-diag-section { margin-top: 12px; }
   .mav-diag-section h3 { font-size: 12px; font-weight: 600; margin: 0 0 8px; color: var(--a2-text); }
   .mav-diag-table { display: flex; flex-direction: column; gap: 4px; }
   .mav-diag-row { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr 0.5fr; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--a2-surface-1); border: 1px solid var(--a2-border); font-size: 11px; color: var(--a2-text); }
   .mav-diag-head { font-family: var(--a2-font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--a2-text-dim); }
-  .mav-pill.small { height: 30px; padding: 0 10px; font-size: 11px; }
-  .mav-tcol-date { font-size: 11px; color: var(--a2-text-dim); }
-  .mav-tcol-actions { display: flex; gap: 6px; justify-content: flex-end; }
-  .mav-icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--a2-surface-2); border: 1px solid var(--a2-border); color: var(--a2-text-muted); cursor: pointer; transition: all 0.15s; }
-  .mav-icon-btn:hover { color: var(--a2-text); border-color: var(--a2-border-strong); }
-  .mav-tg { width: 38px; height: 22px; border-radius: 99px; background: rgba(255, 246, 235, 0.13); position: relative; flex: 0 0 auto; transition: background 0.18s; border: none; cursor: pointer; }
-  .mav-tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
-  .mav-tg.on { background: var(--a2-amber); }
-  .mav-tg.on::after { transform: translateX(16px); }
-  .mav-tg:disabled { opacity: 0.5; cursor: default; }
+  /* Sheet */
   .mav-sheet-wrap { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; }
   .mav-sheet-bg { position: absolute; inset: 0; background: rgba(6, 4, 3, 0.74); backdrop-filter: blur(3px); }
   .mav-sheet { position: relative; width: min(540px, 100%); max-height: 86vh; background: var(--a2-glass); border: 1px solid var(--a2-border-strong); border-radius: 20px; backdrop-filter: blur(26px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.95); }

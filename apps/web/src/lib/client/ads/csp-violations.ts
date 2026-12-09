@@ -1,14 +1,11 @@
 /**
- * FIX 1: CSP violation catcher. The owner cannot open DevTools, so the browser
- * itself reports what CSP blocks. This module listens ONCE for
- * `securitypolicyviolation` events and stores the last 20 in memory; the admin
- * Ads page reads them via `getCspViolations()` and renders a Diagnostics card
- * with a Copy button.
+ * FIX 1 + FIX B: CSP violation catcher + ad diagnostics, PERSISTED to
+ * sessionStorage so they survive a full page reload within the same tab.
+ * Each CSP violation is ALSO POSTed to /api/ads/report so the admin page
+ * can read it from the DB (ad_slot_status) — not just the browser.
  *
- * The violations are session-scoped (in-memory) — navigating to /admin/ads
- * after browsing the app shows everything captured this session. No PII is
- * stored (the SecurityPolicyViolationEvent carries only directive, blockedURI,
- * sourceFile, lineNumber — never page content or user data).
+ * No PII is stored (the SecurityPolicyViolationEvent carries only directive,
+ * blockedURI, sourceFile, lineNumber — never page content or user data).
  */
 export type CspViolation = {
   directive: string;
@@ -18,10 +15,36 @@ export type CspViolation = {
   at: string; // ISO timestamp
 };
 
-const MAX_VIOLATIONS = 20;
-let violations: CspViolation[] = [];
+export type AdDiagnostic = {
+  placement: string;
+  scriptUrl: string;
+  containerId: string | null;
+  childrenFound: number;
+  durationMs: number;
+  at: string;
+};
+
+const MAX_ENTRIES = 20;
+const CSP_KEY = 'mavero:ad-csp';
+const DIAG_KEY = 'mavero:ad-diag';
 let listenerInstalled = false;
 
+// ----- sessionStorage helpers (survive a full reload within the tab) -----
+function loadFromSession<T>(key: string): T[] {
+  if (typeof sessionStorage === 'undefined') return [];
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_ENTRIES) : [];
+  } catch { return []; }
+}
+function saveToSession<T>(key: string, entries: T[]): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try { sessionStorage.setItem(key, JSON.stringify(entries.slice(0, MAX_ENTRIES))); } catch { /* */ }
+}
+
+// ----- CSP violations -----
 export function initCspViolationListener(): void {
   if (typeof document === 'undefined' || listenerInstalled) return;
   listenerInstalled = true;
@@ -33,43 +56,50 @@ export function initCspViolationListener(): void {
       lineNumber: event.lineNumber ?? 0,
       at: new Date().toISOString(),
     };
-    violations = [v, ...violations].slice(0, MAX_VIOLATIONS);
+    const existing = loadFromSession<CspViolation>(CSP_KEY);
+    const updated = [v, ...existing].slice(0, MAX_ENTRIES);
+    saveToSession(CSP_KEY, updated);
+    // FIX B(b): also POST to /api/ads/report so the admin can read it from DB.
+    postReport('csp', 'error', `${v.directive} ${v.blockedURI}`);
   });
 }
 
 export function getCspViolations(): CspViolation[] {
-  return violations;
+  return loadFromSession<CspViolation>(CSP_KEY);
 }
 
 export function clearCspViolations(): void {
-  violations = [];
+  if (typeof sessionStorage !== 'undefined') {
+    try { sessionStorage.removeItem(CSP_KEY); } catch { /* */ }
+  }
 }
 
-/**
- * FIX 1c: in-page AdSlot diagnostic. When a slot fails to fill, record
- * { placement, scriptUrl, containerId, childrenFound, durationMs } so the
- * admin Diagnostics card can show it alongside the CSP violations.
- */
-export type AdDiagnostic = {
-  placement: string;
-  scriptUrl: string;
-  containerId: string | null;
-  childrenFound: number;
-  durationMs: number;
-  at: string;
-};
-
-const MAX_DIAGNOSTICS = 20;
-let diagnostics: AdDiagnostic[] = [];
-
+// ----- ad fill diagnostics -----
 export function recordAdDiagnostic(d: AdDiagnostic): void {
-  diagnostics = [d, ...diagnostics].slice(0, MAX_DIAGNOSTICS);
+  const existing = loadFromSession<AdDiagnostic>(DIAG_KEY);
+  const updated = [d, ...existing].slice(0, MAX_ENTRIES);
+  saveToSession(DIAG_KEY, updated);
 }
 
 export function getAdDiagnostics(): AdDiagnostic[] {
-  return diagnostics;
+  return loadFromSession<AdDiagnostic>(DIAG_KEY);
 }
 
 export function clearAdDiagnostics(): void {
-  diagnostics = [];
+  if (typeof sessionStorage !== 'undefined') {
+    try { sessionStorage.removeItem(DIAG_KEY); } catch { /* */ }
+  }
+}
+
+// ----- shared POST reporter (fire-and-forget) -----
+function postReport(placement: string, status: string, detail: string): void {
+  if (typeof fetch === 'undefined') return;
+  try {
+    void fetch('/api/ads/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ placement, status, detail }),
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch { /* must never throw */ }
 }
