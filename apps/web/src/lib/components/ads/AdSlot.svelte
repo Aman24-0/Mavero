@@ -1,62 +1,54 @@
 <script lang="ts">
   /**
    * AdSlot — the single ad-rendering component. Usage:
-   *   <AdSlot placement="discover.between" />
+   *   <AdSlot placement="discover.between" onEmpty={() => …} />
    *
-   * Rendering rules (FIX 1):
-   *   a) data-cfasync="false" on EVERY injected <script> — Cloudflare Rocket
-   *      Loader otherwise defers/breaks Adsterra scripts.
-   *   b) NATIVE = ONE instance per page. Adsterra's native script fills
-   *      document.getElementById(containerId) — a duplicate container id can
-   *      only ever fill ONE slot. A module-level guard reserves the first
-   *      native container_id; any further native mount with the SAME id
-   *      renders nothing (so two native placements never fight).
-   *   c) NO LAYOUT SHIFT while loading (skeleton at the reserved height), but
-   *      an UNFILLED slot collapses to 0px (no empty 250px box) — the most
-   *      visible bug today. The skeleton only shows while the script is in
-   *      flight; once the timeout fires or an error lands, the slot removes
-   *      itself entirely.
-   *   d) LAZY: loads only within ~300px of the viewport (IntersectionObserver).
-   *   e) NATIVE LOOK: app card surface + a small mono "SPONSORED" label.
-   *   f) HARD BLOCKS — renders NOTHING when: the route is /watch/** or
-   *      /admin/**, the user has an active ad-free subscription, the slot is
-   *      disabled/missing, the session cap (3) is hit, or (native only) the
-   *      container_id was already taken by another native slot this page.
-   *   g) TIMEOUT = 15s (Adsterra can take >8s on mobile). Collapse only on a
-   *      real script error OR an empty container AFTER 15s — never collapse
-   *      while the slot is still in view and the script loaded fine.
+   * FIX 3 — fill detection → auto-hide:
+   *   After injecting, poll for REAL content for 12s: an iframe/img/ins/div
+   *   with offsetWidth > 20 && offsetHeight > 10 (ignoring our own injected
+   *   script tag + container div). If no fill by 12s → unmount the whole
+   *   slot (no label, no reserved height, 0px). Never a bare SPONSORED label
+   *   without an ad under it. The `onEmpty` callback fires so the parent
+   *   (e.g. the hero carousel) can remove the slide + its dot.
+   *
+   * FIX 4 — master switch + live status:
+   *   Reads `adsEnabled` from the /api/ads/slots cache. When the master
+   *   switch is OFF, renders nothing (no fetch, no reserved space). Reports
+   *   the outcome (filled/empty/error) to /api/ads/report (fire-and-forget)
+   *   so the admin can see live green/red/grey dots.
+   *
+   * FIX 1 — diagnostics:
+   *   On a no-fill, records { placement, scriptUrl, containerId,
+   *   childrenFound, durationMs } for the admin Diagnostics card. Also
+   *   initialises the CSP violation listener (securitypolicyviolation).
    */
   import { onMount, onDestroy } from 'svelte';
   import { getContext } from 'svelte';
   import { page } from '$app/state';
-  import { getAdSlotsMap, type CachedAdSlot } from '$lib/client/ads/ad-slots-cache';
+  import { getAdSlotsCache, type CachedAdSlot } from '$lib/client/ads/ad-slots-cache';
+  import { initCspViolationListener, recordAdDiagnostic } from '$lib/client/ads/csp-violations';
 
   let {
     placement,
-    /** Optional override; defaults to the server-derived context value. */
     hasActiveAdFree = false,
-    /** Reserved height for native slots when no banner dims exist (px). */
     nativeHeight = 250,
-    /** Hero-slide variant: renders inside the hero carousel geometry. */
     variant = 'card',
+    onEmpty,
   }: {
     placement: string;
     hasActiveAdFree?: boolean;
     nativeHeight?: number;
     variant?: 'card' | 'hero-slide';
+    onEmpty?: () => void;
   } = $props();
 
-  // The ad-free toggle state comes from the SERVER (SSR layout data → root
-  // +layout.svelte setContext), never localStorage.
   const adFreeFromContext = getContext<() => boolean>('mavero:hasActiveAdFree');
   const effectiveAdFree = $derived(hasActiveAdFree || (adFreeFromContext?.() ?? false));
 
-  // --- HARD BLOCKS (f) ---
   const isBlockedRoute = $derived(
     page.url.pathname.startsWith('/watch') || page.url.pathname.startsWith('/admin')
   );
 
-  // Session cap: max 3 display impressions per session.
   const SESSION_CAP = 3;
   const CAP_KEY = 'mavero:ad-impressions';
   function sessionImpressions(): number {
@@ -65,51 +57,46 @@
   }
   function bumpSessionImpressions(): void {
     if (typeof sessionStorage === 'undefined') return;
-    try {
-      sessionStorage.setItem(CAP_KEY, String(sessionImpressions() + 1));
-    } catch { /* must never throw */ }
+    try { sessionStorage.setItem(CAP_KEY, String(sessionImpressions() + 1)); } catch { /* */ }
   }
 
-  // FIX 1b: NATIVE one-per-page guard. The first native slot to mount with a
-  // given container_id wins; any later native mount with the SAME id renders
-  // nothing (Adsterra native = ONE instance per page per container_id).
   const nativeClaimedIds: Set<string> = new Set();
 
   let slot: CachedAdSlot | null = $state(null);
+  let adsEnabled = $state(true);
   let loading = $state(true);
   let collapsed = $state(false);
-  let nativeBlocked = $state(false); // container_id already taken
-  let visible = $state(false); // IO: within ~300px of viewport
-  let scriptLoaded = $state(false); // script onerror/onload
+  let nativeBlocked = $state(false);
+  let visible = $state(false);
   let containerEl: HTMLDivElement | undefined = $state(undefined);
   let injected: HTMLScriptElement | null = null;
   let injectedContainer: HTMLDivElement | null = null;
   let io: IntersectionObserver | null = null;
-  let loadTimeout: ReturnType<typeof setTimeout> | null = null;
+  let fillTimer: ReturnType<typeof setInterval> | null = null;
+  let fillDeadline: ReturnType<typeof setTimeout> | null = null;
+  let injectStartMs = 0;
 
-  // The reserved height (no layout shift while loading). Banner dims win.
   const reservedHeight = $derived.by(() => {
     const s = slot;
     return s && s.height !== null && s.height > 0 ? s.height : nativeHeight;
   });
 
-  // Whether this slot is allowed to render at all.
   const allowed = $derived(
-    !loading && !isBlockedRoute && !effectiveAdFree && Boolean(slot) && !nativeBlocked &&
+    !loading && adsEnabled && !isBlockedRoute && !effectiveAdFree && Boolean(slot) && !nativeBlocked &&
     sessionImpressions() < SESSION_CAP
   );
 
   onMount(() => {
+    initCspViolationListener();
     if (isBlockedRoute || effectiveAdFree) {
       loading = false;
       return;
     }
-    void getAdSlotsMap().then((map) => {
+    void getAdSlotsCache().then(({ map, adsEnabled: enabled }) => {
+      adsEnabled = enabled;
       slot = map.get(placement) ?? null;
       loading = false;
-      if (!slot) return;
-      // FIX 1b: native one-per-page — claim the container_id; if already
-      // claimed, this slot renders nothing.
+      if (!enabled || !slot) return;
       if (slot.kind === 'native' && slot.container_id) {
         if (nativeClaimedIds.has(slot.container_id)) {
           nativeBlocked = true;
@@ -117,7 +104,7 @@
         }
         nativeClaimedIds.add(slot.container_id);
       }
-      if (sessionImpressions() >= SESSION_CAP) { collapsed = true; return; }
+      if (sessionImpressions() >= SESSION_CAP) { collapse('empty'); return; }
       setupIntersection();
     });
   });
@@ -144,15 +131,10 @@
     if (containerEl) io.observe(containerEl);
   }
 
-  /**
-   * Imperatively inject the ad script. Svelte does NOT execute <script> from
-   * {@html}, so the nodes are created by hand. FIX 1a: data-cfasync="false"
-   * on every injected script. FIX 1g: 15s timeout, collapse only on error or
-   * an empty container after 15s.
-   */
   async function injectAd(): Promise<void> {
     if (!slot || !containerEl) return;
-    if (sessionImpressions() >= SESSION_CAP) { collapsed = true; return; }
+    if (sessionImpressions() >= SESSION_CAP) { collapse('empty'); return; }
+    injectStartMs = Date.now();
     try {
       if (slot.kind === 'banner') {
         (window as unknown as Record<string, unknown>).atOptions = {
@@ -171,36 +153,113 @@
       injected = document.createElement('script');
       injected.type = 'text/javascript';
       injected.async = true;
-      // FIX 1a: Cloudflare Rocket Loader must NOT defer the ad script.
       injected.setAttribute('data-cfasync', 'false');
       injected.src = slot.script_url;
-      injected.onerror = () => { collapsed = true; };
-      injected.onload = () => { scriptLoaded = true; };
+      injected.onerror = () => { collapse('error'); };
       containerEl.appendChild(injected);
       bumpSessionImpressions();
-      // FIX 1g: 15s timeout. Collapse ONLY if the container is still empty
-      // (no child content beyond what we injected) AND the script reported an
-      // error or never loaded. A loaded script with content stays.
-      loadTimeout = setTimeout(() => {
-        if (collapsed) return;
-        if (!containerEl) return;
-        const ownNodes = (injectedContainer ? 1 : 0) + 1; // container + script
-        const hasContent = containerEl.children.length > ownNodes ||
-          (injectedContainer && injectedContainer.children.length > 0);
-        if (!hasContent) collapsed = true;
-      }, 15000);
+      startFillPoll();
     } catch {
-      collapsed = true;
+      collapse('error');
     }
   }
 
+  /**
+   * FIX 3: poll for REAL content every 500ms for 12s. Fill = an
+   * iframe/img/ins/div (NOT our injected script or container div) with
+   * offsetWidth > 20 && offsetHeight > 10. On fill → report 'filled' +
+   * stop polling. On no fill by 12s → collapse('empty').
+   */
+  function startFillPoll(): void {
+    const POLL_MS = 500;
+    const DEADLINE_MS = 12000;
+    fillTimer = setInterval(() => {
+      if (hasFill()) {
+        report('filled', Date.now() - injectStartMs);
+        stopFillPoll();
+      }
+    }, POLL_MS);
+    fillDeadline = setTimeout(() => {
+      stopFillPoll();
+      if (!collapsed) collapse('empty');
+    }, DEADLINE_MS);
+  }
+
+  function hasFill(): boolean {
+    if (!containerEl) return false;
+    // Scan the container + the native sub-container for real ad content.
+    const roots = [containerEl];
+    if (injectedContainer) roots.push(injectedContainer);
+    for (const root of roots) {
+      const els = root.querySelectorAll('iframe, img, ins, div, video, canvas');
+      for (const el of els) {
+        // Skip our own injected nodes.
+        if (el === injected || el === injectedContainer) continue;
+        const w = (el as HTMLElement).offsetWidth;
+        const h = (el as HTMLElement).offsetHeight;
+        if (w > 20 && h > 10) return true;
+      }
+    }
+    return false;
+  }
+
+  function stopFillPoll(): void {
+    if (fillTimer) { clearInterval(fillTimer); fillTimer = null; }
+    if (fillDeadline) { clearTimeout(fillDeadline); fillDeadline = null; }
+  }
+
+  /**
+   * Collapse the slot (unmount). Reports the outcome + records a diagnostic
+   * for the admin Diagnostics card, then fires onEmpty so the parent can
+   * remove the slide/dot.
+   */
+  function collapse(reason: 'empty' | 'error'): void {
+    if (collapsed) return;
+    collapsed = true;
+    stopFillPoll();
+    const durationMs = Date.now() - injectStartMs;
+    const childrenFound = containerEl ? countAdChildren() : 0;
+    report(reason === 'error' ? 'error' : 'empty', durationMs);
+    recordAdDiagnostic({
+      placement,
+      scriptUrl: slot?.script_url ?? '',
+      containerId: slot?.container_id ?? null,
+      childrenFound,
+      durationMs,
+      at: new Date().toISOString(),
+    });
+    onEmpty?.();
+  }
+
+  function countAdChildren(): number {
+    if (!containerEl) return 0;
+    let n = 0;
+    const els = containerEl.querySelectorAll('iframe, img, ins, div, video, canvas');
+    for (const el of els) {
+      if (el === injected || el === injectedContainer) continue;
+      n++;
+    }
+    return n;
+  }
+
+  /** Fire-and-forget POST to /api/ads/report. Never throws, never awaited. */
+  function report(status: 'filled' | 'empty' | 'error', durationMs: number): void {
+    if (typeof fetch === 'undefined') return;
+    try {
+      void fetch('/api/ads/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ placement, status, durationMs }),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch { /* must never throw */ }
+  }
+
   function cleanup(): void {
-    if (loadTimeout) { clearTimeout(loadTimeout); loadTimeout = null; }
+    stopFillPoll();
     if (io) { io.disconnect(); io = null; }
     if (injected) { try { injected.remove(); } catch { /* */ } injected = null; }
     if (injectedContainer) { try { injectedContainer.remove(); } catch { /**/ } injectedContainer = null; }
-    // Release the native container_id claim so a re-mount (navigation back)
-    // can claim it again.
     if (slot?.kind === 'native' && slot.container_id) {
       nativeClaimedIds.delete(slot.container_id);
     }
@@ -228,10 +287,6 @@
 {/if}
 
 <style>
-  /* The ad sits inside the app's own card — same radius, same surface colour,
-     never a bare network box. The skeleton reserves the exact height while
-     the script is in flight (zero layout shift); an unfilled slot collapses
-     to nothing (the whole element unmounts) — never a 250px empty box. */
   .ad-slot {
     position: relative;
     display: flex;
@@ -244,7 +299,6 @@
   }
   .ad-slot.banner { max-width: 728px; width: 100%; }
   .ad-slot.native { max-width: 100%; }
-  /* Hero-slide variant: fills the hero carousel slide geometry exactly. */
   .ad-slot.hero-slide {
     max-width: 100%;
     width: 100%;

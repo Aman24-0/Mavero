@@ -51,6 +51,59 @@ function throwAdError(label: string, error: unknown): never {
   throw new Error(`${label}: ${msg}`);
 }
 
+// ----- ad_settings: the master on/off switch (singleton id=1) -----
+
+export async function getAdsEnabled(client: SupabaseClient): Promise<boolean> {
+  const { data, error } = await client
+    .from('ad_settings')
+    .select('ads_enabled')
+    .eq('id', 1)
+    .maybeSingle();
+  if (error || !data) return true; // fail-open: ads ON when the row is missing
+  return Boolean(data.ads_enabled);
+}
+
+export async function setAdsEnabled(admin: SupabaseAdminClient, enabled: boolean): Promise<boolean> {
+  const { error } = await admin
+    .from('ad_settings')
+    .upsert({ id: 1, ads_enabled: enabled, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+  if (error) throwAdError('Set ads_enabled', error);
+  return enabled;
+}
+
+// ----- ad_slot_status: live fill outcome per placement -----
+
+export type AdSlotStatusRow = {
+  placement: string;
+  status: string;
+  detail: string | null;
+  updated_at: string;
+};
+
+export async function listSlotStatuses(admin: SupabaseAdminClient): Promise<AdSlotStatusRow[]> {
+  const { data, error } = await admin
+    .from('ad_slot_status')
+    .select('*')
+    .order('updated_at', { ascending: false });
+  if (error) throwAdError('List slot statuses', error);
+  return (data ?? []) as AdSlotStatusRow[];
+}
+
+export async function reportSlotStatus(
+  admin: SupabaseAdminClient,
+  placement: string,
+  status: string,
+  detail: string | null,
+): Promise<void> {
+  const { error } = await admin
+    .from('ad_slot_status')
+    .upsert(
+      { placement, status, detail, updated_at: new Date().toISOString() },
+      { onConflict: 'placement' },
+    );
+  if (error) throwAdError('Report slot status', error);
+}
+
 // ----- ad_slots: public read (anon/authenticated, RLS-gated to enabled) -----
 
 export async function listEnabledAdSlots(client: SupabaseClient): Promise<PublicAdSlot[]> {

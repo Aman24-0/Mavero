@@ -12,8 +12,11 @@
   // sponsored slide (+ its indicator dot) is added to the carousel. The
   // toggle state comes from the server (root layout setContext), so an
   // ad-free user gets the normal carousel with NO extra empty slide.
+  // FIX 3c: if the sponsored slide does not fill, heroAdEmpty flips and the
+  // slide + its dot are removed — the carousel keeps its normal slide count.
   const adFreeCtx = getContext<() => boolean>('mavero:hasActiveAdFree');
   const adsAllowed = $derived(!(adFreeCtx?.() ?? false));
+  let heroAdEmpty = $state(false);
   // Technical SEO remediation: the canonical host is the FIXED production
   // origin — never the request's origin (forged Host headers / deployment
   // subdomains must not self-canonicalize). `/` and `/discover` render the
@@ -566,8 +569,9 @@
   // Reset activeIndex if it's out of bounds after featuredItems changes.
   let activeIndex = $state(0);
   // FIX 2: the carousel's total slide count = featured items + 1 sponsored
-  // slide (only when ads are allowed). Every rotation/nav/dot uses this.
-  let heroSlideCount = $derived(featuredItems.length + (adsAllowed ? 1 : 0));
+  // slide (only when ads are allowed AND the ad hasn't been emptied). Every
+  // rotation/nav/dot uses this.
+  let heroSlideCount = $derived(featuredItems.length + (adsAllowed && !heroAdEmpty ? 1 : 0));
   // The sponsored slide sits at index === featuredItems.length (the last).
   let heroAdIndex = $derived(featuredItems.length);
   let activeHero = $derived(activeIndex < featuredItems.length ? featuredItems[activeIndex] : undefined);
@@ -860,12 +864,14 @@
             </div>
           </div>
         {/each}
-        {#if adsAllowed}
+        {#if adsAllowed && !heroAdEmpty}
           <!-- FIX 2: the sponsored slide — same hero-slide geometry, SPONSORED
                chip, no Play/See More buttons (tapping the ad opens the ad's
-               own destination, never app navigation). No autoplay audio. -->
+               own destination, never app navigation). No autoplay audio.
+               FIX 3c: if the slot does not fill, onEmpty flips heroAdEmpty →
+               the slide + its dot are removed, carousel keeps normal count. -->
           <div class="hero-slide hero-ad-slide" class:active={activeIndex === heroAdIndex} role="group" aria-label="Sponsored content">
-            <AdSlot placement="hero.slide" nativeHeight={250} variant="hero-slide" />
+            <AdSlot placement="hero.slide" nativeHeight={250} variant="hero-slide" onEmpty={() => { heroAdEmpty = true; if (activeIndex >= heroSlideCount) manualHeroNav(0); }} />
           </div>
         {/if}
       </div>
@@ -877,7 +883,7 @@
             {#each featuredItems as slide, index}
               <button class:active={index === activeIndex} class="hero-dot" type="button" role="tab" aria-selected={index === activeIndex} aria-label={`Show ${slide.item.title}`} onclick={() => manualHeroNav(index)}></button>
             {/each}
-            {#if adsAllowed}
+            {#if adsAllowed && !heroAdEmpty}
               <button class:active={heroAdIndex === activeIndex} class="hero-dot" type="button" role="tab" aria-selected={heroAdIndex === activeIndex} aria-label="Show sponsored content" onclick={() => manualHeroNav(heroAdIndex)}></button>
             {/if}
           </div>

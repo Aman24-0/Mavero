@@ -2224,6 +2224,47 @@ export type Database = {
         }
         Relationships: []
       }
+      // Added by 20261211000000_ad_settings_and_status.sql (master switch + status).
+      ad_settings: {
+        Row: {
+          id: number
+          ads_enabled: boolean
+          updated_at: string
+        }
+        Insert: {
+          id?: number
+          ads_enabled?: boolean
+          updated_at?: string
+        }
+        Update: {
+          id?: number
+          ads_enabled?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      // Added by 20261211000000_ad_settings_and_status.sql (live status).
+      ad_slot_status: {
+        Row: {
+          placement: string
+          status: string
+          detail: string | null
+          updated_at: string
+        }
+        Insert: {
+          placement: string
+          status: string
+          detail?: string | null
+          updated_at?: string
+        }
+        Update: {
+          placement?: string
+          status?: string
+          detail?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       // Added by 20260915000000_download_providers.sql.

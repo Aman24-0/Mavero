@@ -1,26 +1,51 @@
 /**
- * /admin/ads — Adsterra ad-slot management.
+ * /admin/ads — Adsterra ad-slot management + master switch + live status.
  * The whole point: change a key/URL without a deploy. Service-role writes;
  * the public /api/ads/slots endpoint reads enabled rows (RLS-gated).
  */
 import { fail } from '@sveltejs/kit';
 import { requireAdmin } from '$lib/server/streaming/admin-auth';
 import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
-import { listAllAdSlots, updateAdSlot, type AdSlotRow } from '$lib/server/ads/ad-service';
+import {
+  listAllAdSlots,
+  updateAdSlot,
+  setAdsEnabled,
+  getAdsEnabled,
+  listSlotStatuses,
+  type AdSlotRow,
+} from '$lib/server/ads/ad-service';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
   await requireAdmin(locals, { redirectTo: '/admin/ads' });
   const admin = createSupabaseAdminClient();
-  const slots = await listAllAdSlots(admin);
+  const [slots, adsEnabled, statuses] = await Promise.all([
+    listAllAdSlots(admin),
+    getAdsEnabled(admin),
+    listSlotStatuses(admin),
+  ]);
   const enabledCount = slots.filter((s) => s.enabled).length;
   return {
     slots,
+    adsEnabled,
+    statuses,
     statusLine: `${enabledCount} slot${enabledCount === 1 ? '' : 's'} enabled · Adsterra · Movies category`,
   };
 };
 
 export const actions: Actions = {
+  toggleMaster: async ({ request, locals }) => {
+    await requireAdmin(locals, { redirectTo: '/admin/ads' });
+    const admin = createSupabaseAdminClient();
+    const form = await request.formData();
+    const enabled = form.get('ads_enabled') === 'true';
+    try {
+      await setAdsEnabled(admin, enabled);
+      return { ok: true, message: `Ads system ${enabled ? 'ON' : 'OFF'}.` };
+    } catch (error) {
+      return fail(400, { message: error instanceof Error ? error.message : 'Unable to toggle master switch.' });
+    }
+  },
   update: async ({ request, locals }) => {
     await requireAdmin(locals, { redirectTo: '/admin/ads' });
     const admin = createSupabaseAdminClient();

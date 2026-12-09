@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * /admin/ads — Adsterra ad-slot table + edit sheet + live preview.
-   * Change a key/URL here, no deploy needed.
+   * /admin/ads — Adsterra ad-slot table + master switch + live status +
+   * diagnostics. Change a key/URL here, no deploy needed.
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
@@ -9,7 +9,13 @@
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
   import { invalidateAll } from '$app/navigation';
-  import { ExternalLink, Eye, Pencil, X } from 'lucide-svelte';
+  import { onMount } from 'svelte';
+  import { ExternalLink, Eye, Pencil, X, RefreshCw, Copy, Trash2 } from 'lucide-svelte';
+  import {
+    getCspViolations, clearCspViolations,
+    getAdDiagnostics, clearAdDiagnostics,
+    type CspViolation, type AdDiagnostic,
+  } from '$lib/client/ads/csp-violations';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -21,7 +27,21 @@
     else if (form?.message) { errorMsg = form.message; notice = ''; }
   });
 
-  // Optimistic enable/disable toggle (shared helper).
+  // FIX 4a: master switch (optimistic).
+  const master = createOptimisticToggle();
+  $effect(() => { master.init('master', data.adsEnabled); });
+  async function toggleMaster() {
+    const current = master.states['master'] ?? false;
+    await master.run('master', current, async () => {
+      const fd = new FormData();
+      fd.set('ads_enabled', String(!current));
+      const res = await fetch('?/toggleMaster', { method: 'POST', body: fd });
+      return unwrapAction(res);
+    });
+    void invalidateAll();
+  }
+
+  // Per-slot enable/disable toggle (optimistic).
   const toggle = createOptimisticToggle();
   $effect(() => {
     for (const s of data.slots) toggle.init(s.placement, s.enabled);
@@ -36,8 +56,35 @@
       const res = await fetch('?/toggle', { method: 'POST', body: fd });
       return unwrapAction(res);
     });
-    // Refresh the status line + table (non-blocking).
     void invalidateAll();
+  }
+
+  // FIX 4b: live status lookup (placement → latest status row).
+  function statusFor(placement: string): { status: string; detail: string | null; updated_at: string } | null {
+    return data.statuses.find((s) => s.placement === placement) ?? null;
+  }
+  function statusDot(status: string | null | undefined): 'ok' | 'err' | 'none' {
+    if (status === 'filled') return 'ok';
+    if (status === 'empty' || status === 'error') return 'err';
+    return 'none';
+  }
+
+  // FIX 1: diagnostics — CSP violations + ad diagnostics (client-side, in-memory).
+  let cspViolations = $state<CspViolation[]>([]);
+  let adDiagnostics = $state<AdDiagnostic[]>([]);
+  function refreshDiagnostics() {
+    cspViolations = getCspViolations();
+    adDiagnostics = getAdDiagnostics();
+  }
+  onMount(() => { refreshDiagnostics(); });
+  function copyDiagnostics() {
+    const text = JSON.stringify({ cspViolations, adDiagnostics }, null, 2);
+    try { void navigator.clipboard.writeText(text); notice = 'Diagnostics copied to clipboard.'; } catch { errorMsg = 'Clipboard unavailable.'; }
+  }
+  function clearDiagnostics() {
+    clearCspViolations();
+    clearAdDiagnostics();
+    refreshDiagnostics();
   }
 
   // Edit sheet state.
@@ -118,25 +165,47 @@
   {#if notice}<div class="mav-notice">{notice}</div>{/if}
   {#if errorMsg}<div class="mav-error">{errorMsg}</div>{/if}
 
+  <!-- FIX 4a: MASTER ON/OFF switch -->
+  <div class="mav-master-card" class:off={!(master.states['master'] ?? data.adsEnabled)}>
+    <div class="mav-master-copy">
+      <h2>Ads system</h2>
+      <p>{master.states['master'] ?? data.adsEnabled ? 'ON — ads render across the app (Discover, Detail, Hero).' : 'OFF — every AdSlot renders nothing app-wide. No reserved space, no labels.'}</p>
+    </div>
+    <button
+      class="mav-tg large"
+      class:on={master.states['master'] ?? data.adsEnabled}
+      disabled={master.inFlight['master']}
+      onclick={toggleMaster}
+      aria-label="Toggle ads system"
+    ></button>
+  </div>
+
   <div class="mav-card">
     <div class="mav-card-h">
       <h2>Ad slots</h2>
-      <span class="mav-sub">{data.slots.length} entries</span>
+      <div class="mav-card-actions">
+        <span class="mav-sub">{data.slots.length} entries</span>
+        <button class="mav-icon-btn" onclick={() => invalidateAll()} title="Refresh status"><RefreshCw size={14} /></button>
+      </div>
     </div>
     <div class="mav-table">
       <div class="mav-thead">
         <span>Placement</span>
         <span>Kind</span>
-        <span>Key</span>
+        <span>Size</span>
+        <span>Status</span>
         <span>Enabled</span>
-        <span>Updated</span>
         <span></span>
       </div>
       {#each data.slots as s (s.placement)}
         <div class="mav-trow">
           <span class="mav-tcol-pl">{s.placement}</span>
           <span class="mav-tcol-kind">{s.kind}</span>
-          <span class="mav-mono">{maskKey(s.slot_key)}</span>
+          <span class="mav-mono">{s.width && s.height ? `${s.width}×${s.height}` : 'native'}</span>
+          <span class="mav-status-cell">
+            <span class="mav-dot {statusDot(statusFor(s.placement)?.status)}" title={statusFor(s.placement)?.detail ?? 'not tested'}></span>
+            <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}</span>
+          </span>
           <span>
             <button
               class="mav-tg"
@@ -146,7 +215,6 @@
               aria-label="Toggle {s.placement}"
             ></button>
           </span>
-          <span class="mav-tcol-date">{fmtDate(s.updated_at)}</span>
           <span class="mav-tcol-actions">
             <button class="mav-icon-btn" onclick={() => openPreview(s.placement)} title="Preview"><Eye size={15} /></button>
             <button class="mav-icon-btn" onclick={() => startEdit(s)} title="Edit"><Pencil size={15} /></button>
@@ -154,6 +222,43 @@
         </div>
       {/each}
     </div>
+  </div>
+
+  <!-- FIX 1: Diagnostics — CSP violations + ad fill diagnostics -->
+  <div class="mav-card">
+    <div class="mav-card-h">
+      <h2>Diagnostics</h2>
+      <div class="mav-card-actions">
+        <button class="mav-pill small" onclick={refreshDiagnostics}><RefreshCw size={13} /> Refresh</button>
+        <button class="mav-pill small" onclick={copyDiagnostics}><Copy size={13} /> Copy</button>
+        <button class="mav-pill small" onclick={clearDiagnostics}><Trash2 size={13} /> Clear</button>
+      </div>
+    </div>
+    {#if cspViolations.length === 0 && adDiagnostics.length === 0}
+      <p class="mav-empty-inline">No CSP violations or ad-fill failures captured this session. Browse the app (Discover/Detail) then Refresh.</p>
+    {/if}
+    {#if cspViolations.length > 0}
+      <div class="mav-diag-section">
+        <h3>CSP violations ({cspViolations.length})</h3>
+        <div class="mav-diag-table">
+          <div class="mav-diag-row mav-diag-head"><span>Directive</span><span>Blocked URI</span><span>Source</span><span>Line</span></div>
+          {#each cspViolations as v}
+            <div class="mav-diag-row"><span class="mav-mono">{v.directive}</span><span class="mav-mono">{v.blockedURI}</span><span class="mav-mono">{v.sourceFile}</span><span>{v.lineNumber}</span></div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    {#if adDiagnostics.length > 0}
+      <div class="mav-diag-section">
+        <h3>Ad fill failures ({adDiagnostics.length})</h3>
+        <div class="mav-diag-table">
+          <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Children</span><span>Duration</span><span>At</span></div>
+          {#each adDiagnostics as d}
+            <div class="mav-diag-row"><span>{d.placement}</span><span>{d.childrenFound}</span><span class="mav-mono">{d.durationMs}ms</span><span class="mav-mono">{d.at}</span></div>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </div>
 </AdminAppShell>
 
@@ -223,18 +328,42 @@
   .mav-status { font-family: var(--a2-font-mono); font-size: 11px; color: var(--a2-amber); margin: 8px 0; letter-spacing: 0.04em; }
   .mav-notice { padding: 10px 14px; background: var(--a2-green-soft); border: 1px solid var(--a2-green-border); border-radius: 11px; color: var(--a2-green); font-size: 12.5px; margin-bottom: 12px; }
   .mav-error { padding: 10px 14px; background: var(--a2-red-soft); border: 1px solid var(--a2-red-border); border-radius: 11px; color: var(--a2-red); font-size: 12.5px; margin-bottom: 12px; }
-  .mav-card { background: linear-gradient(180deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-border); border-radius: 16px; padding: 16px; }
+  .mav-card { background: linear-gradient(180deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
   .mav-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
   .mav-card-h h2 { font-size: 14px; font-weight: 600; margin: 0; color: var(--a2-text); }
+  .mav-card-actions { display: flex; align-items: center; gap: 8px; }
   .mav-sub { font-size: 11.5px; color: var(--a2-text-dim); }
   .mav-table { display: flex; flex-direction: column; gap: 6px; }
-  .mav-thead, .mav-trow { display: grid; grid-template-columns: 1.4fr 0.7fr 1fr 0.6fr 1.2fr 0.8fr; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 11px; }
+  .mav-thead, .mav-trow { display: grid; grid-template-columns: 1.4fr 0.6fr 0.7fr 0.8fr 0.5fr 0.7fr; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 11px; }
   .mav-thead { font-family: var(--a2-font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--a2-text-dim); }
   .mav-trow { background: var(--a2-surface-1); border: 1px solid var(--a2-border); font-size: 12.5px; color: var(--a2-text); }
   .mav-trow:hover { border-color: var(--a2-border-strong); background: var(--a2-surface-2); }
   .mav-tcol-pl { font-weight: 600; }
   .mav-tcol-kind { font-family: var(--a2-font-mono); font-size: 10px; color: var(--a2-amber); text-transform: uppercase; letter-spacing: 0.08em; }
   .mav-mono { font-family: var(--a2-font-mono); font-size: 11px; color: var(--a2-text-muted); }
+  /* FIX 4a: master switch card */
+  .mav-master-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: linear-gradient(135deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-amber); border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; }
+  .mav-master-card.off { border-color: var(--a2-border); opacity: 0.7; }
+  .mav-master-copy h2 { font-size: 15px; font-weight: 650; margin: 0 0 4px; color: var(--a2-text); }
+  .mav-master-copy p { font-size: 12px; color: var(--a2-text-muted); margin: 0; line-height: 1.5; }
+  .mav-tg.large { width: 52px; height: 30px; }
+  .mav-tg.large::after { width: 22px; height: 22px; top: 4px; left: 4px; }
+  .mav-tg.large.on::after { transform: translateX(22px); }
+  /* FIX 4b: live status dots */
+  .mav-status-cell { display: flex; align-items: center; gap: 6px; }
+  .mav-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .mav-dot.ok { background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, 0.5); }
+  .mav-dot.err { background: #f87171; box-shadow: 0 0 6px rgba(248, 113, 113, 0.5); }
+  .mav-dot.none { background: rgba(255, 246, 235, 0.15); }
+  .mav-status-detail { font-size: 11px; color: var(--a2-text-dim); font-family: var(--a2-font-mono); }
+  /* FIX 1: diagnostics */
+  .mav-empty-inline { font-size: 12px; color: var(--a2-text-dim); margin: 0; padding: 8px 0; }
+  .mav-diag-section { margin-top: 12px; }
+  .mav-diag-section h3 { font-size: 12px; font-weight: 600; margin: 0 0 8px; color: var(--a2-text); }
+  .mav-diag-table { display: flex; flex-direction: column; gap: 4px; }
+  .mav-diag-row { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr 0.5fr; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--a2-surface-1); border: 1px solid var(--a2-border); font-size: 11px; color: var(--a2-text); }
+  .mav-diag-head { font-family: var(--a2-font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--a2-text-dim); }
+  .mav-pill.small { height: 30px; padding: 0 10px; font-size: 11px; }
   .mav-tcol-date { font-size: 11px; color: var(--a2-text-dim); }
   .mav-tcol-actions { display: flex; gap: 6px; justify-content: flex-end; }
   .mav-icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--a2-surface-2); border: 1px solid var(--a2-border); color: var(--a2-text-muted); cursor: pointer; transition: all 0.15s; }
