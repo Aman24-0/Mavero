@@ -443,6 +443,15 @@
   // Player UI V2 (Part 1, Phase 3B): validated intro segments (SECONDS) for
   // the current media + the active Skip Intro target derived from the playhead.
   let introSegments: IntroSegment[] = [];
+  // FIX 2: validated outro/credits segments (SECONDS) from TheIntroDB's
+  // `credits` array — fetched + cached ALONGSIDE the intro segments (same
+  // lookup, same gating). When the playhead is inside an outro window the
+  // skip control labels itself "Skip Outro" and seeks to the END of the media
+  // so the episode finishes and the next-episode flow takes over.
+  let outroSegments: IntroSegment[] = [];
+  /** FIX 2: heuristic outro window length (seconds from the media end) used
+   *  when TheIntroDB returns NO credits marker for a title. Named, not magic. */
+  const OUTRO_TAIL_SECONDS = 90;
   let introKey = '';
   // Player V2 corrections (Phase 2C): Skip Intro feature-state distinction —
   // 'waiting-duration' until the ACTUAL media duration is known (the lookup
@@ -812,6 +821,24 @@
   // verified segment containing the playhead (position-based, playing or
   // paused); the button renders only for it.
   $: activeSkipSegment = introSegments.find((segment) => currentTime >= segment.startSec && currentTime < segment.endSec - 0.25) ?? null;
+  // FIX 2: the outro/credits action. A real TheIntroDB credits segment
+  // containing the playhead wins; when TheIntroDB has NO outro marker for the
+  // title (outroSegments.length === 0) the final OUTRO_TAIL_SECONDS of the
+  // media are the outro window (heuristic fallback). The skip control then
+  // labels itself "Skip Outro" and seeks to the END of the media.
+  $: activeOutroSegment = outroSegments.find((segment) => currentTime >= segment.startSec && currentTime < segment.endSec - 0.25) ?? null;
+  $: heuristicOutroActive = outroSegments.length === 0 && duration > 0 && duration - currentTime <= OUTRO_TAIL_SECONDS && duration - currentTime > 0;
+  // The single skip action rendered at bottom-right: intro takes precedence
+  // (intro + outro windows never overlap — opposite ends of the media), then
+  // outro. Hidden when neither window matches (as before). Same gates as the
+  // pre-fix Skip Intro button: direct source, skipIntroEnabled, no open sheets.
+  $: skipAction = !skipIntroEnabled || source?.type !== 'direct'
+    ? null
+    : activeSkipSegment
+      ? { kind: 'intro' as const, label: 'Skip Intro', targetSec: activeSkipSegment.endSec }
+      : (activeOutroSegment || heuristicOutroActive)
+        ? { kind: 'outro' as const, label: 'Skip Outro', targetSec: duration }
+        : null;
   // Player UI V2 (Part 1, Phase 2A/2B): live indicator percentage for the
   // active gesture (effective volume shows 0 while muted).
   $: gesturePercent = gestureIndicator === 'brightness'
@@ -1287,6 +1314,7 @@
     const result = await introLookup.getIntroSegments(request, requestKey);
     if (key !== introKey || result.key !== requestKey || result.superseded) return;
     introSegments = result.segments;
+    outroSegments = result.outroSegments;
     introErrorKind = result.errorKind;
     introStatus = result.segments.length ? 'available' : result.errorKind ? 'unavailable' : 'no-data';
     // 2026-11 production sweep: the console.info diagnostic line was removed
@@ -1304,6 +1332,7 @@
   $: if (browser && duration > 0 && mediaLookupKey !== introKey) {
     introKey = mediaLookupKey;
     introSegments = [];
+    outroSegments = [];
     void loadIntro(mediaLookupKey);
   }
 
@@ -3482,8 +3511,8 @@
          existing shell seek() so resume/progress behavior is preserved.
          Round 37 C — hidden while ANY player sheet/overlay is open (source,
          episode, or controls sheets) so it never draws over a sheet. -->
-    {#if activeSkipSegment && skipIntroEnabled && source?.type === 'direct' && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen}
-      <button class="skip-intro-button" type="button" aria-label={`Skip intro, seek to ${Math.round(activeSkipSegment.endSec)} seconds`} onclick={() => activeSkipSegment && seek(activeSkipSegment.endSec)}>Skip Intro</button>
+    {#if skipAction && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen}
+      <button class="skip-intro-button" type="button" aria-label={`${skipAction.label}, seek to ${Math.round(skipAction.targetSec)} seconds`} onclick={() => skipAction && seek(skipAction.targetSec)}>{skipAction.label}</button>
     {/if}
   </section>
 

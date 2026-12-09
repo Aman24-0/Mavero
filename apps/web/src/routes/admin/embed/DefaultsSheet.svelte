@@ -4,10 +4,13 @@
    * ONE sheet, four rows: Movies · Series · Anime · Adult.
    * ONE dropdown per row. ONE "Save all 4" button.
    *
-   * FIX (BUG 3): posts to `saveAllDefaults` action (not saveDefaultSlots).
-   * The action reads slot_movie/slot_tv/slot_anime/slot_adult and calls
-   * setDefaultSourceSlots for each. The sheet reads back from defaultSlots
-   * (category + source_id rows) for pre-selection on reopen.
+   * FIX 1: content-type keys MUST match the backend's
+   * VALID_DEFAULT_CONTENT_TYPES = {movie, series, anime, adult}. The UI
+   * previously used 'tv' for the Series row — assertDefaultContentType('tv')
+   * throws, so the Series default was never written (the toast still said
+   * "Defaults updated."). All four UI keys now use the canonical 'series'.
+   * Writes use 'series'; reads resolve both 'series' and any legacy 'tv'
+   * row back into the Series selection (backward compatibility).
    */
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
@@ -29,7 +32,7 @@
 
   const types = [
     { key: 'movie', label: 'Movies', sub: 'movie' },
-    { key: 'tv', label: 'Series', sub: 'tv' },
+    { key: 'series', label: 'Series', sub: 'series' },
     { key: 'anime', label: 'Anime', sub: 'anime' },
     { key: 'adult', label: 'Adult', sub: 'adult' },
   ];
@@ -42,15 +45,20 @@
     })),
   ]);
 
-  let selections = $state<Record<string, string>>({ movie: '', tv: '', anime: '', adult: '' });
+  let selections = $state<Record<string, string>>({ movie: '', series: '', anime: '', adult: '' });
   let errorMsg = $state('');
   let saving = $state(false);
 
-  // Pre-select from defaultSlots (each row: { category, source_id })
+  // Pre-select from defaultSlots. The slot rows are keyed by `content_type`
+  // (the DB column the saveAllDefaults action writes). FIX 1: the canonical
+  // key for the Series row is 'series'; a legacy row stored under 'tv' is
+  // resolved back to 'series' so the operator still sees a previously-saved
+  // (pre-fix) Series default. All WRITES go out as 'series'.
   $effect(() => {
-    const init: Record<string, string> = { movie: '', tv: '', anime: '', adult: '' };
+    const init: Record<string, string> = { movie: '', series: '', anime: '', adult: '' };
     for (const slot of defaultSlots ?? []) {
-      const cat = String(slot.category ?? slot.content_type ?? '');
+      let cat = String(slot.category ?? slot.content_type ?? '');
+      if (cat === 'tv') cat = 'series'; // legacy backward-compat read
       const sid = String(slot.source_id ?? '');
       if (cat in init && sid) init[cat] = sid;
     }
@@ -63,7 +71,7 @@
     try {
       const fd = new FormData();
       fd.set('slot_movie', selections.movie || '');
-      fd.set('slot_tv', selections.tv || '');
+      fd.set('slot_series', selections.series || '');
       fd.set('slot_anime', selections.anime || '');
       fd.set('slot_adult', selections.adult || '');
 

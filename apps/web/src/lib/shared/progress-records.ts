@@ -131,15 +131,31 @@ export function favoriteKey(contentType: LocalContentType, contentId: string) {
   return `${contentType}:${contentId}`;
 }
 
+/**
+ * FIX 3: the completion tail window. When the remaining time is at most this
+ * many seconds, the episode/movie is treated as COMPLETE for progress purposes
+ * (state 'completed'). This is the SINGLE rule both sides agree on: the write
+ * side (saveProgress → completionFor) marks the record 'completed', and the
+ * query side (continueWatchingRecords) excludes completed records — so a
+ * finished episode is dropped from Continue Watching instead of lingering with
+ * "1m left". Named constant (not a magic number); 180s = 3 minutes, matching
+ * the up-next card's reveal window so completion and the next-episode prompt
+ * fire together. Resume is preserved (getResumeProgress) for tail-completed
+ * records so a pause inside the window still resumes where it was.
+ */
+export const COMPLETION_TAIL_SECONDS = 180;
+
 export function completionFor(currentTime: number, duration: number, explicit = false): CompletionState {
-  // BUG #8 fix: completion is ONLY from an explicit 'ended' event.
-  // The previous 0.9 (90%) threshold was too aggressive — a movie
-  // watched to 90% but paused in the credits would be marked 'completed',
-  // zeroing the resume position (via getResumeProgress). OTT apps
-  // (Netflix, Disney+, Apple TV+) use explicit 'ended' or 97-98%.
-  // We use explicit-only: no implicit percentage-based completion.
-  // The position remains resumable until the user actually finishes.
+  // Explicit completion (the player's 'ended' event) always wins.
   if (explicit) return 'completed';
+  // FIX 3: tail-window completion. When a trustworthy duration is known and
+  // the remaining time is within COMPLETION_TAIL_SECONDS, the media is
+  // effectively finished — mark 'completed' so Continue Watching advances
+  // (next episode) or drops the title (finale / movie) instead of showing
+  // "1m left" on something already watched to the end.
+  if (Number.isFinite(duration) && duration > 0 && duration - currentTime <= COMPLETION_TAIL_SECONDS) {
+    return 'completed';
+  }
   return 'in_progress';
 }
 

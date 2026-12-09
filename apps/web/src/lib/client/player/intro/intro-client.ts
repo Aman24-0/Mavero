@@ -99,6 +99,52 @@ export function validateIntroSegments(intro: NormalizedSegmentTimestamp[] | unde
   return segments;
 }
 
+/**
+ * FIX 2: validate TheIntroDB `credits`/outro timestamps. Unlike intro, a
+ * credits segment's `endMs` is ALLOWED to be null — TheIntroDB's contract
+ * says null end means "runs to media end" (the API comment: "null is allowed
+ * for credits/preview to mean media end"). For a Skip Outro action the seek
+ * target is the END of the media (so the episode finishes and the
+ * next-episode flow takes over), so a null end resolves to the actual
+ * `durationSec`. A credits segment with a real numeric end is validated
+ * normally (and clamped to the media duration, not discarded, when it
+ * overshoots by less than the tolerance). `startMs` must always be a real
+ * timestamp (null start is only allowed for intro/recap).
+ */
+export function validateOutroSegments(credits: NormalizedSegmentTimestamp[] | undefined, durationSec: number | null | undefined): IntroSegment[] {
+  if (!Array.isArray(credits)) return [];
+  const segments: IntroSegment[] = [];
+  const hasDuration = durationSec !== null && durationSec !== undefined && Number.isFinite(durationSec) && (durationSec as number) > 0;
+  for (const segment of credits) {
+    if (!segment || typeof segment !== 'object') continue;
+    const { startMs, endMs } = segment;
+    if (typeof startMs !== 'number' || !Number.isFinite(startMs) || startMs < 0) continue;
+    const startSec = Math.round(startMs) / 1000;
+    let endSec: number;
+    if (typeof endMs === 'number' && Number.isFinite(endMs)) {
+      endSec = Math.round(endMs) / 1000;
+    } else if (hasDuration) {
+      // null end = "to media end" → the Skip Outro target is the media end.
+      endSec = durationSec as number;
+    } else {
+      // No duration known → no seek target. Discard rather than guess.
+      continue;
+    }
+    if (endSec <= startSec) continue; // reversed or empty range
+    if (hasDuration) {
+      const toleranceSec = 5;
+      const dur = durationSec as number;
+      if (startSec >= dur + toleranceSec) continue; // starts after the media ends
+      // endSec may legitimately equal the media duration (null end → media
+      // end). Clamp an overshoot to the duration instead of discarding — the
+      // skip target is "end of media" and that is exactly the duration.
+      if (endSec > dur + toleranceSec) endSec = dur;
+    }
+    segments.push({ startSec, endSec });
+  }
+  return segments;
+}
+
 function introCacheKey(request: IntroMediaRequest): string {
   return request.kind === 'tv'
     ? `tv:${request.tmdbId}:${request.season ?? 0}:${request.episode ?? 0}`
@@ -130,6 +176,7 @@ const DURATION_REFETCH_DELTA_MS = 120_000;
 
 type CacheEntry = {
   segments: IntroSegment[];
+  outroSegments: IntroSegment[];
   expiresAt: number;
   requestedDurationMs: number | null;
   refetchCount: number;
@@ -137,6 +184,7 @@ type CacheEntry = {
 
 export type IntroLookupResult = {
   segments: IntroSegment[];
+  outroSegments: IntroSegment[];
   key: string;
   superseded: boolean;
   /** True when no data existed (distinct from a failed lookup for tests). */
@@ -207,10 +255,16 @@ export function createIntroLookup(fetchImpl: typeof fetch = fetch): IntroLookup 
       // counts when the media has no submissions) and `kind: 'versions'`
       // (requires `listVersions: true`, never sent here) carry NO skip
       // timestamps — both are verified emptiness, not failures.
+      // FIX 2: also validate the `credits` array (the outro/credits skip
+      // marker). credits differ from intro: endMs may be null (= "to media
+      // end"), resolved to the actual duration by validateOutroSegments.
       const segments = response.kind === 'media'
         ? validateIntroSegments(response.intro, request.durationSec ?? null)
         : [];
-      return { segments, key, empty: segments.length === 0, errorKind: null };
+      const outroSegments = response.kind === 'media'
+        ? validateOutroSegments(response.credits, request.durationSec ?? null)
+        : [];
+      return { segments, outroSegments, key, empty: segments.length === 0 && outroSegments.length === 0, errorKind: null };
     } catch (error) {
       // All failure classes degrade to "no skip button" — never an error UI:
       //   * TheIntroDbValidationError / ResponseValidationError → malformed
@@ -230,7 +284,7 @@ export function createIntroLookup(fetchImpl: typeof fetch = fetch): IntroLookup 
       void TheIntroDbApiError;
       void TheIntroDbResponseValidationError;
       void TheIntroDbValidationError;
-      return { segments: [], key, empty: true, errorKind };
+      return { segments: [], outroSegments: [], key, empty: true, errorKind };
     } finally {
       clearTimeout(timeout);
     }
@@ -241,7 +295,7 @@ export function createIntroLookup(fetchImpl: typeof fetch = fetch): IntroLookup 
       const key = introCacheKey(request);
       const negative = negativeUntil.get(key);
       if (negative && negative > Date.now()) {
-        return { segments: [], key, superseded: key !== currentKey, empty: true, errorKind: null };
+        return { segments: [], key, superseded: key !== currentKey, empty: true, errorKind: null, outroSegments: [] };
       }
       const cached = cacheGet(key);
       if (cached) {
@@ -257,7 +311,7 @@ export function createIntroLookup(fetchImpl: typeof fetch = fetch): IntroLookup 
           cached.refetchCount += 1;
           cached.requestedDurationMs = requestedDurationMs;
         } else {
-          return { segments: cached.segments, key, superseded: key !== currentKey, empty: cached.segments.length === 0, errorKind: null };
+          return { segments: cached.segments, outroSegments: cached.outroSegments, key, superseded: key !== currentKey, empty: cached.segments.length === 0 && cached.outroSegments.length === 0, errorKind: null };
         }
       }
       let pending = inFlight.get(key);
@@ -268,14 +322,15 @@ export function createIntroLookup(fetchImpl: typeof fetch = fetch): IntroLookup 
       }
       const result = await pending;
       const superseded = key !== currentKey;
-      if (key !== currentKey) return { ...result, segments: [], superseded: true };
-      if (result.segments.length > 0) {
+      if (key !== currentKey) return { ...result, segments: [], outroSegments: [], superseded: true };
+      if (result.segments.length > 0 || result.outroSegments.length > 0) {
         if (cache.size >= CACHE_MAX_KEYS) {
           const oldest = cache.keys().next().value;
           if (oldest !== undefined) cache.delete(oldest);
         }
         cache.set(key, {
           segments: result.segments,
+          outroSegments: result.outroSegments,
           expiresAt: Date.now() + CACHE_TTL_MS,
           requestedDurationMs: Number.isFinite(request.durationSec) && (request.durationSec ?? 0) > 0
             ? Math.round((request.durationSec as number) * 1000)

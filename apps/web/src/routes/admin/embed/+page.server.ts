@@ -490,20 +490,34 @@ export const actions: Actions = {
       return fail(result.status === 'unknown' ? 503 : 400, { message: result.message, mutationStatus: result.status });
     }
   },
-  // BUG 1 FIX: saveAllDefaults — one request, four content types.
-  // Each type is saved independently; one failure does not abort the rest.
-  // Empty selection = clear (setDefaultSourceSlots with []).
+  // FIX 1: saveAllDefaults — one request, four content types.
+  // The content-type keys MUST match the backend's VALID_DEFAULT_CONTENT_TYPES
+  // = {movie, series, anime, adult}. The previous implementation iterated
+  // ['movie','tv','anime','adult'] and read `slot_tv` — assertDefaultContentType
+  // rejects 'tv', so the Series default threw and was never written (the loop
+  // still reported overall success → the toast lied). Now iterates the canonical
+  // 'series' and reads `slot_series`. Each type is saved independently; one
+  // failure does not abort the rest. Empty selection = clear ([]). The result
+  // message names each type and the source it was set to (by NAME, not UUID) so
+  // the operator can see exactly what was saved, and a per-type failure calls
+  // out which one failed instead of a blanket success.
   saveAllDefaults: async ({ request, locals }) => {
     await requireAdmin(locals, { redirectTo: '/admin/embed' });
     const form = await request.formData();
-    const types = ['movie', 'tv', 'anime', 'adult'] as const;
+    // Source name lookup so the result message is human-readable (by NAME,
+    // not UUID). Loaded inside the action — `sources` from the load function
+    // is not in scope here.
+    const loadedSources = await listAdminSources(locals.supabase);
+    const sourceNameById = new Map<string, string>();
+    for (const s of loadedSources) sourceNameById.set(String(s.id), String(s.name ?? s.id));
+    const types = ['movie', 'series', 'anime', 'adult'] as const;
     const results: string[] = [];
     let allOk = true;
     for (const type of types) {
       const sourceId = String(form.get(`slot_${type}`) ?? '');
       try {
         await setDefaultSourceSlots(locals.supabase, type, sourceId ? [sourceId] : []);
-        results.push(`${type} → ${sourceId || 'none'}`);
+        results.push(`${type} → ${sourceId ? (sourceNameById.get(sourceId) ?? sourceId) : 'none'}`);
       } catch (error) {
         if (isRedirect(error)) throw error;
         allOk = false;

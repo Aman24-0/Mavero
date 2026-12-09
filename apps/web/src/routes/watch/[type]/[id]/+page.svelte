@@ -16,7 +16,8 @@
   import { appendReturnTo, navigateBackOr, safeReturnTo } from '$lib/shared/navigation';
   import { internalContentType, isPublicRouteType, publicRouteType, extractTmdbId, canonicalWatchHref } from '$lib/shared/routes';
   import type { PageData } from './$types';
-  import { createProgressWriter, getResumeProgress, setFavoriteStatus } from '$lib/client/progress/service';
+  import { createProgressWriter, getResumeProgress, saveProgress, setFavoriteStatus } from '$lib/client/progress/service';
+  import { COMPLETION_TAIL_SECONDS } from '$lib/shared/progress-records';
   import { recordCloudHistory, syncAuthenticatedState } from '$lib/client/progress/cloud';
   import type { PlaybackContext } from '$lib/client/progress/types';
   import { PlaybackManager, type ResolutionState } from '$lib/client/player/PlaybackManager';
@@ -292,6 +293,12 @@
   let writerKey = '';
   let startedHistory = false;
   let lastHistoryAt = 0;
+  // FIX 3: one-shot guard so the tail-window completion branches (favorite
+  // 'completed' + history 'completed' + seeding the NEXT episode at 0
+  // progress) fire exactly once per episode — the playhead dwells in the
+  // final COMPLETION_TAIL_SECONDS for many timeupdate events. Reset when a
+  // new episode's writer is set up.
+  let tailCompletionSignaled = false;
   // Phase 1 Analytics Foundation — playback-event state (parallel to
   // startedHistory / lastHistoryAt but for analytics, which fires for
   // guests too). Reset on playbackKey change (episode switch).
@@ -800,6 +807,9 @@
     writer?.dispose();
     writer = createProgressWriter({ ...playbackContext, selectedSourceId: selectedSourceId || undefined, sourceRuntimes, snapshot, initialCurrentTime: resume.record?.currentTime ?? 0, initialDuration: resume.record?.duration ?? 0, initialPositionUpdatedAt: currentPositionUpdatedAt });
     progressReady = true;
+    // FIX 3: a new episode's writer is ready — reset the one-shot tail-window
+    // completion guard so the new episode can signal completion on its own.
+    tailCompletionSignaled = false;
   }
 
   async function replaceProgressSource(sourceId: string) {
@@ -1046,10 +1056,40 @@
       lastHistoryAt = position;
       void sendHistory('progressed', position, duration);
     }
-    if (event.completed) {
+    // FIX 3: completion tail window. completionFor (the write side) already
+    // marks the record 'completed' on save when ≤ COMPLETION_TAIL_SECONDS
+    // remain, so Continue Watching excludes it. Here we ALSO fire the
+    // favorite/history completion branches AND seed the NEXT episode at 0
+    // progress so Continue Watching points at the next episode (not the
+    // finished one). A series finale (no next episode) leaves the completed
+    // record excluded → the series drops out of Continue Watching entirely.
+    // A finished MOVIE has no next episode → it also drops out. One-shot per
+    // episode (tailCompletionSignaled) so the dwell doesn't re-fire. The
+    // explicit 'ended' completion (event.completed) is folded in so the
+    // branches are idempotent whether completion is reached via the tail
+    // window or the actual 'ended' event.
+    const inTailWindow = duration > 0 && duration - position <= COMPLETION_TAIL_SECONDS;
+    const justCompleted = (event.completed || inTailWindow) && !tailCompletionSignaled;
+    if (justCompleted) {
+      tailCompletionSignaled = true;
       const snapshot = buildSnapshot();
       void setFavoriteStatus(contentType, item.id, snapshot, 'completed').then(() => { if (page.data.user) void syncAuthenticatedState(); });
       if (page.data.user) void sendHistory('completed', position, duration);
+      // Point Continue Watching at the next episode (0 progress). The seeded
+      // record is in_progress with a valid season/episode, so
+      // getLatestResumeTarget picks it up as the family's resume target.
+      if (nextEpisodeForCurrent) {
+        void saveProgress({
+          ...playbackContext,
+          season: nextEpisodeForCurrent.season,
+          episode: nextEpisodeForCurrent.episode,
+          episodeTitle: nextEpisodeForCurrent.title,
+          currentTime: 0,
+          duration: 0,
+          snapshot,
+          completed: false,
+        });
+      }
     }
   }
 

@@ -112,7 +112,15 @@ export async function markEpisodeAsResumeTarget(
 export async function getResumeProgress(context: PlaybackContext) {
   const record = await getProgress(context);
   if (!record) return { record: undefined, resumeTime: 0 };
-  return { record, resumeTime: record.completionState === 'completed' ? 0 : record.currentTime };
+  // FIX 3d: do NOT zero the resume position for a tail-completed record.
+  // completionFor now marks a record 'completed' when ≤ COMPLETION_TAIL_SECONDS
+  // remain (so Continue Watching advances/drops it), but the user may have
+  // paused inside that window — re-opening the episode must still resume where
+  // they were, not restart from 0. Only a record watched TRULY to the end
+  // (currentTime ≥ duration) restarts; a tail-completed record with time left
+  // resumes at its position. This keeps resume working until the very end.
+  const watchedToEnd = record.duration > 0 && record.currentTime >= record.duration;
+  return { record, resumeTime: record.completionState === 'completed' && watchedToEnd ? 0 : record.currentTime };
 }
 
 export async function getContinueWatching() {
