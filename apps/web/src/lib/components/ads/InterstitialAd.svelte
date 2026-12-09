@@ -33,7 +33,8 @@
   import { getAdSlotsCache } from '$lib/client/ads/ad-slots-cache';
 
   const NATIVE_AD_H = 400;
-  const NO_FILL_MS = 5000;
+  // Safety net only — must never fire before the 5s countdown completes.
+  const NO_FILL_MS = 15000;
   const COUNTDOWN_SECS = 5;
   const CAP = 3;
 
@@ -51,13 +52,37 @@
   const effectiveAdFree = $derived(adFreeCtx?.() ?? false);
 
   const COUNTER_KEY = placement === 'interstitial.play' ? 'mavero:ad:play' : 'mavero:ad:download';
-  function sessionCount(): number {
-    if (typeof sessionStorage === 'undefined') return CAP;
-    try { return Number(sessionStorage.getItem(COUNTER_KEY) ?? '0'); } catch { return CAP; }
+  // Session window: 30 minutes of inactivity starts a new session. Backed by
+  // localStorage (not sessionStorage) so a PWA relaunch / tab restore cannot
+  // reset the cap — the owner reported the 4th+ play still showing an ad.
+  const SESSION_WINDOW_MS = 30 * 60 * 1000;
+
+  function readCounter(): { count: number; ts: number } {
+    try {
+      const raw = localStorage.getItem(COUNTER_KEY);
+      if (!raw) return { count: 0, ts: 0 };
+      const parsed = JSON.parse(raw) as { count?: unknown; ts?: unknown };
+      const count = typeof parsed.count === 'number' && parsed.count >= 0 ? parsed.count : 0;
+      const ts = typeof parsed.ts === 'number' ? parsed.ts : 0;
+      return { count, ts };
+    } catch {
+      return { count: 0, ts: 0 };
+    }
   }
+
+  function sessionCount(): number {
+    const { count, ts } = readCounter();
+    if (!ts || Date.now() - ts > SESSION_WINDOW_MS) return 0;
+    return count;
+  }
+
   function bumpSessionCount(): void {
-    if (typeof sessionStorage === 'undefined') return;
-    try { sessionStorage.setItem(COUNTER_KEY, String(sessionCount() + 1)); } catch { /* */ }
+    try {
+      const current = sessionCount();
+      localStorage.setItem(COUNTER_KEY, JSON.stringify({ count: current + 1, ts: Date.now() }));
+    } catch {
+      /* storage unavailable — the cap degrades to "no cap" rather than blocking playback */
+    }
   }
 
   let showOverlay = $state(false);
@@ -109,31 +134,22 @@
     // Gate 3: master switch + slot exists (async cache).
     void getAdSlotsCache().then(({ map, adsEnabled }) => {
       if (!adsEnabled || !map.has(placement)) { onDone(); return; }
+      // Re-check the session cap AFTER the async cache resolves (a second open
+      // can land while the first is still awaiting the cache).
+      if (sessionCount() >= CAP) { onDone(); return; }
       // All gates pass — show the overlay.
       showOverlay = true;
-      // Count the impression the moment the panel is shown. Previously this
-      // happened only on the frame's postMessage, which never arrived — so the
-      // session cap never incremented and ads showed forever.
+      // Count the impression the moment the panel is shown.
       bumpSessionCount();
+      // 15s safety net — never fires before the 5s countdown completes.
       startNoFillTimer();
-      // Measure the frame ourselves (same-origin) — do not depend on the
-      // frame's own postMessage, which was unreliable.
+      // Same-origin measurement (does not gate the countdown any more).
       scheduleFrameMeasure();
-      // The countdown starts when the ad has actually painted (see the
-      // message handler). If the preloaded frame already reported filled we
-      // start immediately; otherwise a short grace timer guarantees the panel
-      // never hangs when there is no fill.
-      if (filledLatched) {
-        startCountdownOnce();
-      } else if (frameFilled) {
-        // The preloaded frame already painted the ad before this open.
-        filledLatched = true;
-        filled = true;
-        measuredHeight = frameHeight;
-        startCountdownOnce();
-      } else {
-        setTimeout(() => { if (!countdownStarted && !closed) startCountdownOnce(); }, 1200);
-      }
+      // The countdown ALWAYS starts now and runs the full 5s. It used to start
+      // only after a fill verdict (or 1.2s later) while the no-fill timer closed
+      // the panel 5s after OPEN — so the user saw "5 → 2" and the sheet closed
+      // before the countdown finished.
+      startCountdownOnce();
     });
   });
 
@@ -202,11 +218,10 @@
     }, 1000);
   }
 
-  // FIX 2a: the no-fill window is 5s (same as the countdown). A native ad can
-  // take 2-3s to paint.
+  // FIX 2a: the no-fill window is no longer a hard close — the countdown owns
+  // the timing. This is only a last-resort safety far beyond the 5s.
   function startNoFillTimer(): void {
     noFillTimer = setTimeout(() => {
-      // FIX 2c: if genuinely no fill after 5s → close and continue.
       if (!filledLatched) { closeImmediately('timeout'); }
     }, NO_FILL_MS);
   }
