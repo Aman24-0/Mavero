@@ -12,6 +12,7 @@
   // entry point (no automatic rotation from any playback path).
   import { ArrowLeft, Heart, Play, Share2, Star, ListPlus, Film, Download, AlertCircle, LoaderCircle, AlertTriangle, Maximize, Minimize, Clock, X, ExternalLink } from 'lucide-svelte';
   import SelectionSheet from '$components/SelectionSheet.svelte';
+  import AdSlot from '$lib/components/ads/AdSlot.svelte';
   // Performance pass (A2): DownloadSheet is lazy-loaded — it's a heavy
   // below-the-fold sheet (download providers list, sheet chrome, provider
   // icons) that only mounts when the user clicks Download. Converting the
@@ -1569,6 +1570,13 @@
       />
     {/if}
 
+    <!-- Phase 1 ads: detail.banner — one banner between Cast and "You May
+         Also Like" (728x90 desktop, 300x250 mobile; CSS toggles by viewport). -->
+    <div class="detail-ad-wrap">
+      <div class="detail-ad-desktop"><AdSlot placement="detail.banner" nativeHeight={90} /></div>
+      <div class="detail-ad-mobile"><AdSlot placement="detail.banner.mobile" nativeHeight={250} /></div>
+    </div>
+
     <!-- MAV-22 — You May Also Like: portrait recommendation cards with
          stable dimensions (poster, title, year, rating). Loaded
          client-side (skeleton while loading, hidden when empty/failed;
@@ -2221,6 +2229,16 @@
   /* MAV-22 — You May Also Like: portrait recommendation cards with
      stable dimensions (poster 2:3, title, year, rating). */
   .recs-section { margin-top: clamp(24px, 3.5vw, 40px); }
+  /* Phase 1 ads: detail banner — desktop (728x90) shows ≥728px, mobile
+     (300x250) shows below. The wrapper centres the banner; the AdSlot
+     reserves the exact height so there is zero layout shift. */
+  .detail-ad-wrap { display: flex; justify-content: center; padding: clamp(16px, 3vw, 28px) 0; }
+  .detail-ad-desktop { display: none; }
+  .detail-ad-mobile { display: flex; justify-content: center; }
+  @media (min-width: 728px) {
+    .detail-ad-desktop { display: flex; justify-content: center; }
+    .detail-ad-mobile { display: none; }
+  }
   .recs-row {
     display: grid; grid-auto-flow: column;
     grid-auto-columns: clamp(128px, 34vw, 160px); gap: 14px;

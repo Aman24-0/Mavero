@@ -20,7 +20,7 @@
   import { env as publicEnv } from '$env/dynamic/public';
   import {
     LayoutGrid, Code, Play, FolderTree, Tv, Download, Layers,
-    Puzzle, Bell, BarChart3, Eye, Menu, X, ExternalLink
+    Puzzle, Bell, BarChart3, Eye, Menu, X, ExternalLink, Megaphone, BadgeCheck
   } from 'lucide-svelte';
 
   type NavItem = {
@@ -146,6 +146,8 @@
         { id: 'feature-control', label: 'Feature Control', href: '/admin/system/feature-control', icon: Layers, matchPrefix: '/admin/system/feature-control' },
         { id: 'integrations', label: 'Add-ons', href: '/admin/system/integrations', icon: Puzzle, matchPrefix: '/admin/system/integrations' },
         { id: 'notifications', label: 'Notifications', href: '/admin/notifications', icon: Bell, matchPrefix: '/admin/notifications' },
+        { id: 'ads', label: 'Ads', href: '/admin/ads', icon: Megaphone, matchPrefix: '/admin/ads' },
+        { id: 'subscriptions', label: 'Subscriptions', href: '/admin/subscriptions', icon: BadgeCheck, matchPrefix: '/admin/subscriptions' },
       ]
     },
     {

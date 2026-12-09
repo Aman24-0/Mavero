@@ -2141,6 +2141,89 @@ export type Database = {
         }
         Relationships: []
       }
+      // Added by 20261209000000_ad_slots_and_subscriptions.sql (Phase 1 ads).
+      ad_slots: {
+        Row: {
+          id: string
+          placement: string
+          kind: string
+          provider: string
+          slot_key: string
+          script_url: string
+          container_id: string | null
+          width: number | null
+          height: number | null
+          enabled: boolean
+          weight: number
+          notes: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          placement: string
+          kind: string
+          provider?: string
+          slot_key: string
+          script_url: string
+          container_id?: string | null
+          width?: number | null
+          height?: number | null
+          enabled?: boolean
+          weight?: number
+          notes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          placement?: string
+          kind?: string
+          provider?: string
+          slot_key?: string
+          script_url?: string
+          container_id?: string | null
+          width?: number | null
+          height?: number | null
+          enabled?: boolean
+          weight?: number
+          notes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      // Added by 20261209000000_ad_slots_and_subscriptions.sql (Phase 1 ads).
+      ad_free_subscriptions: {
+        Row: {
+          user_id: string
+          status: string
+          amount_paise: number
+          started_at: string | null
+          expires_at: string | null
+          note: string | null
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          status?: string
+          amount_paise?: number
+          started_at?: string | null
+          expires_at?: string | null
+          note?: string | null
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          status?: string
+          amount_paise?: number
+          started_at?: string | null
+          expires_at?: string | null
+          note?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       // Added by 20260915000000_download_providers.sql.

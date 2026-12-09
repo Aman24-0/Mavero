@@ -5,6 +5,7 @@
   import { continueWatchingRecords } from '$lib/shared/progress-merge';
   import { progressToMedia } from '$lib/client/progress/presenter';
   import { page } from '$app/state';
+  import AdSlot from '$lib/components/ads/AdSlot.svelte';
   // Technical SEO remediation: the canonical host is the FIXED production
   // origin — never the request's origin (forged Host headers / deployment
   // subdomains must not self-canonicalize). `/` and `/discover` render the
@@ -869,6 +870,12 @@
     </section>
   {/if}
 
+  <!-- Phase 1 ads: hero.slide — one sponsored card immediately under the
+       hero carousel (same surface treatment, SPONSORED label, lazy). -->
+  <div class="hero-ad-wrap">
+    <AdSlot placement="hero.slide" nativeHeight={250} />
+  </div>
+
   <div class="discover-body">
     {#if errorMessage}<div class="catalog-warning" role="alert">{errorMessage}</div>{/if}
     {#if hasCatalog}
@@ -887,7 +894,7 @@
            other. No fixtures are used as successful results — a failed
            upstream query renders the section as empty/unavailable.
            ============================================================ -->
-      {#each FAMILIES as fam (fam.key)}
+      {#each FAMILIES as fam, famIndex (fam.key)}
         {#key `${fam.key}:${selectedTypeFor(fam)}`}
           {@const variantType = selectedTypeFor(fam)}
           {@const variant = fam.variants[variantType]}
@@ -910,6 +917,17 @@
             batchStatus={batchStatusFor(variant)}
           />
         {/key}
+        <!-- Phase 1 ads: discover.between — one ad after every 3rd section
+             (max 2 per page). Placed BETWEEN sections so it never disturbs
+             a rail's card grid. -->
+        {#if (famIndex + 1) % 3 === 0 && famIndex < 6}
+          <AdSlot placement="discover.between" nativeHeight={250} />
+        {/if}
+        <!-- discover.grid — one ad card in the section grid area (rendered
+             once, after the 2nd section, as a poster-aspect rail). -->
+        {#if famIndex === 1}
+          <AdSlot placement="discover.grid" nativeHeight={250} />
+        {/if}
       {/each}
       <!-- Phase 8: Indian Adult Shows — the LAST content rail before the
            footer, now backed by the Phase 7 dedicated Adult Discover API.
@@ -1060,6 +1078,7 @@
   .hero-dot:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; border-radius: 50%; }
   .hero-dot.active::after { width: 16px; border-radius: 3px; background: var(--color-primary); box-shadow: var(--glow-primary); }
   .hero-fallback { min-height: 50vh; background: var(--color-bg); }
+  .hero-ad-wrap { padding: clamp(12px, 2vw, 20px) clamp(16px, 4vw, 40px); display: flex; justify-content: center; }
 
   /* === BODY === */
   .discover-body { padding: 0 0 40px; }

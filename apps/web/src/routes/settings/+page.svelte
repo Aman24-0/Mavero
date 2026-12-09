@@ -2,11 +2,14 @@
   import { onMount, onDestroy } from 'svelte';
   import { enhance, applyAction } from '$app/forms';
   import { page } from '$app/state';
-  import { Check, LockKeyhole, LogIn, LogOut, Mail, Monitor, ShieldCheck, Smartphone, Sparkles, Trash2, Tv, UserRound, Laptop, LoaderCircle, QrCode } from 'lucide-svelte';
+  import { goto } from '$app/navigation';
+  import { Check, LockKeyhole, LogIn, LogOut, Mail, Monitor, ShieldCheck, Smartphone, Sparkles, Trash2, Tv, UserRound, Laptop, LoaderCircle, QrCode, Ban } from 'lucide-svelte';
   import type { ActionData, PageData } from './$types';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import AppFooter from '$components/AppFooter.svelte';
   import ScrollToTop from '$components/ScrollToTop.svelte';
+  import AccountSheet from '$components/AccountSheet.svelte';
+  import AdFreeSheet from '$lib/components/AdFreeSheet.svelte';
   import { clearLocalData } from '$lib/client/progress/database';
   import { syncAuthenticatedState, getSyncStatus, type SyncStatus } from '$lib/client/progress/cloud';
   import { isQrScannerDevice, deviceTypeLabel } from '$lib/shared/device-class';
@@ -34,6 +37,35 @@
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
     return name.slice(0, 2).toUpperCase();
+  }
+
+  // ── Phase 1 ads: "Remove ads" toggle (scaffold, NO payment) ────────────
+  // The toggle state comes from the SERVER (root layout hasActiveAdFree),
+  // never localStorage. The adFreeSubscription row carries the expires_at
+  // for the "Active till <date>" / "Renew" copy.
+  const adFreeActive = $derived(data.hasActiveAdFree ?? false);
+  const adFreeExpiresAt = $derived(data.adFreeSubscription?.expires_at ?? null);
+  const adFreeStatus = $derived(data.adFreeSubscription?.status ?? null);
+  let adFreeSheetOpen = $state(false);
+  let accountSheetForGuest = $state(false);
+
+  function handleAdFreeToggle() {
+    if (!isAuthenticated) {
+      // Guest → open the EXISTING account/login sheet (no new auth sheet).
+      accountSheetForGuest = true;
+      return;
+    }
+    if (adFreeActive) {
+      // Active → already ad-free; no action (the toggle reflects server state).
+      return;
+    }
+    // Logged in, no active sub (or expired) → open the Ad-free sheet (dummy CTA).
+    adFreeSheetOpen = true;
+  }
+
+  function fmtAdFreeDate(iso: string | null): string {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); } catch { return iso; }
   }
 
   function syncStatusLabel(status: SyncStatus) {
@@ -727,6 +759,37 @@
          scope); a fake setting is worse than no setting. The Adult Mode
          section below remains intact — it's server-authoritative. -->
 
+    <!-- SETTINGS — Remove ads (Phase 1 scaffold, NO payment) -->
+    <section class="settings-section" aria-labelledby="adfree-title">
+      <div class="section-title-row">
+        <span class="section-icon" aria-hidden="true"><Ban size={14} /></span>
+        <h2 id="adfree-title">Remove ads</h2>
+      </div>
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <strong>Ad-free browsing</strong>
+            {#if !isAuthenticated}
+              <small>Sign in to remove ads from Discover, Detail and the hero carousel.</small>
+            {:else if adFreeActive}
+              <small>Active — no ads are shown. Active till {fmtAdFreeDate(adFreeExpiresAt)}.</small>
+            {:else if adFreeStatus === 'expired'}
+              <small>Your ad-free pass expired. Renew to remove ads again.</small>
+            {:else}
+              <small>₹29/month — remove all sponsored cards across the app.</small>
+            {/if}
+          </span>
+          <span class="toggle-switch">
+            <input type="checkbox" checked={adFreeActive} onchange={handleAdFreeToggle} />
+            <i aria-hidden="true"></i>
+          </span>
+        </label>
+        {#if isAuthenticated && !adFreeActive && adFreeStatus === 'expired'}
+          <button class="renew-btn" type="button" onclick={() => (adFreeSheetOpen = true)}>Renew</button>
+        {/if}
+      </div>
+    </section>
+
     <!-- SETTINGS — Adult Mode (server-authoritative; only when available) -->
     {#if adultAvailable}
       <section class="settings-section" aria-labelledby="adult-title">
@@ -935,6 +998,10 @@
   <small id="delete-confirmation-help" class="delete-confirm-help">The text is case-sensitive.</small>
   {#if deleteError}<p class="dialog-error" role="alert">{deleteError}</p>{/if}
 </ConfirmDialog>
+
+<AdFreeSheet open={adFreeSheetOpen} onClose={() => (adFreeSheetOpen = false)} expiresAt={adFreeStatus === 'expired' ? adFreeExpiresAt : null} />
+
+<AccountSheet open={accountSheetForGuest} onClose={() => (accountSheetForGuest = false)} user={data.user} isAuthenticated={data.isAuthenticated} />
 
 <ScrollToTop />
 
@@ -1246,6 +1313,9 @@
   .toggle-switch input:checked + i { background: var(--color-primary); box-shadow: var(--glow-primary); }
   .toggle-switch input:checked + i::after { transform: translateX(18px); background: #050708; }
   .toggle-switch input:focus-visible + i { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .renew-btn { align-self: flex-start; height: 36px; padding: 0 16px; border-radius: 10px; border: none; background: var(--color-primary); color: #1a1208; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; box-shadow: var(--glow-primary); transition: transform var(--motion-fast); }
+  .renew-btn:hover { transform: scale(1.02); }
+  .renew-btn:active { transform: scale(0.98); }
 
   /* ── CineLog compact strip ── */
   .cinelog-strip {

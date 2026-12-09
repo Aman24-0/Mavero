@@ -2,6 +2,7 @@ import type { LayoutServerLoad } from './$types';
 import { parseDeviceMetadata, readDeviceHintCookie, DEVICE_HINT_COOKIE } from '$lib/server/auth/device-metadata';
 import { isAdminUser } from '$lib/server/streaming/admin-auth';
 import { getAppConfig } from '$lib/server/app-config';
+import { hasActiveAdFree } from '$lib/server/ads/ad-service';
 import type { ClientDeviceType } from '$lib/shared/device-class';
 
 // Phase 2-A (audit PERF-001) — Session resolution optimization.
@@ -65,9 +66,9 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies }) => {
   if (!user) {
     // Guests: app config only — fail-safe, never throws. No profiles
     // lookup is needed (zero extra DB cost for the unauthenticated
-    // majority).
+    // majority). Guests never have an ad-free subscription.
     const appConfig = await getAppConfig(locals.supabase);
-    return { user: null, isAuthenticated: false, deviceType, devtoolExempt: false, isAdmin: false, appConfig };
+    return { user: null, isAuthenticated: false, deviceType, devtoolExempt: false, isAdmin: false, appConfig, hasActiveAdFree: false };
   }
   // Authenticated users: the app-config read and the admin-capability
   // read are INDEPENDENT — they now run CONCURRENTLY (production-
@@ -87,9 +88,10 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies }) => {
   // no other profile data is exposed with it. One indexed PK read per
   // authenticated full page load — comparable to the session
   // registration the hook already performs.
-  const [appConfig, devtoolExempt] = await Promise.all([
+  const [appConfig, devtoolExempt, adFree] = await Promise.all([
     getAppConfig(locals.supabase),
-    isAdminUser(locals.supabase, user.id)
+    isAdminUser(locals.supabase, user.id),
+    hasActiveAdFree(locals.supabase, user.id)
   ]);
   return {
     user: { id: user.id, email: user.email, displayName },
@@ -97,6 +99,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies }) => {
     deviceType,
     devtoolExempt,
     isAdmin: devtoolExempt,
-    appConfig
+    appConfig,
+    hasActiveAdFree: adFree
   };
 };

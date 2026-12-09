@@ -14,6 +14,7 @@
   import type { LayoutData } from './$types';
   import { syncAuthenticatedState } from '$lib/client/progress/cloud';
   import { syncDevtoolProtection } from '$lib/client/devtool-protection';
+  import { setContext } from 'svelte';
   import { IS_WGT_BUILD } from '$lib/shared/build-mode';
   import { canonicalHref } from '$lib/shared/seo';
   import { isLibraryAwareRoute } from '$lib/shared/route-policy';
@@ -23,6 +24,14 @@
 
   let { children: pageChildren, data }: { children: Snippet; data: LayoutData } = $props();
   const title = 'Mavero — Movies, TV shows & anime';
+
+  // Phase 1 ads: the ad-free toggle state comes from the SERVER (SSR layout
+  // data), never localStorage. Set it via Svelte context so the AdSlot
+  // component can read it anywhere without each page threading the prop.
+  // Reactive: when the layout data changes (login/logout/subscription flip),
+  // the context updates and AdSlot re-evaluates its hard-block gate.
+  let hasActiveAdFree = $derived(data.hasActiveAdFree ?? false);
+  setContext('mavero:hasActiveAdFree', () => hasActiveAdFree);
 
   // Phase 2-F (audit PERF-006) — Account sync gating.
   //

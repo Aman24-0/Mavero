@@ -2,6 +2,7 @@ import { saveProfile, updateEmail, updatePassword } from '$lib/server/account/ac
 import { getConnectedAccountsState, linkGoogle, unlinkGoogle } from '$lib/server/account/connected-accounts';
 import { listSafeDeviceSessions } from '$lib/server/account/safe-sessions';
 import { getPublicAdultModeSettings } from '$lib/server/content/adult-policy';
+import { getOwnSubscription } from '$lib/server/ads/ad-service';
 import type { Actions, PageServerLoad } from './$types';
 
 // Navigation & Settings Redesign, Phase 3 — Settings page actions.
@@ -76,7 +77,15 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     } catch { /* table may not exist yet */ }
   }
 
-  return { connectedAccounts, sessions, adultMode, febboxCookie };
+  // Phase 1 ads: the user's own ad-free subscription row (RLS-gated). The
+  // boolean toggle state comes from the root layout (hasActiveAdFree); this
+  // carries the expires_at for the "Active till <date>" / "Renew" copy.
+  let adFreeSubscription: { status: string; expires_at: string | null } | null = null;
+  if (locals.user) {
+    adFreeSubscription = await getOwnSubscription(locals.supabase, locals.user.id);
+  }
+
+  return { connectedAccounts, sessions, adultMode, febboxCookie, adFreeSubscription };
 };
 
 export const actions: Actions = {
