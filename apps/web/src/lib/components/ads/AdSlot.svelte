@@ -3,24 +3,27 @@
    * AdSlot — renders an ad inside an ISOLATED same-origin iframe.
    *   <AdSlot placement="discover.between" onEmpty={() => …} />
    *
-   * FIX A — the real fix:
-   *   The ad runs inside /ads/frame?placement=… — a minimal HTML document
-   *   with its OWN permissive CSP. The app's strict CSP no longer blocks
-   *   Adsterra's loader (eval/blob/extra CDNs). The iframe is same-origin
-   *   so the parent can read contentDocument for reliable fill detection.
+   * FIX 2 — the frame owns the verdict:
+   *   The parent NO LONGER guesses fill by reading contentDocument (that was
+   *   the false-positive source — it checked for an iframe/img ELEMENT, not
+   *   real rendered size). Instead the frame document measures the ad's
+   *   getBoundingClientRect and postMessages {type:'mavero-ad-fill',
+   *   placement, filled, height} to the parent.
    *
-   *   (b) <iframe src="/ads/frame?placement=…" width={w} height={h}
-   *       scrolling="no" frameborder="0" title="Sponsored"> — sized exactly
-   *       to the slot, border-radius inherited, background transparent.
-   *       The app's SPONSORED label stays ABOVE the iframe.
-   *   (c) Fill detection: on iframe load, poll every 400ms for 12s reading
-   *       iframe.contentDocument — filled = body.scrollHeight > 40 OR a
-   *       querySelector('iframe,img,ins'). On fill → report 'filled' + keep.
-   *       On no fill by 12s → report 'empty' + unmount (0px, no label).
-   *   (d) Hero slide: on empty fire onEmpty → parent removes slide + dot.
+   *   (a) Remove the parent-side hasFill() heuristic entirely.
+   *   (b) Listen for postMessage; validate origin === location.origin and
+   *       data.type === 'mavero-ad-fill' && placement matches.
+   *   (c) On filled:true → set the iframe height to data.height (no clipping,
+   *       no dead space) and keep the slot.
+   *   (d) On filled:false → collapse (unmount: 0px, no label).
+   *   (e) Timeout guard: if no message within 12s → treat as empty, collapse.
+   *   (f) Native (hero) routes through the SAME message protocol — one path.
+   *   (g) No fixed 250px reservation for banners — the height comes from the
+   *       ad itself (90 for 728x90, 250 for 300x250, measured for native).
    *
-   * Gates kept: master switch (adsEnabled), ad-free subscription, /watch +
-   * /admin block, session cap (3), lazy IntersectionObserver.
+   * Gates kept: master switch, ad-free subscription, /watch + /admin block,
+   * session cap, lazy IntersectionObserver. The parent does NOT report — the
+   * frame's server-side POST is the ONLY writer for filled/empty.
    */
   import { onMount, onDestroy } from 'svelte';
   import { getContext } from 'svelte';
@@ -65,17 +68,25 @@
   let loading = $state(true);
   let collapsed = $state(false);
   let visible = $state(false);
+  let measuredHeight = $state(0); // the ad's real height from the frame's postMessage
   let containerEl: HTMLDivElement | undefined = $state(undefined);
   let iframeEl: HTMLIFrameElement | undefined = $state(undefined);
   let io: IntersectionObserver | null = null;
-  let fillTimer: ReturnType<typeof setInterval> | null = null;
-  let fillDeadline: ReturnType<typeof setTimeout> | null = null;
+  let messageDeadline: ReturnType<typeof setTimeout> | null = null;
+  let messageHandler: ((e: MessageEvent) => void) | null = null;
   let injectStartMs = 0;
 
+  // The initial reserved height (skeleton while the frame loads + measures).
+  // For banners this is the configured height (90/250); for native it's the
+  // nativeHeight prop. Once the frame reports, measuredHeight takes over.
   const reservedHeight = $derived.by(() => {
     const s = slot;
     return s && s.height !== null && s.height > 0 ? s.height : nativeHeight;
   });
+
+  // The LIVE height: the frame's measured height once it reports, else the
+  // reserved height while waiting.
+  const liveHeight = $derived(measuredHeight > 0 ? measuredHeight : reservedHeight);
 
   const frameWidth = $derived.by(() => {
     const s = slot;
@@ -101,6 +112,15 @@
       if (sessionImpressions() >= SESSION_CAP) { collapse('empty'); return; }
       setupIntersection();
     });
+    // FIX 2(b): listen for the frame's postMessage verdict.
+    messageHandler = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      const d = e.data as Record<string, unknown> | undefined;
+      if (!d || d.type !== 'mavero-ad-fill') return;
+      if (d.placement !== placement) return;
+      onFrameVerdict(Boolean(d.filled), typeof d.height === 'number' ? d.height : 0);
+    };
+    window.addEventListener('message', messageHandler);
   });
 
   function setupIntersection(): void {
@@ -115,10 +135,13 @@
             visible = true;
             io?.disconnect();
             io = null;
-            // The iframe binds in the template once `visible` is true; the
-            // fill poll starts on the iframe's onload.
             bumpSessionImpressions();
             injectStartMs = Date.now();
+            // FIX 2(e): start the 12s timeout guard — if the frame doesn't
+            // post a verdict by then, treat as empty.
+            messageDeadline = setTimeout(() => {
+              if (!collapsed) collapse('empty');
+            }, 12000);
           }
         }
       },
@@ -127,79 +150,45 @@
     if (containerEl) io.observe(containerEl);
   }
 
-  /** FIX A(c): on iframe load, poll contentDocument for real content. */
-  function onIframeLoad(): void {
-    startFillPoll();
-  }
-
-  function startFillPoll(): void {
-    const POLL_MS = 400;
-    const DEADLINE_MS = 12000;
-    fillTimer = setInterval(() => {
-      if (hasFill()) {
-        report('filled', Date.now() - injectStartMs);
-        stopFillPoll();
-      }
-    }, POLL_MS);
-    fillDeadline = setTimeout(() => {
-      stopFillPoll();
-      if (!collapsed) collapse('empty');
-    }, DEADLINE_MS);
-  }
-
-  function hasFill(): boolean {
-    if (!iframeEl) return false;
-    try {
-      const doc = iframeEl.contentDocument;
-      if (!doc || !doc.body) return false;
-      if (doc.body.scrollHeight > 40) return true;
-      if (doc.querySelector('iframe, img, ins')) return true;
-      return false;
-    } catch {
-      // cross-origin — can't read; treat as not-yet-filled.
-      return false;
+  /**
+   * FIX 2(c,d): the frame's verdict. On filled → set the iframe height to
+   * the measured height (no clipping, no dead space) + clear the timeout.
+   * On false → collapse (unmount).
+   */
+  function onFrameVerdict(filled: boolean, height: number): void {
+    if (collapsed) return;
+    if (messageDeadline) { clearTimeout(messageDeadline); messageDeadline = null; }
+    if (filled) {
+      measuredHeight = height > 0 ? height : reservedHeight;
+      // The frame ALSO POSTs the server-side report — the parent does NOT
+      // report, so the two cannot disagree.
+    } else {
+      collapse('empty');
     }
-  }
-
-  function stopFillPoll(): void {
-    if (fillTimer) { clearInterval(fillTimer); fillTimer = null; }
-    if (fillDeadline) { clearTimeout(fillDeadline); fillDeadline = null; }
   }
 
   function collapse(reason: 'empty' | 'error'): void {
     if (collapsed) return;
     collapsed = true;
-    stopFillPoll();
-    const durationMs = Date.now() - injectStartMs;
-    const childrenFound = hasFill() ? 1 : 0;
-    report(reason === 'error' ? 'error' : 'empty', durationMs);
+    if (messageDeadline) { clearTimeout(messageDeadline); messageDeadline = null; }
+    const durationMs = injectStartMs ? Date.now() - injectStartMs : 0;
+    // FIX 3: the parent does NOT report filled/empty — the frame is the
+    // ONLY writer. The parent only records a local diagnostic.
     recordAdDiagnostic({
       placement,
       scriptUrl: slot?.script_url ?? '',
       containerId: slot?.container_id ?? null,
-      childrenFound,
+      childrenFound: measuredHeight > 0 ? 1 : 0,
       durationMs,
       at: new Date().toISOString(),
     });
     onEmpty?.();
   }
 
-  /** Fire-and-forget POST to /api/ads/report. Never throws, never awaited. */
-  function report(status: 'filled' | 'empty' | 'error', durationMs: number): void {
-    if (typeof fetch === 'undefined') return;
-    try {
-      void fetch('/api/ads/report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ placement, status, durationMs }),
-        keepalive: true,
-      }).catch(() => undefined);
-    } catch { /* must never throw */ }
-  }
-
   function cleanup(): void {
-    stopFillPoll();
+    if (messageDeadline) { clearTimeout(messageDeadline); messageDeadline = null; }
     if (io) { io.disconnect(); io = null; }
+    if (messageHandler) { window.removeEventListener('message', messageHandler); messageHandler = null; }
   }
 
   onDestroy(cleanup);
@@ -212,7 +201,7 @@
     class:native={slot.kind === 'native'}
     class:hero-slide={variant === 'hero-slide'}
     bind:this={containerEl}
-    style={`min-height:${reservedHeight}px`}
+    style={`min-height:${liveHeight}px`}
     role="complementary"
     aria-label="Sponsored content"
   >
@@ -222,13 +211,13 @@
         bind:this={iframeEl}
         src={`/ads/frame?placement=${encodeURIComponent(placement)}`}
         width={frameWidth ?? '100%'}
-        height={reservedHeight}
+        height={liveHeight}
         scrolling="no"
         frameborder="0"
         title="Sponsored"
-        onload={onIframeLoad}
         onerror={() => collapse('error')}
         class="ad-frame"
+        style={`height:${liveHeight}px`}
       ></iframe>
     {:else}
       <div class="ad-skeleton" style={`height:${reservedHeight}px`} aria-hidden="true"></div>
@@ -246,6 +235,7 @@
     border: 1px solid var(--color-border, rgba(255, 255, 255, 0.08));
     overflow: hidden;
     margin: 0 auto;
+    transition: min-height 0.2s ease;
   }
   .ad-slot.banner { max-width: 728px; width: 100%; }
   .ad-slot.native { max-width: 100%; }
@@ -271,10 +261,10 @@
   }
   .ad-frame {
     width: 100%;
-    height: 100%;
     border: 0;
     background: transparent;
     display: block;
+    transition: height 0.2s ease;
   }
   .ad-skeleton {
     width: 100%;

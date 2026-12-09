@@ -86,15 +86,17 @@
     return 'none';
   }
 
-  // FIX B: diagnostics — merge sessionStorage + DB error rows.
+  // FIX 3: diagnostics — merge sessionStorage + ALL DB verdicts (not just
+  // errors). The frame POSTs every verdict (filled/empty/error) so the admin
+  // can see the last outcome per placement, including filled ones.
   let cspViolations = $state<CspViolation[]>([]);
   let adDiagnostics = $state<AdDiagnostic[]>([]);
-  let dbErrors = $state<Array<{ placement: string; detail: string | null; updated_at: string }>>([]);
+  let dbVerdicts = $state<Array<{ placement: string; status: string; detail: string | null; updated_at: string }>>([]);
   function refreshDiagnostics() {
     cspViolations = getCspViolations();
     adDiagnostics = getAdDiagnostics();
-    // DB error rows (ad_slot_status where status = 'error', incl. 'csp').
-    dbErrors = data.statuses.filter((s) => s.status === 'error');
+    // ALL verdicts from ad_slot_status (filled + empty + error), newest first.
+    dbVerdicts = [...data.statuses].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     showToast('Refreshed');
   }
   onMount(() => { refreshDiagnostics(); });
@@ -108,7 +110,7 @@
 
   async function copyDiagnostics() {
     copying = true;
-    const text = JSON.stringify({ cspViolations, adDiagnostics, dbErrors }, null, 2);
+    const text = JSON.stringify({ cspViolations, adDiagnostics, dbVerdicts }, null, 2);
     try { await navigator.clipboard.writeText(text); showToast('Copied'); } catch { showToast('Clipboard unavailable'); }
     copying = false;
   }
@@ -244,7 +246,7 @@
           <span class="mav-mono">{s.width && s.height ? `${s.width}×${s.height}` : 'native'}</span>
           <span class="mav-status-cell">
             <span class="mav-dot {statusDot(statusFor(s.placement)?.status)}" title={statusFor(s.placement)?.detail ?? 'not tested'}></span>
-            <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}</span>
+            <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}{#if statusFor(s.placement)?.detail} · {statusFor(s.placement)?.detail}{/if}</span>
           </span>
           <span>
             <button class="mav-tg" class:on={toggle.states[s.placement] ?? s.enabled} disabled={toggle.inFlight[s.placement]} onclick={() => toggleSlot(s.placement)} aria-label="Toggle {s.placement}"></button>
@@ -281,8 +283,8 @@
       </div>
     {/if}
 
-    {#if cspViolations.length === 0 && adDiagnostics.length === 0 && dbErrors.length === 0}
-      <p class="mav-empty-inline">No violations or failures captured. Browse the app (Discover/Detail) or Test now, then Refresh.</p>
+    {#if cspViolations.length === 0 && adDiagnostics.length === 0 && dbVerdicts.length === 0}
+      <p class="mav-empty-inline">No verdicts captured. Browse the app (Discover/Detail) or Test now, then Refresh.</p>
     {/if}
 
     {#if cspViolations.length > 0}
@@ -309,13 +311,13 @@
       </div>
     {/if}
 
-    {#if dbErrors.length > 0}
+    {#if dbVerdicts.length > 0}
       <div class="mav-diag-section">
-        <h3>Reported errors (DB, {dbErrors.length})</h3>
+        <h3>Frame verdicts (DB, {dbVerdicts.length})</h3>
         <div class="mav-diag-table">
-          <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Detail</span><span>At</span></div>
-          {#each dbErrors as e}
-            <div class="mav-diag-row"><span>{e.placement}</span><span class="mav-mono">{e.detail ?? '—'}</span><span class="mav-mono">{e.updated_at}</span></div>
+          <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Status</span><span>Height</span><span>At</span></div>
+          {#each dbVerdicts as e}
+            <div class="mav-diag-row"><span>{e.placement}</span><span class="mav-mono">{e.status}</span><span class="mav-mono">{e.detail ?? '—'}</span><span class="mav-mono">{fmtDate(e.updated_at)}</span></div>
           {/each}
         </div>
       </div>
