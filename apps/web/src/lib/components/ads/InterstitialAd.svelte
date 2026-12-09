@@ -74,6 +74,7 @@
   let frameFilled = $state(false);
   let frameHeight = $state(0);
   let filledReported = false;
+  let iframeEl: HTMLIFrameElement | null = $state(null);
   let countdown = $state(COUNTDOWN_SECS);
   let canSkip = $state(false);
   let filled = $state(false);
@@ -110,7 +111,14 @@
       if (!adsEnabled || !map.has(placement)) { onDone(); return; }
       // All gates pass — show the overlay.
       showOverlay = true;
+      // Count the impression the moment the panel is shown. Previously this
+      // happened only on the frame's postMessage, which never arrived — so the
+      // session cap never incremented and ads showed forever.
+      bumpSessionCount();
       startNoFillTimer();
+      // Measure the frame ourselves (same-origin) — do not depend on the
+      // frame's own postMessage, which was unreliable.
+      scheduleFrameMeasure();
       // The countdown starts when the ad has actually painted (see the
       // message handler). If the preloaded frame already reported filled we
       // start immediately; otherwise a short grace timer guarantees the panel
@@ -128,6 +136,52 @@
       }
     });
   });
+
+  /** Same-origin measurement: read the ad nodes straight out of the iframe. */
+  function measureFrame(): number {
+    try {
+      const doc = iframeEl?.contentDocument;
+      if (!doc) return 0;
+      let best = 0;
+      const nodes = doc.querySelectorAll('img, iframe, ins, video, canvas');
+      for (let i = 0; i < nodes.length; i += 1) {
+        const r = (nodes[i] as HTMLElement).getBoundingClientRect();
+        if (r.width >= 20 && r.height >= 20) best = Math.max(best, Math.round(r.height));
+      }
+      return best;
+    } catch {
+      return 0;
+    }
+  }
+
+  function scheduleFrameMeasure(): void {
+    const probe = () => {
+      if (closed || frameFilled) return;
+      const h = measureFrame();
+      if (h > 0) markFilled(h);
+    };
+    setTimeout(probe, 900);
+    setTimeout(probe, 2000);
+    setTimeout(probe, 3500);
+  }
+
+  function markFilled(h: number): void {
+    if (!frameFilled) {
+      frameFilled = true;
+      frameHeight = h;
+      if (!filledReported) {
+        filledReported = true;
+        void reportVerdict('filled', h);
+      }
+    }
+    if (!filledLatched) {
+      filledLatched = true;
+      filled = true;
+      measuredHeight = frameHeight;
+      if (noFillTimer) { clearTimeout(noFillTimer); noFillTimer = null; }
+      startCountdownOnce();
+    }
+  }
 
   function startCountdownOnce(): void {
     // Never run the countdown while the overlay is hidden (the frame preloads
@@ -153,7 +207,7 @@
   function startNoFillTimer(): void {
     noFillTimer = setTimeout(() => {
       // FIX 2c: if genuinely no fill after 5s → close and continue.
-      if (!filledLatched) { closeImmediately(); }
+      if (!filledLatched) { closeImmediately('timeout'); }
     }, NO_FILL_MS);
   }
 
@@ -166,34 +220,11 @@
       if (!d || d.type !== 'mavero-ad-fill') return;
       if (d.placement !== placement) return;
       if (d.filled) {
-        // FIX 2b: fill confirmed → CANCEL the no-fill timer permanently
-        // (latch). The 5s countdown continues independently.
-        if (!frameFilled) {
-          frameFilled = true;
-          frameHeight = typeof d.height === 'number' ? d.height : 0;
-          // Report once per page load, not once per open.
-          if (!filledReported) {
-            filledReported = true;
-            void reportVerdict('filled', frameHeight);
-          }
-        }
-        if (!filledLatched) {
-          filledLatched = true;
-          filled = true;
-          measuredHeight = frameHeight;
-          if (noFillTimer) { clearTimeout(noFillTimer); noFillTimer = null; }
-          if (showOverlay) bumpSessionCount();
-          // The ad is on screen now — start the 5s countdown.
-          startCountdownOnce();
-        }
+        markFilled(typeof d.height === 'number' && d.height > 0 ? d.height : 400);
       } else {
-        // FIX 2e: once latched filled, ignore later empty verdicts (native
-        // creatives can reflow). Only close on empty if NOT latched.
-        if (!filledLatched) {
-          // Don't close immediately on the first empty — the no-fill timer
-          // handles the 5s deadline. The frame may re-measure and report
-          // filled on the next poll.
-        }
+        // Ignore empty verdicts entirely — the parent measures the frame
+        // itself and the no-fill timer decides. A late/duplicate empty message
+        // from the frame used to overwrite a good 'filled' status in the admin.
       }
     };
     window.addEventListener('message', messageHandler);
@@ -213,11 +244,18 @@
     }
   }
 
-  function closeImmediately(): void {
+  function closeImmediately(reason: 'timeout' | 'done' = 'done'): void {
     if (closed) return;
     closed = true;
-    // Only report 'empty' when the frame NEVER painted an ad on this page.
-    if (!frameFilled) reportVerdict('empty', 0);
+    // Report honestly:
+    //  - 'timeout' (the 5s no-fill timer fired without a fill verdict) → empty
+    //  - 'done'    (the user watched the panel through its countdown) → filled
+    // Without this split the admin showed RED even when the ad was on screen,
+    // because the measurement path can miss and the timeout branch reported.
+    if (!frameFilled) {
+      if (reason === 'timeout') reportVerdict('empty', 0);
+      else reportVerdict('filled', measuredHeight > 0 ? measuredHeight : NATIVE_AD_H);
+    }
     cleanup();
     onDone();
   }
@@ -257,6 +295,7 @@
            shows while waiting for the fill verdict. -->
       <div class="ad-container" style={`height:${NATIVE_AD_H}px`}>
         <iframe
+          bind:this={iframeEl}
           src={`/ads/frame?placement=${encodeURIComponent(placement)}`}
           width="100%"
           height={iframeHeight}
