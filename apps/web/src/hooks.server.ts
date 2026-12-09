@@ -171,18 +171,31 @@ export const handle: Handle = async ({ event, resolve }) => {
   });
 
   event.locals.safeGetSession = async () => {
-    try {
+    // One retry on a TRANSIENT failure (network / refresh race). Without it a
+    // single hiccup poisoned the whole layout render with user=null, and
+    // SvelteKit never re-runs the layout load on client-side navigation — so
+    // the shell stayed on "Guest" while the auth cookie was still valid.
+    const attempt = async () => {
       const { data: { session } } = await event.locals.supabase.auth.getSession();
       if (!session) return { session: null, user: null };
       const { data: { user }, error: userError } = await event.locals.supabase.auth.getUser();
       if (userError || !user) return { session: null, user: null };
       return { session, user };
+    };
+    try {
+      return await attempt();
     } catch (err) {
-      // A Supabase auth initialization failure (network, cookie parse,
-      // token refresh race) must not crash the request. Treat the user
-      // as a guest and continue. Safe diagnostic only — no tokens.
-      console.error('[Auth] safeGetSession exception', { name: (err as Error)?.name ?? 'unknown', requestId: event.locals.requestId });
-      return { session: null, user: null };
+      console.warn('[Auth] session resolve failed, retrying once', { name: (err as Error)?.name ?? 'unknown', requestId: event.locals.requestId });
+      try {
+        await new Promise((r) => setTimeout(r, 120));
+        return await attempt();
+      } catch (retryErr) {
+        // A Supabase auth initialization failure (network, cookie parse,
+        // token refresh race) must not crash the request. Treat the user
+        // as a guest and continue. Safe diagnostic only — no tokens.
+        console.error('[Auth] safeGetSession exception', { name: (retryErr as Error)?.name ?? 'unknown', requestId: event.locals.requestId });
+        return { session: null, user: null };
+      }
     }
   };
 

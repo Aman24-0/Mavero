@@ -1,7 +1,7 @@
 <script lang="ts">
   import '$lib/../app.css';
   import { onMount } from 'svelte';
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, invalidateAll } from '$app/navigation';
   import { page, navigating } from '$app/state';
   import AppShell from '$components/AppShell.svelte';
   import WelcomeSheet from '$components/WelcomeSheet.svelte';
@@ -32,6 +32,27 @@
   // the context updates and AdSlot re-evaluates its hard-block gate.
   let hasActiveAdFree = $derived(data.hasActiveAdFree ?? false);
   setContext('mavero:hasActiveAdFree', () => hasActiveAdFree);
+
+  // AUTH RESYNC — if the layout was rendered while the session could not be
+  // resolved (a transient Supabase refresh race: hooks.server.ts catches it and
+  // returns user=null), the whole shell shows "Guest" even though the auth
+  // cookie is still valid. SvelteKit does NOT re-run the layout load on
+  // client-side navigation, so the stale "Guest" state persisted while
+  // server-only pages (e.g. /admin) kept working — which looked like an
+  // accidental logout AND an unprotected admin.
+  //
+  // Guard: only when the browser actually holds a Supabase auth cookie.
+  let authResynced = false;
+  $effect(() => {
+    if (authResynced || data.user) return;
+    authResynced = true;
+    try {
+      const hasAuthCookie = document.cookie.split(';').some((c) => c.trim().startsWith('sb-') && c.includes('auth-token'));
+      if (hasAuthCookie) void invalidateAll();
+    } catch {
+      /* ignore */
+    }
+  });
 
   // Phase 2-F (audit PERF-006) — Account sync gating.
   //
