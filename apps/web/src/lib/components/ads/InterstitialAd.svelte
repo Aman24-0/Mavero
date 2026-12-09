@@ -67,6 +67,13 @@
   // only the remaining 2s of the countdown.
   let preload = $state(false);
   let countdownStarted = $state(false);
+  // The frame posts its fill verdict only ONCE per page load. These persist
+  // across overlay opens so a 2nd/3rd play in the same page still knows the ad
+  // is already painted (previously the per-open reset made the parent believe
+  // there was no fill and it reported 'empty' — the admin showed red).
+  let frameFilled = $state(false);
+  let frameHeight = $state(0);
+  let filledReported = false;
   let countdown = $state(COUNTDOWN_SECS);
   let canSkip = $state(false);
   let filled = $state(false);
@@ -109,6 +116,12 @@
       // start immediately; otherwise a short grace timer guarantees the panel
       // never hangs when there is no fill.
       if (filledLatched) {
+        startCountdownOnce();
+      } else if (frameFilled) {
+        // The preloaded frame already painted the ad before this open.
+        filledLatched = true;
+        filled = true;
+        measuredHeight = frameHeight;
         startCountdownOnce();
       } else {
         setTimeout(() => { if (!countdownStarted && !closed) startCountdownOnce(); }, 1200);
@@ -155,16 +168,21 @@
       if (d.filled) {
         // FIX 2b: fill confirmed → CANCEL the no-fill timer permanently
         // (latch). The 5s countdown continues independently.
+        if (!frameFilled) {
+          frameFilled = true;
+          frameHeight = typeof d.height === 'number' ? d.height : 0;
+          // Report once per page load, not once per open.
+          if (!filledReported) {
+            filledReported = true;
+            void reportVerdict('filled', frameHeight);
+          }
+        }
         if (!filledLatched) {
           filledLatched = true;
           filled = true;
-          measuredHeight = typeof d.height === 'number' ? d.height : 0;
+          measuredHeight = frameHeight;
           if (noFillTimer) { clearTimeout(noFillTimer); noFillTimer = null; }
           if (showOverlay) bumpSessionCount();
-          // Report the verdict from the PARENT (same-origin fetch is far more
-          // reliable than the frame's XHR, which was silently failing and left
-          // the admin status grey forever).
-          void reportVerdict('filled', measuredHeight);
           // The ad is on screen now — start the 5s countdown.
           startCountdownOnce();
         }
@@ -198,7 +216,8 @@
   function closeImmediately(): void {
     if (closed) return;
     closed = true;
-    if (!filledLatched) reportVerdict('empty', 0);
+    // Only report 'empty' when the frame NEVER painted an ad on this page.
+    if (!frameFilled) reportVerdict('empty', 0);
     cleanup();
     onDone();
   }
