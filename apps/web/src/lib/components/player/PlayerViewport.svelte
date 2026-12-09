@@ -777,7 +777,7 @@
         src={source.url}
         title={`${title} provider embed`}
         loading="eager"
-        allow="autoplay; picture-in-picture; encrypted-media"
+        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
         sandbox={sandboxAttribute}
         referrerpolicy="no-referrer"
         on:load={() => { markPlayerMilestone('mavero:iframe-load'); dispatch('embedload'); }}

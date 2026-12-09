@@ -12,6 +12,7 @@ import { VidRiftPlayerAdapter } from './providers/vidrift-adapter';
 import { TgvidPlayerAdapter } from './providers/tgvid-adapter';
 import { ZxcStreamPlayerAdapter } from './providers/zxcstream-adapter';
 import { VidlyPlayerAdapter } from './providers/vidly-adapter';
+import { VidVaultPlayerAdapter } from './providers/vidvault-adapter';
 
 /**
  * Adapter registry.
@@ -22,7 +23,7 @@ import { VidlyPlayerAdapter } from './providers/vidly-adapter';
  *
  * The registry covers: DirectPlayerAdapter (native HLS/Dash), VidSrc,
  * Viduki, VidApiQzz, CinemaOS, VidPhantom, VidStuck, VidRift, Tgvid,
- * ZxcStream, Vidly, and the generic EmbedPlayerAdapter fallback.
+ * ZxcStream, Vidly, VidVault, and the generic EmbedPlayerAdapter fallback.
  *
  * Registration order:
  *   1. DirectPlayerAdapter — handles `source.type === 'direct'`.
@@ -36,7 +37,8 @@ import { VidlyPlayerAdapter } from './providers/vidly-adapter';
  *   9. TgvidPlayerAdapter — handles `https://tgvid.lovable.app`.
  *  10. ZxcStreamPlayerAdapter — handles `https://zxcstream.cc`.
  *  11. VidlyPlayerAdapter — handles `https://vidly.pro`.
- *  12. EmbedPlayerAdapter — generic fallback for all other embed sources.
+ *  12. VidVaultPlayerAdapter — handles `https://vidvault.tech`.
+ *  13. EmbedPlayerAdapter — generic fallback for all other embed sources.
  *
  * Provider-specific adapters are registered BEFORE the generic EmbedPlayerAdapter
  * so that `pickAdapter(source)` matches the provider-specific adapter first
@@ -110,6 +112,9 @@ export function createDefaultAdapterRegistry(): PlayerAdapterRegistry {
     new ZxcStreamPlayerAdapter(),
     // Verified-event-stream embed (2026-11-17 integration).
     new VidlyPlayerAdapter(),
+    // VidVault ("Vibranium", 2026-12-09): documented VIDVAULT_PLAYER_EVENT
+    // stream from https://vidvault.tech (progress sync via postMessage).
+    new VidVaultPlayerAdapter(),
     // Generic fallback for all other embed sources (black-box).
     new EmbedPlayerAdapter(),
   ]);

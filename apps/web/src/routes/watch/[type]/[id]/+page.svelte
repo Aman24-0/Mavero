@@ -362,11 +362,23 @@
       // event (handled below) marks a record as completed. A movie watched
       // to 90/95/99% but not finished must remain resumable.
       writer?.update(ct, currentDuration, false);
+      // Task 2c: embed-path completion signaling — the SAME rule the direct
+      // path uses (handlePlayerProgress → signalTailCompletion). VidVault and
+      // other postMessage adapters that finish an episode get the tail-window
+      // completion side effects (favorite/history 'completed' + next-episode
+      // seeding → Continue Watching points at the next episode, or the series
+      // drops on a finale). One-shot (tailCompletionSignaled), shared with the
+      // direct path so there is no double-fire.
+      signalTailCompletion(ct, currentDuration, false);
     } else if (event.type === 'pause') {
       void writer?.pause();
     } else if (event.type === 'ended') {
       const ct = manager.getState().currentTime || currentPlaybackTime;
       void writer?.complete(ct, duration);
+      // Task 2c: explicit 'ended' from the embed provider — fire the shared
+      // completion side effects (isExplicitEnded=true so it fires even if the
+      // tail-window arithmetic edge-cases on an unknown duration).
+      signalTailCompletion(ct, duration, true);
     }
     // BUG #9 fix: handle 'duration' and 'ready' events to persist the
     // provider's reported duration EVEN IF no timeupdate has fired yet.
@@ -1013,6 +1025,50 @@
     }
   }
 
+  /**
+   * FIX 3 + Task 2c: the SHARED completion-signaling routine. Called from
+   * BOTH progress paths — the direct path (handlePlayerProgress, via
+   * PlayerShell's onProgress) AND the embed path (manager.onEvent, fed by
+   * postMessage adapters like VidVault) — so an episode finished via an
+   * embed provider gets the EXACT SAME treatment as the native player:
+   *   - favorite → 'completed' + history 'completed' (once per episode)
+   *   - if a NEXT episode exists → seed it at 0 progress so Continue
+   *     Watching points at it (not the finished one)
+   *   - if NO next episode (finale / movie) → the completed record stays
+   *     excluded → the title drops out of Continue Watching entirely
+   * The completion rule itself (COMPLETION_TAIL_SECONDS = 180) lives in
+   * completionFor at the write side; this fires the SIDE EFFECTS once when
+   * the tail window is entered (or on an explicit 'ended'). One-shot per
+   * episode (tailCompletionSignaled, reset when a new writer is set up).
+   * No double-write: a source is either direct OR embed — only ONE path
+   * feeds the shared writer and calls this for a given session.
+   */
+  function signalTailCompletion(position: number, currentDuration: number, isExplicitEnded = false): void {
+    const inTailWindow = currentDuration > 0 && currentDuration - position <= COMPLETION_TAIL_SECONDS;
+    if (!(isExplicitEnded || inTailWindow)) return;
+    if (tailCompletionSignaled) return;
+    tailCompletionSignaled = true;
+    const snapshot = buildSnapshot();
+    void setFavoriteStatus(contentType, item.id, snapshot, 'completed').then(() => { if (page.data.user) void syncAuthenticatedState(); });
+    if (page.data.user) void sendHistory('completed', position, currentDuration);
+    // Point Continue Watching at the next episode (0 progress). The seeded
+    // record is in_progress with a valid season/episode, so
+    // getLatestResumeTarget picks it up as the family's resume target. A
+    // finale (null) / movie leaves the completed record excluded → drops out.
+    if (nextEpisodeForCurrent) {
+      void saveProgress({
+        ...playbackContext,
+        season: nextEpisodeForCurrent.season,
+        episode: nextEpisodeForCurrent.episode,
+        episodeTitle: nextEpisodeForCurrent.title,
+        currentTime: 0,
+        duration: 0,
+        snapshot,
+        completed: false,
+      });
+    }
+  }
+
   function handlePlayerProgress(event: PlayerProgressEvent) {
     // BUG (#6) — a new episode's events arrive while setupProgressContext() is
     // still awaiting the sync gate / resume read, i.e. while `writer` is STILL
@@ -1056,41 +1112,14 @@
       lastHistoryAt = position;
       void sendHistory('progressed', position, duration);
     }
-    // FIX 3: completion tail window. completionFor (the write side) already
-    // marks the record 'completed' on save when ≤ COMPLETION_TAIL_SECONDS
-    // remain, so Continue Watching excludes it. Here we ALSO fire the
-    // favorite/history completion branches AND seed the NEXT episode at 0
-    // progress so Continue Watching points at the next episode (not the
-    // finished one). A series finale (no next episode) leaves the completed
-    // record excluded → the series drops out of Continue Watching entirely.
-    // A finished MOVIE has no next episode → it also drops out. One-shot per
-    // episode (tailCompletionSignaled) so the dwell doesn't re-fire. The
-    // explicit 'ended' completion (event.completed) is folded in so the
-    // branches are idempotent whether completion is reached via the tail
-    // window or the actual 'ended' event.
-    const inTailWindow = duration > 0 && duration - position <= COMPLETION_TAIL_SECONDS;
-    const justCompleted = (event.completed || inTailWindow) && !tailCompletionSignaled;
-    if (justCompleted) {
-      tailCompletionSignaled = true;
-      const snapshot = buildSnapshot();
-      void setFavoriteStatus(contentType, item.id, snapshot, 'completed').then(() => { if (page.data.user) void syncAuthenticatedState(); });
-      if (page.data.user) void sendHistory('completed', position, duration);
-      // Point Continue Watching at the next episode (0 progress). The seeded
-      // record is in_progress with a valid season/episode, so
-      // getLatestResumeTarget picks it up as the family's resume target.
-      if (nextEpisodeForCurrent) {
-        void saveProgress({
-          ...playbackContext,
-          season: nextEpisodeForCurrent.season,
-          episode: nextEpisodeForCurrent.episode,
-          episodeTitle: nextEpisodeForCurrent.title,
-          currentTime: 0,
-          duration: 0,
-          snapshot,
-          completed: false,
-        });
-      }
-    }
+    // FIX 3 + Task 2c: completion tail window. completionFor (the write side)
+    // already marks the record 'completed' on save when ≤ COMPLETION_TAIL_SECONDS
+    // remain; signalTailCompletion fires the SIDE EFFECTS (favorite/history
+    // 'completed' + next-episode seeding → Continue Watching points at the
+    // next episode, or the series drops on a finale) once. Shared with the
+    // embed path (manager.onEvent) so VidVault/embed providers get the SAME
+    // rule. `event.completed` covers the explicit 'ended' case (direct path).
+    signalTailCompletion(position, duration, event.completed);
   }
 
   async function sendHistory(eventType: 'started' | 'progressed' | 'completed', currentTime: number, currentDuration: number) {

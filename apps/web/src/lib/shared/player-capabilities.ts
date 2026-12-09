@@ -506,6 +506,31 @@ export const VIDLY_CAPABILITIES: ProviderPlaybackCapabilities = {
   nextEpisode: false,
 };
 
+// VidVault ("Vibranium", 2026-12-09 integration): documented
+// VIDVAULT_PLAYER_EVENT stream (play/pause/timeupdate/ended) from origin
+// https://vidvault.tech. No parent→player command protocol is documented, so
+// startAt/seek/play/pause commands are all false — progress SAVE works
+// exactly like the native player via the normalized event stream (the
+// COMPLETION_TAIL_SECONDS rule, next-episode seeding and finale drop all
+// apply). fullscreen is true (the iframe allow carries fullscreen; VidVault's
+// docs forbid sandbox, so the provider is configured unrestricted).
+export const VIDVAULT_CAPABILITIES: ProviderPlaybackCapabilities = {
+  progressEvents: true,
+  currentTime: true,
+  duration: true,
+  seek: false,
+  startAt: false,
+  play: false,
+  pause: false,
+  volume: false,
+  subtitles: true,
+  quality: false,
+  fullscreen: true,
+  pictureInPicture: false,
+  postMessage: true,
+  nextEpisode: false,
+};
+
 // ----- Phase 7: adapter_id → capabilities lookup -----
 //
 // The admin capability matrix uses this map to display per-adapter
@@ -546,6 +571,9 @@ export const PROVIDER_CAPABILITY_MAP: Record<string, ProviderPlaybackCapabilitie
   // timeupdate/ended) + documented t= resume and color= accent hooks —
   // see VIDLY_CAPABILITIES above.
   'vidly': VIDLY_CAPABILITIES,
+  // VidVault ("Vibranium", 2026-12): documented VIDVAULT_PLAYER_EVENT stream
+  // from https://vidvault.tech — see VIDVAULT_CAPABILITIES above.
+  'vidvault': VIDVAULT_CAPABILITIES,
 };
 
 /**

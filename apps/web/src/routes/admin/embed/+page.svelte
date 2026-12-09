@@ -8,6 +8,7 @@
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import EmbedEditSheet from './EmbedEditSheet.svelte';
   import DefaultsSheet from './DefaultsSheet.svelte';
+  import SourceIcon from '$lib/components/source/SourceIcon.svelte';
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
   import { invalidateAll } from '$app/navigation';
@@ -139,7 +140,7 @@
     <div class="mav-rows">
       {#each embedSources as src (src.id)}
         <div class="mav-row">
-          <span class="mav-row-ic">{#if src.icon}<img src={src.icon} alt="" width="20" height="20" />{:else}🔗{/if}</span>
+          <span class="mav-row-ic"><SourceIcon icon={src.icon} size={20} /></span>
           <div class="mav-row-main">
             <div class="mav-row-name">
               {src.name}
