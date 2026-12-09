@@ -562,7 +562,8 @@
   let activeIndex = $state(0);
   // FIX 3: no hero ad — the carousel is exactly featuredItems.length slides.
   let heroSlideCount = $derived(featuredItems.length);
-  let activeHero = $derived(activeIndex < featuredItems.length ? featuredItems[activeIndex] : undefined);
+  // Hero ad removed — the active slide is always a featured item now.
+  let activeHero = $derived(featuredItems[activeIndex]);
   let activeHeroImage = $derived(activeHero?.item.backdrop?.trim() || activeHero?.item.poster?.trim() || '');
   let heroFavoriteKey = $derived(activeHero ? `${activeHero.item.type}:${activeHero.item.id}` : '');
   let isHeroFavorite = $derived(heroFavoriteSet.has(heroFavoriteKey));
