@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { getContext } from 'svelte';
   import { getContinueWatching } from '$lib/client/progress/service';
   import { syncAuthenticatedState } from '$lib/client/progress/cloud';
   import { continueWatchingRecords } from '$lib/shared/progress-merge';
@@ -8,15 +7,10 @@
   import { page } from '$app/state';
   import AdSlot from '$lib/components/ads/AdSlot.svelte';
 
-  // FIX 2: the hero ad is a carousel SLIDE. adsAllowed decides whether the
-  // sponsored slide (+ its indicator dot) is added to the carousel. The
-  // toggle state comes from the server (root layout setContext), so an
-  // ad-free user gets the normal carousel with NO extra empty slide.
-  // FIX 3c: if the sponsored slide does not fill, heroAdEmpty flips and the
-  // slide + its dot are removed — the carousel keeps its normal slide count.
-  const adFreeCtx = getContext<() => boolean>('mavero:hasActiveAdFree');
-  const adsAllowed = $derived(!(adFreeCtx?.() ?? false));
-  let heroAdEmpty = $state(false);
+  // FIX 3: the hero ad was removed from the carousel per the owner's
+  // decision. The native ad moved to the detail page as detail.rail. The
+  // carousel is back to exactly featuredItems.length slides — no ad
+  // arithmetic, no sponsored slide, no extra dot.
   // Technical SEO remediation: the canonical host is the FIXED production
   // origin — never the request's origin (forged Host headers / deployment
   // subdomains must not self-canonicalize). `/` and `/discover` render the
@@ -568,12 +562,8 @@
   );
   // Reset activeIndex if it's out of bounds after featuredItems changes.
   let activeIndex = $state(0);
-  // FIX 2: the carousel's total slide count = featured items + 1 sponsored
-  // slide (only when ads are allowed AND the ad hasn't been emptied). Every
-  // rotation/nav/dot uses this.
-  let heroSlideCount = $derived(featuredItems.length + (adsAllowed && !heroAdEmpty ? 1 : 0));
-  // The sponsored slide sits at index === featuredItems.length (the last).
-  let heroAdIndex = $derived(featuredItems.length);
+  // FIX 3: no hero ad — the carousel is exactly featuredItems.length slides.
+  let heroSlideCount = $derived(featuredItems.length);
   let activeHero = $derived(activeIndex < featuredItems.length ? featuredItems[activeIndex] : undefined);
   let activeHeroImage = $derived(activeHero?.item.backdrop?.trim() || activeHero?.item.poster?.trim() || '');
   let heroFavoriteKey = $derived(activeHero ? `${activeHero.item.type}:${activeHero.item.id}` : '');
@@ -864,16 +854,6 @@
             </div>
           </div>
         {/each}
-        {#if adsAllowed && !heroAdEmpty}
-          <!-- FIX 2: the sponsored slide — same hero-slide geometry, SPONSORED
-               chip, no Play/See More buttons (tapping the ad opens the ad's
-               own destination, never app navigation). No autoplay audio.
-               FIX 3c: if the slot does not fill, onEmpty flips heroAdEmpty →
-               the slide + its dot are removed, carousel keeps normal count. -->
-          <div class="hero-slide hero-ad-slide" class:active={activeIndex === heroAdIndex} role="group" aria-label="Sponsored content">
-            <AdSlot placement="hero.slide" nativeHeight={250} variant="hero-slide" onEmpty={() => { heroAdEmpty = true; if (activeIndex >= heroSlideCount) manualHeroNav(0); }} />
-          </div>
-        {/if}
       </div>
 
       {#if heroSlideCount > 1}
@@ -883,9 +863,6 @@
             {#each featuredItems as slide, index}
               <button class:active={index === activeIndex} class="hero-dot" type="button" role="tab" aria-selected={index === activeIndex} aria-label={`Show ${slide.item.title}`} onclick={() => manualHeroNav(index)}></button>
             {/each}
-            {#if adsAllowed && !heroAdEmpty}
-              <button class:active={heroAdIndex === activeIndex} class="hero-dot" type="button" role="tab" aria-selected={heroAdIndex === activeIndex} aria-label="Show sponsored content" onclick={() => manualHeroNav(heroAdIndex)}></button>
-            {/if}
           </div>
           <button class="hero-nav-btn" type="button" aria-label="Next title" onclick={() => manualHeroNav((activeIndex + 1) % heroSlideCount)}><ArrowRight size={13} /></button>
         </div>
@@ -1103,10 +1080,6 @@
   .hero-dot:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; border-radius: 50%; }
   .hero-dot.active::after { width: 16px; border-radius: 3px; background: var(--color-primary); box-shadow: var(--glow-primary); }
   .hero-fallback { min-height: 50vh; background: var(--color-bg); }
-  /* FIX 2: the sponsored hero slide fills the exact same geometry as a
-     normal hero slide (same width, height, scroll-snap). The AdSlot
-     hero-slide variant fills it; the SPONSORED chip sits in the corner. */
-  .hero-ad-slide { background: var(--color-surface, rgba(255, 255, 255, 0.03)); }
 
   /* === BODY === */
   .discover-body { padding: 0 0 40px; }

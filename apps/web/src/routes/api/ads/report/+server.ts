@@ -18,7 +18,7 @@ import { reportSlotStatus, listAllAdSlots } from '$lib/server/ads/ad-service';
 const VALID_STATUSES = new Set(['filled', 'empty', 'error']);
 
 export const POST: RequestHandler = async ({ request }) => {
-  let body: { placement?: unknown; status?: unknown; durationMs?: unknown; detail?: unknown; blockedUri?: unknown };
+  let body: { placement?: unknown; status?: unknown; durationMs?: unknown; detail?: unknown; blockedUri?: unknown; height?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -38,12 +38,13 @@ export const POST: RequestHandler = async ({ request }) => {
         return json({ ok: false, error: 'unknown placement' });
       }
     }
+    const height = typeof body.height === 'number' && body.height >= 0 ? body.height : null;
     const detail = [
       typeof body.durationMs === 'number' ? `${body.durationMs}ms` : '',
       typeof body.detail === 'string' && body.detail ? body.detail : '',
       typeof body.blockedUri === 'string' && body.blockedUri ? `blocked: ${body.blockedUri}` : '',
     ].filter(Boolean).join(' · ') || null;
-    await reportSlotStatus(admin, placement, status, detail);
+    await reportSlotStatus(admin, placement, status, detail, height);
   } catch {
     // Never fail the client — the report is best-effort.
   }

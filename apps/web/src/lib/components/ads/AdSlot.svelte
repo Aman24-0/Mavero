@@ -1,35 +1,26 @@
 <script lang="ts">
   /**
    * AdSlot — renders an ad inside an ISOLATED same-origin iframe.
-   *   <AdSlot placement="discover.between" onEmpty={() => …} />
+   *   <AdSlot placement="discover.between" />
    *
    * FIX 2 — the frame owns the verdict:
-   *   The parent NO LONGER guesses fill by reading contentDocument (that was
-   *   the false-positive source — it checked for an iframe/img ELEMENT, not
-   *   real rendered size). Instead the frame document measures the ad's
-   *   getBoundingClientRect and postMessages {type:'mavero-ad-fill',
-   *   placement, filled, height} to the parent.
+   *   The parent listens for postMessage {type:'mavero-ad-fill', placement,
+   *   filled, height} from the frame document. On filled:true → set the
+   *   iframe height to data.height. On filled:false → collapse (0px). No
+   *   message within 12s → collapse. The parent does NOT report — the frame's
+   *   server-side POST is the ONLY writer.
    *
-   *   (a) Remove the parent-side hasFill() heuristic entirely.
-   *   (b) Listen for postMessage; validate origin === location.origin and
-   *       data.type === 'mavero-ad-fill' && placement matches.
-   *   (c) On filled:true → set the iframe height to data.height (no clipping,
-   *       no dead space) and keep the slot.
-   *   (d) On filled:false → collapse (unmount: 0px, no label).
-   *   (e) Timeout guard: if no message within 12s → treat as empty, collapse.
-   *   (f) Native (hero) routes through the SAME message protocol — one path.
-   *   (g) No fixed 250px reservation for banners — the height comes from the
-   *       ad itself (90 for 728x90, 250 for 300x250, measured for native).
-   *
-   * Gates kept: master switch, ad-free subscription, /watch + /admin block,
-   * session cap, lazy IntersectionObserver. The parent does NOT report — the
-   * frame's server-side POST is the ONLY writer for filled/empty.
+   * FIX 2e — MAX_NATIVE_H = 400px cap for native: if the measured height is
+   *   larger, the iframe is set to 400px and the frame document has
+   *   overflow-y:auto so extra creatives are reachable.
    */
   import { onMount, onDestroy } from 'svelte';
   import { getContext } from 'svelte';
   import { page } from '$app/state';
   import { getAdSlotsCache, type CachedAdSlot } from '$lib/client/ads/ad-slots-cache';
   import { initCspViolationListener, recordAdDiagnostic } from '$lib/client/ads/csp-violations';
+
+  const MAX_NATIVE_H = 400;
 
   let {
     placement,
@@ -159,9 +150,12 @@
     if (collapsed) return;
     if (messageDeadline) { clearTimeout(messageDeadline); messageDeadline = null; }
     if (filled) {
-      measuredHeight = height > 0 ? height : reservedHeight;
-      // The frame ALSO POSTs the server-side report — the parent does NOT
-      // report, so the two cannot disagree.
+      // FIX 2e: cap native at MAX_NATIVE_H (400px). The frame document has
+      // overflow-y:auto so extra creatives are reachable. Banners keep their
+      // real measured height (90/250).
+      const isNative = slot?.kind === 'native';
+      const capped = isNative && height > MAX_NATIVE_H ? MAX_NATIVE_H : height;
+      measuredHeight = capped > 0 ? capped : reservedHeight;
     } else {
       collapse('empty');
     }

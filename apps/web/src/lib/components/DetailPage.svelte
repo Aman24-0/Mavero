@@ -1577,6 +1577,13 @@
       <div class="detail-ad-mobile"><AdSlot placement="detail.banner.mobile" nativeHeight={250} /></div>
     </div>
 
+    <!-- FIX 3: detail.rail — horizontal native ad ABOVE "You May Also Like",
+         inside the same section container so it reads as part of the page.
+         Capped at 400px; SPONSORED chip inside the card. -->
+    <div class="detail-rail-ad">
+      <AdSlot placement="detail.rail" nativeHeight={250} />
+    </div>
+
     <!-- MAV-22 — You May Also Like: portrait recommendation cards with
          stable dimensions (poster, title, year, rating). Loaded
          client-side (skeleton while loading, hidden when empty/failed;
@@ -2239,6 +2246,8 @@
     .detail-ad-desktop { display: flex; justify-content: center; }
     .detail-ad-mobile { display: none; }
   }
+  /* FIX 3: detail.rail — full-bleed horizontal native card above the recs. */
+  .detail-rail-ad { margin-top: clamp(16px, 3vw, 28px); margin-bottom: clamp(8px, 1.5vw, 16px); }
   .recs-row {
     display: grid; grid-auto-flow: column;
     grid-auto-columns: clamp(128px, 34vw, 160px); gap: 14px;

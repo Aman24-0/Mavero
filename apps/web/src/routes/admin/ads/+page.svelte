@@ -76,8 +76,9 @@
     void invalidateAll();
   }
 
-  // FIX C: live status lookup from DB (loaded on page load).
-  function statusFor(placement: string): { status: string; detail: string | null; updated_at: string } | null {
+  // FIX C: live status lookup from DB (loaded on page load). The height
+  // column stores the frame's measured pixels.
+  function statusFor(placement: string): { status: string; detail: string | null; height: number | null; updated_at: string } | null {
     return data.statuses.find((s) => s.placement === placement) ?? null;
   }
   function statusDot(status: string | null | undefined): 'ok' | 'err' | 'none' {
@@ -85,13 +86,17 @@
     if (status === 'empty' || status === 'error') return 'err';
     return 'none';
   }
+  function heightLabel(h: number | null | undefined): string {
+    if (h == null) return '';
+    return `${h}px`;
+  }
 
   // FIX 3: diagnostics — merge sessionStorage + ALL DB verdicts (not just
   // errors). The frame POSTs every verdict (filled/empty/error) so the admin
   // can see the last outcome per placement, including filled ones.
   let cspViolations = $state<CspViolation[]>([]);
   let adDiagnostics = $state<AdDiagnostic[]>([]);
-  let dbVerdicts = $state<Array<{ placement: string; status: string; detail: string | null; updated_at: string }>>([]);
+  let dbVerdicts = $state<Array<{ placement: string; status: string; detail: string | null; height: number | null; updated_at: string }>>([]);
   function refreshDiagnostics() {
     cspViolations = getCspViolations();
     adDiagnostics = getAdDiagnostics();
@@ -246,7 +251,7 @@
           <span class="mav-mono">{s.width && s.height ? `${s.width}×${s.height}` : 'native'}</span>
           <span class="mav-status-cell">
             <span class="mav-dot {statusDot(statusFor(s.placement)?.status)}" title={statusFor(s.placement)?.detail ?? 'not tested'}></span>
-            <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}{#if statusFor(s.placement)?.detail} · {statusFor(s.placement)?.detail}{/if}</span>
+            <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}{#if statusFor(s.placement)?.height != null} · {heightLabel(statusFor(s.placement)?.height)}{/if}</span>
           </span>
           <span>
             <button class="mav-tg" class:on={toggle.states[s.placement] ?? s.enabled} disabled={toggle.inFlight[s.placement]} onclick={() => toggleSlot(s.placement)} aria-label="Toggle {s.placement}"></button>
@@ -317,7 +322,7 @@
         <div class="mav-diag-table">
           <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Status</span><span>Height</span><span>At</span></div>
           {#each dbVerdicts as e}
-            <div class="mav-diag-row"><span>{e.placement}</span><span class="mav-mono">{e.status}</span><span class="mav-mono">{e.detail ?? '—'}</span><span class="mav-mono">{fmtDate(e.updated_at)}</span></div>
+            <div class="mav-diag-row"><span>{e.placement}</span><span class="mav-mono">{e.status}</span><span class="mav-mono">{e.height != null ? `${e.height}px` : '—'}</span><span class="mav-mono">{fmtDate(e.updated_at)}</span></div>
           {/each}
         </div>
       </div>

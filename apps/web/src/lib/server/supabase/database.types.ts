@@ -2249,18 +2249,21 @@ export type Database = {
           placement: string
           status: string
           detail: string | null
+          height: number | null
           updated_at: string
         }
         Insert: {
           placement: string
           status: string
           detail?: string | null
+          height?: number | null
           updated_at?: string
         }
         Update: {
           placement?: string
           status?: string
           detail?: string | null
+          height?: number | null
           updated_at?: string
         }
         Relationships: []

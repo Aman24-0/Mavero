@@ -77,6 +77,7 @@ export type AdSlotStatusRow = {
   placement: string;
   status: string;
   detail: string | null;
+  height: number | null;
   updated_at: string;
 };
 
@@ -94,11 +95,12 @@ export async function reportSlotStatus(
   placement: string,
   status: string,
   detail: string | null,
+  height: number | null = null,
 ): Promise<void> {
   const { error } = await admin
     .from('ad_slot_status')
     .upsert(
-      { placement, status, detail, updated_at: new Date().toISOString() },
+      { placement, status, detail, height, updated_at: new Date().toISOString() },
       { onConflict: 'placement' },
     );
   if (error) throwAdError('Report slot status', error);
