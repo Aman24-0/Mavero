@@ -90,26 +90,52 @@
     return `${h}px`;
   }
 
-  // FIX 3: diagnostics — merge sessionStorage + ALL DB verdicts (not just
-  // errors). The frame POSTs every verdict (filled/empty/error) so the admin
-  // can see the last outcome per placement, including filled ones.
+  // FIX 3: diagnostics — merge sessionStorage + ALL DB verdicts. The verdicts
+  // table shows EVERY current ad_slots placement (filled/empty/never-tested),
+  // so the two interstitials always appear even before a report arrives.
   let cspViolations = $state<CspViolation[]>([]);
   let adDiagnostics = $state<AdDiagnostic[]>([]);
   let dbVerdicts = $state<Array<{ placement: string; status: string; detail: string | null; height: number | null; updated_at: string }>>([]);
-  function refreshDiagnostics() {
+  // FIX 3b: build a verdict row for every current slot, merging DB status
+  // with "not tested" for placements that have no status row yet.
+  const slotVerdicts = $derived.by(() => {
+    return data.slots.map((s) => {
+      const st = data.statuses.find((v) => v.placement === s.placement);
+      return {
+        placement: s.placement,
+        status: st?.status ?? 'not tested',
+        height: st?.height ?? null,
+        updated_at: st?.updated_at ?? '—',
+      };
+    });
+  });
+  async function refreshDiagnostics() {
+    // FIX 3a: actually refetch the server data (not just re-read the stale
+    // `data` prop) so the verdicts + status dots update after a report.
+    await invalidateAll();
     cspViolations = getCspViolations();
     adDiagnostics = getAdDiagnostics();
-    // ALL verdicts from ad_slot_status (filled + empty + error), newest first.
     dbVerdicts = [...data.statuses].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     showToast('Refreshed');
   }
-  onMount(() => { refreshDiagnostics(); });
+  onMount(() => {
+    // FIX 3c: poll once after mount so a report that landed during the
+    // navigation shows up without a manual refresh.
+    setTimeout(() => { void refreshDiagnostics(); }, 2000);
+  });
+
+  let diagRefreshing = $state(false);
+  async function refreshDiagnosticsBtn() {
+    diagRefreshing = true;
+    await refreshDiagnostics();
+    diagRefreshing = false;
+  }
 
   async function doRefreshAll() {
     refreshing = true;
     await invalidateAll();
     refreshing = false;
-    refreshDiagnostics();
+    await refreshDiagnostics();
   }
 
   async function copyDiagnostics() {
@@ -274,7 +300,9 @@
     <div class="mav-card-h">
       <h2>Diagnostics</h2>
       <div class="mav-card-actions">
-        <button class="mav-pill small" onclick={refreshDiagnostics}><RefreshCw size={13} /> Refresh</button>
+        <button class="mav-pill small {diagRefreshing ? 'busy' : ''}" onclick={refreshDiagnosticsBtn} disabled={diagRefreshing}>
+          {#if diagRefreshing}<LoaderCircle size={13} />{:else}<RefreshCw size={13} />{/if} Refresh
+        </button>
         <button class="mav-pill small {copying ? 'busy' : ''}" onclick={copyDiagnostics} disabled={copying}>
           {#if copying}<LoaderCircle size={13} />{:else}<Copy size={13} />{/if} Copy
         </button>
@@ -292,7 +320,7 @@
       </div>
     {/if}
 
-    {#if cspViolations.length === 0 && adDiagnostics.length === 0 && dbVerdicts.length === 0}
+    {#if cspViolations.length === 0 && adDiagnostics.length === 0 && slotVerdicts.length === 0}
       <p class="mav-empty-inline">No verdicts captured. Browse the app (Discover/Detail) or Test now, then Refresh.</p>
     {/if}
 
@@ -320,13 +348,13 @@
       </div>
     {/if}
 
-    {#if dbVerdicts.length > 0}
+    {#if slotVerdicts.length > 0}
       <div class="mav-diag-section">
-        <h3>Frame verdicts (DB, {dbVerdicts.length})</h3>
+        <h3>Slot verdicts ({slotVerdicts.length})</h3>
         <div class="mav-diag-table">
-          <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Status</span><span>Height</span><span>At</span></div>
-          {#each dbVerdicts as e}
-            <div class="mav-diag-row"><span>{e.placement}</span><span class="mav-mono">{e.status}</span><span class="mav-mono">{e.height != null ? `${e.height}px` : '—'}</span><span class="mav-mono">{fmtDate(e.updated_at)}</span></div>
+          <div class="mav-diag-row mav-diag-head"><span>Placement</span><span>Status</span><span>Height</span><span>Last update</span></div>
+          {#each slotVerdicts as e}
+            <div class="mav-diag-row"><span>{e.placement}</span><span class="mav-mono">{e.status}</span><span class="mav-mono">{e.height != null ? `${e.height}px` : '—'}</span><span class="mav-mono">{e.updated_at === '—' ? '—' : fmtDate(e.updated_at)}</span></div>
           {/each}
         </div>
       </div>

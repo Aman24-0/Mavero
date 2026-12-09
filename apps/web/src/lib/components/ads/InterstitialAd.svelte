@@ -3,22 +3,39 @@
    * InterstitialAd — a 5-second pre-action ad panel.
    *   <InterstitialAd open={playOpen} placement="interstitial.play" onDone={startPlayback} />
    *
-   * Behaviour:
-   *   a) Full-screen overlay above everything; app background dimmed. The card
-   *      is OURS: same radius + surface tokens, small mono "SPONSORED" chip.
-   *   b) Inside the card: the ad via the existing /ads/frame iframe (300x250).
-   *   c) 5-second countdown ("Skip in 5…4…3…2…1"), then the button becomes
-   *      "Skip & Play" / "Skip & Download". Button disabled until 5s.
-   *   d) NO FILL → close immediately (within 1.5s) and continue the action.
-   *   e) Master switch OFF → never show (onDone immediately).
-   *   f) Ad-free subscription active → never show.
-   *   g) Session counters (sessionStorage): mavero:ad:play (cap 3) /
-   *      mavero:ad:download (cap 3). Increment ONLY when a filled ad showed.
-   *   h) Once shown, the overlay stays the full 5s.
+   * FIX 1 — render the NATIVE frame properly:
+   *   a) The frame is native (no fixed size). The ad container has a fixed
+   *      height of NATIVE_AD_H = 400px with overflow hidden so stacked native
+   *      creatives are clipped to one clean block.
+   *   b) <iframe width="100%" height="400"> inside the card, centred, with the
+   *      card's radius applied via overflow:hidden.
+   *   c) Listen for the frame's postMessage verdict. On filled:true → size the
+   *      iframe to min(height, 400).
+   *   d) While waiting for the verdict, show a skeleton shimmer inside the ad
+   *      area (not a blank void).
+   *
+   * FIX 2 — stop closing after 2 seconds:
+   *   a) The no-fill window is 5s (NO_FILL_MS = 5000) — the same length as
+   *      the countdown. A native ad can take 2-3s to paint.
+   *   b) On filled:true → CANCEL the no-fill timer permanently (latch it).
+   *   c) If genuinely no fill after 5s → close and continue.
+   *   d) The countdown runs independently of fill: 5,4,3,2,1 then the button
+   *      enables. Never close mid-countdown when the ad IS filled.
+   *   e) Once latched filled, ignore later empty verdicts for that open
+   *      (native creatives can reflow).
+   *
+   * Gates: master switch, ad-free subscription (server-derived), session
+   * counters (mavero:ad:play / mavero:ad:download, cap 3 each). Counter
+   * bumps ONLY when a filled ad showed.
    */
   import { onMount, onDestroy } from 'svelte';
   import { getContext } from 'svelte';
   import { getAdSlotsCache } from '$lib/client/ads/ad-slots-cache';
+
+  const NATIVE_AD_H = 400;
+  const NO_FILL_MS = 5000;
+  const COUNTDOWN_SECS = 5;
+  const CAP = 3;
 
   let {
     open = false,
@@ -33,7 +50,6 @@
   const adFreeCtx = getContext<() => boolean>('mavero:hasActiveAdFree');
   const effectiveAdFree = $derived(adFreeCtx?.() ?? false);
 
-  const CAP = 3;
   const COUNTER_KEY = placement === 'interstitial.play' ? 'mavero:ad:play' : 'mavero:ad:download';
   function sessionCount(): number {
     if (typeof sessionStorage === 'undefined') return CAP;
@@ -45,22 +61,30 @@
   }
 
   let showOverlay = $state(false);
-  let countdown = $state(5);
+  let countdown = $state(COUNTDOWN_SECS);
   let canSkip = $state(false);
   let filled = $state(false);
+  let filledLatched = $state(false); // FIX 2e: once filled, ignore later empty verdicts
+  let measuredHeight = $state(0);
   let closed = $state(false);
   let countdownTimer: ReturnType<typeof setInterval> | null = null;
   let noFillTimer: ReturnType<typeof setTimeout> | null = null;
   let messageHandler: ((e: MessageEvent) => void) | null = null;
 
-  // When `open` flips true, check all gates. If any fail → onDone immediately
-  // (no visible overlay). If all pass → show the overlay + start countdown.
+  // The live iframe height: the measured height capped at NATIVE_AD_H, or
+  // the full NATIVE_AD_H while waiting (skeleton fills the space).
+  const iframeHeight = $derived(
+    filledLatched && measuredHeight > 0 ? Math.min(measuredHeight, NATIVE_AD_H) : NATIVE_AD_H
+  );
+
   $effect(() => {
     if (!open) { showOverlay = false; return; }
     // Reset state for a fresh open.
-    countdown = 5;
+    countdown = COUNTDOWN_SECS;
     canSkip = false;
     filled = false;
+    filledLatched = false;
+    measuredHeight = 0;
     closed = false;
     showOverlay = false;
     // Gate 1: ad-free (server-derived, never localStorage).
@@ -87,11 +111,13 @@
     }, 1000);
   }
 
-  // FIX (d): if the frame reports empty within 1.5s, close immediately.
+  // FIX 2a: the no-fill window is 5s (same as the countdown). A native ad can
+  // take 2-3s to paint.
   function startNoFillTimer(): void {
     noFillTimer = setTimeout(() => {
-      if (!filled) { closeImmediately(); }
-    }, 1500);
+      // FIX 2c: if genuinely no fill after 5s → close and continue.
+      if (!filledLatched) { closeImmediately(); }
+    }, NO_FILL_MS);
   }
 
   onMount(() => {
@@ -101,14 +127,23 @@
       if (!d || d.type !== 'mavero-ad-fill') return;
       if (d.placement !== placement) return;
       if (d.filled) {
-        // Fill confirmed — the ad showed. Bump the counter + clear the
-        // no-fill timer. The 5s countdown continues (FIX h: stays full 5s).
-        filled = true;
-        if (noFillTimer) { clearTimeout(noFillTimer); noFillTimer = null; }
-        bumpSessionCount();
+        // FIX 2b: fill confirmed → CANCEL the no-fill timer permanently
+        // (latch). The 5s countdown continues independently.
+        if (!filledLatched) {
+          filledLatched = true;
+          filled = true;
+          measuredHeight = typeof d.height === 'number' ? d.height : 0;
+          if (noFillTimer) { clearTimeout(noFillTimer); noFillTimer = null; }
+          bumpSessionCount();
+        }
       } else {
-        // No fill → close immediately, do not block the user.
-        closeImmediately();
+        // FIX 2e: once latched filled, ignore later empty verdicts (native
+        // creatives can reflow). Only close on empty if NOT latched.
+        if (!filledLatched) {
+          // Don't close immediately on the first empty — the no-fill timer
+          // handles the 5s deadline. The frame may re-measure and report
+          // filled on the next poll.
+        }
       }
     };
     window.addEventListener('message', messageHandler);
@@ -140,15 +175,23 @@
   <div class="interstitial-overlay" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Sponsored content">
     <div class="interstitial-card">
       <span class="ad-chip">SPONSORED</span>
-      <iframe
-        src={`/ads/frame?placement=${encodeURIComponent(placement)}`}
-        width="300"
-        height="250"
-        scrolling="no"
-        frameborder="0"
-        title="Sponsored"
-        class="ad-frame"
-      ></iframe>
+      <!-- FIX 1: the ad container has a fixed height (NATIVE_AD_H = 400px)
+           with overflow hidden. The iframe fills it; a skeleton shimmer
+           shows while waiting for the fill verdict. -->
+      <div class="ad-container" style={`height:${NATIVE_AD_H}px`}>
+        <iframe
+          src={`/ads/frame?placement=${encodeURIComponent(placement)}`}
+          width="100%"
+          height={iframeHeight}
+          scrolling="no"
+          frameborder="0"
+          title="Sponsored"
+          style="border:0;display:block;border-radius:12px;background:transparent"
+        ></iframe>
+        {#if !filledLatched}
+          <div class="ad-skeleton" style={`height:${NATIVE_AD_H}px`} aria-hidden="true"></div>
+        {/if}
+      </div>
       <div class="interstitial-footer">
         {#if !canSkip}
           <span class="countdown">Skip in {countdown}…</span>
@@ -183,13 +226,14 @@
     background: var(--color-surface, #14161c);
     border: 1px solid var(--color-border, rgba(255, 255, 255, 0.1));
     box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.95);
-    max-width: 360px;
+    max-width: 420px;
     width: calc(100% - 32px);
   }
   .ad-chip {
     position: absolute;
     top: 8px;
     left: 12px;
+    z-index: 3;
     font-size: 8px;
     font-weight: 700;
     letter-spacing: 0.14em;
@@ -197,12 +241,33 @@
     text-transform: uppercase;
     pointer-events: none;
   }
-  .ad-frame {
-    border: 0;
+  /* FIX 1: the ad container clips the native creatives to one clean block. */
+  .ad-container {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
     border-radius: 12px;
-    background: transparent;
-    width: 300px;
-    height: 250px;
+  }
+  .ad-skeleton {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.02) 0%,
+      rgba(255, 255, 255, 0.06) 50%,
+      rgba(255, 255, 255, 0.02) 100%
+    );
+    background-size: 200% 100%;
+    animation: ad-shimmer 1.4s infinite;
+    border-radius: 12px;
+  }
+  @keyframes ad-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ad-skeleton { animation: none; }
   }
   .interstitial-footer {
     display: flex;
