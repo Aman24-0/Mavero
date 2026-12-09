@@ -12,7 +12,7 @@
   // entry point (no automatic rotation from any playback path).
   import { ArrowLeft, Heart, Play, Share2, Star, ListPlus, Film, Download, AlertCircle, LoaderCircle, AlertTriangle, Maximize, Minimize, Clock, X, ExternalLink } from 'lucide-svelte';
   import SelectionSheet from '$components/SelectionSheet.svelte';
-  import AdSlot from '$lib/components/ads/AdSlot.svelte';
+  import InterstitialAd from '$lib/components/ads/InterstitialAd.svelte';
   // Performance pass (A2): DownloadSheet is lazy-loaded — it's a heavy
   // below-the-fold sheet (download providers list, sheet chrome, provider
   // icons) that only mounts when the user clicks Download. Converting the
@@ -1135,6 +1135,40 @@
     downloadSheetOpen = true;
   }
 
+  // ====================================================================
+  // INTERSTITIAL ADS — the ONLY two ad moments (5s panels, max 3 each per
+  // session). Both are gated on the DETAIL PAGE ONLY. The player/watch page
+  // has NO ad gate — episode switching inside the player never triggers one.
+  // ====================================================================
+
+  // The pre-play interstitial. Fires ONLY from the detail page's Play /
+  // Resume button. The <a href> is intercepted (preventDefault) so without JS
+  // the link still navigates (no ad, no block).
+  let interstitialPlayOpen = $state(false);
+  let interstitialDownloadOpen = $state(false);
+
+  // SINGLE ENTRY POINT for the pre-play ad. Nowhere else in the app fires it.
+  function handlePlayClick(e: MouseEvent) {
+    e.preventDefault();
+    markPlayerMilestone('mavero:play');
+    interstitialPlayOpen = true;
+  }
+  function onPlayInterstitialDone() {
+    interstitialPlayOpen = false;
+    void goto(`${watchRoutePath}${page.url.search ? page.url.search : ''}`);
+  }
+
+  // SINGLE ENTRY POINT for the pre-download ad. The player's episode
+  // download action (openEpisodeDownloadSheet) does NOT go through the
+  // interstitial — only the detail page's main Download button does.
+  function handleDownloadClick() {
+    interstitialDownloadOpen = true;
+  }
+  function onDownloadInterstitialDone() {
+    interstitialDownloadOpen = false;
+    openDownloadSheet();
+  }
+
   // Open the sheet for an EPISODE download — the EXACT clicked episode.
   function openEpisodeDownloadSheet(season: number, episode: number) {
     haptic('light');
@@ -1378,7 +1412,7 @@
                 </span>
               </span>
             {:else}
-            <a class="play-btn" href={watchHrefVal} aria-label={playSubLabel ? `${playLabel} — season ${resumeEpisode?.season}, episode ${resumeEpisode?.episode}` : `${playLabel} ${item.title}`} onclick={() => { markPlayerMilestone('mavero:play'); }}>
+            <a class="play-btn" href={watchHrefVal} aria-label={playSubLabel ? `${playLabel} — season ${resumeEpisode?.season}, episode ${resumeEpisode?.episode}` : `${playLabel} ${item.title}`} onclick={handlePlayClick}>
               <Play size={17} fill="currentColor" strokeWidth={0} />
               <span class="play-copy">
                 <span class="play-label">{playLabel}</span>
@@ -1401,7 +1435,7 @@
                 class="download-btn"
                 class:tv-disabled={IS_WGT_BUILD}
                 type="button"
-                onclick={openDownloadSheet}
+                onclick={handleDownloadClick}
                 disabled={IS_WGT_BUILD || undefined}
                 aria-disabled={IS_WGT_BUILD ? 'true' : undefined}
                 aria-haspopup={IS_WGT_BUILD ? undefined : 'dialog'}
@@ -1570,20 +1604,6 @@
       />
     {/if}
 
-    <!-- Phase 1 ads: detail.banner — one banner between Cast and "You May
-         Also Like" (728x90 desktop, 300x250 mobile; CSS toggles by viewport). -->
-    <div class="detail-ad-wrap">
-      <div class="detail-ad-desktop"><AdSlot placement="detail.banner" nativeHeight={90} /></div>
-      <div class="detail-ad-mobile"><AdSlot placement="detail.banner.mobile" nativeHeight={250} /></div>
-    </div>
-
-    <!-- FIX 3: detail.rail — horizontal native ad ABOVE "You May Also Like",
-         inside the same section container so it reads as part of the page.
-         Capped at 400px; SPONSORED chip inside the card. -->
-    <div class="detail-rail-ad">
-      <AdSlot placement="detail.rail" nativeHeight={250} />
-    </div>
-
     <!-- MAV-22 — You May Also Like: portrait recommendation cards with
          stable dimensions (poster, title, year, rating). Loaded
          client-side (skeleton while loading, hidden when empty/failed;
@@ -1653,6 +1673,11 @@
     onClose={closeDownloadSheet}
   />
 {/if}
+
+<!-- INTERSTITIAL ADS — the only two ad moments. Both are gated on the DETAIL
+     PAGE ONLY. The player/watch page has NO ad gate. -->
+<InterstitialAd open={interstitialPlayOpen} placement="interstitial.play" onDone={onPlayInterstitialDone} />
+<InterstitialAd open={interstitialDownloadOpen} placement="interstitial.download" onDone={onDownloadInterstitialDone} />
 
 {#if IS_WGT_BUILD && trailerActive && hasTrailer}
   <!-- ============================================================
@@ -2236,18 +2261,6 @@
   /* MAV-22 — You May Also Like: portrait recommendation cards with
      stable dimensions (poster 2:3, title, year, rating). */
   .recs-section { margin-top: clamp(24px, 3.5vw, 40px); }
-  /* Phase 1 ads: detail banner — desktop (728x90) shows ≥728px, mobile
-     (300x250) shows below. The wrapper centres the banner; the AdSlot
-     reserves the exact height so there is zero layout shift. */
-  .detail-ad-wrap { display: flex; justify-content: center; padding: clamp(16px, 3vw, 28px) 0; }
-  .detail-ad-desktop { display: none; }
-  .detail-ad-mobile { display: flex; justify-content: center; }
-  @media (min-width: 728px) {
-    .detail-ad-desktop { display: flex; justify-content: center; }
-    .detail-ad-mobile { display: none; }
-  }
-  /* FIX 3: detail.rail — full-bleed horizontal native card above the recs. */
-  .detail-rail-ad { margin-top: clamp(16px, 3vw, 28px); margin-bottom: clamp(8px, 1.5vw, 16px); }
   .recs-row {
     display: grid; grid-auto-flow: column;
     grid-auto-columns: clamp(128px, 34vw, 160px); gap: 14px;

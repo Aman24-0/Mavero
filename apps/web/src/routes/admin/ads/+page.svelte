@@ -11,7 +11,6 @@
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
-  import AdSlot from '$lib/components/ads/AdSlot.svelte';
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
   import { invalidateAll } from '$app/navigation';
@@ -225,7 +224,8 @@
   <div class="mav-master-card" class:off={!(master.states['master'] ?? data.adsEnabled)}>
     <div class="mav-master-copy">
       <h2>Ads system</h2>
-      <p>{master.states['master'] ?? data.adsEnabled ? 'ON — ads render across the app (Discover, Detail, Hero).' : 'OFF — every AdSlot renders nothing app-wide. No reserved space, no labels.'}</p>
+      <p>{master.states['master'] ?? data.adsEnabled ? 'ON — ads run only before Play and before Download (5s, max 3 each per session).' : 'OFF — no ads anywhere.'}</p>
+      <p class="mav-model-line">Ads run only before Play and before Download (5s, max 3 each per session).</p>
     </div>
     <button class="mav-tg large" class:on={master.states['master'] ?? data.adsEnabled} disabled={master.inFlight['master']} onclick={toggleMaster} aria-label="Toggle ads system"></button>
   </div>
@@ -245,13 +245,17 @@
         <span>Placement</span><span>Kind</span><span>Size</span><span>Status</span><span>Enabled</span><span></span>
       </div>
       {#each data.slots as s (s.placement)}
-        <div class="mav-trow">
+        <div class="mav-trow" class:disabled={!s.enabled}>
           <span class="mav-tcol-pl">{s.placement}</span>
           <span class="mav-tcol-kind">{s.kind}</span>
           <span class="mav-mono">{s.width && s.height ? `${s.width}×${s.height}` : 'native'}</span>
           <span class="mav-status-cell">
-            <span class="mav-dot {statusDot(statusFor(s.placement)?.status)}" title={statusFor(s.placement)?.detail ?? 'not tested'}></span>
-            <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}{#if statusFor(s.placement)?.height != null} · {heightLabel(statusFor(s.placement)?.height)}{/if}</span>
+            {#if s.enabled}
+              <span class="mav-dot {statusDot(statusFor(s.placement)?.status)}" title={statusFor(s.placement)?.detail ?? 'not tested'}></span>
+              <span class="mav-status-detail">{statusFor(s.placement)?.status ?? '—'}{#if statusFor(s.placement)?.height != null} · {heightLabel(statusFor(s.placement)?.height)}{/if}</span>
+            {:else}
+              <span class="mav-off-chip">OFF</span>
+            {/if}
           </span>
           <span>
             <button class="mav-tg" class:on={toggle.states[s.placement] ?? s.enabled} disabled={toggle.inFlight[s.placement]} onclick={() => toggleSlot(s.placement)} aria-label="Toggle {s.placement}"></button>
@@ -380,7 +384,7 @@
       <div class="mav-sheet-h"><h3>Preview — {previewing}</h3><button type="button" class="mav-icon-btn" onclick={closePreview}><X size={15} /></button></div>
       <div class="mav-sheet-b">
         <p style="font-size:12px;color:var(--a2-text-muted);margin:0 0 12px;">Live render of this slot (ads-free gate bypassed).</p>
-        <AdSlot placement={previewing} hasActiveAdFree={false} />
+        <iframe src={`/ads/frame?placement=${encodeURIComponent(previewing)}`} width="300" height="250" scrolling="no" frameborder="0" title="Ad preview" style="border-radius:12px;background:transparent;"></iframe>
       </div>
     </div>
   </div>
@@ -410,6 +414,9 @@
   .mav-master-card.off { border-color: var(--a2-border); opacity: 0.7; }
   .mav-master-copy h2 { font-size: 15px; font-weight: 650; margin: 0 0 4px; color: var(--a2-text); }
   .mav-master-copy p { font-size: 12px; color: var(--a2-text-muted); margin: 0; line-height: 1.5; }
+  .mav-model-line { font-family: var(--a2-font-mono); font-size: 10px; color: var(--a2-amber); margin-top: 4px !important; letter-spacing: 0.02em; }
+  .mav-trow.disabled { opacity: 0.45; }
+  .mav-off-chip { font-family: var(--a2-font-mono); font-size: 8px; font-weight: 700; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 4px; background: rgba(255, 246, 235, 0.06); color: var(--a2-text-dim); }
   .mav-card { background: linear-gradient(180deg, var(--a2-surface-1), var(--a2-bg-2)); border: 1px solid var(--a2-border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
   .mav-card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
   .mav-card-h h2 { font-size: 14px; font-weight: 600; margin: 0; color: var(--a2-text); }

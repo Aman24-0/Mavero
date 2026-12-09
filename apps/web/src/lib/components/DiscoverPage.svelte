@@ -5,12 +5,10 @@
   import { continueWatchingRecords } from '$lib/shared/progress-merge';
   import { progressToMedia } from '$lib/client/progress/presenter';
   import { page } from '$app/state';
-  import AdSlot from '$lib/components/ads/AdSlot.svelte';
 
-  // FIX 3: the hero ad was removed from the carousel per the owner's
-  // decision. The native ad moved to the detail page as detail.rail. The
-  // carousel is back to exactly featuredItems.length slides — no ad
-  // arithmetic, no sponsored slide, no extra dot.
+  // FIX 3: all inline ads were removed (discover.between, discover.grid,
+  // hero.slide). The ad model is now interstitial-only (pre-play + pre-
+  // download), gated on the detail page. No <AdSlot> is mounted here.
   // Technical SEO remediation: the canonical host is the FIXED production
   // origin — never the request's origin (forged Host headers / deployment
   // subdomains must not self-canonicalize). `/` and `/discover` render the
@@ -896,7 +894,7 @@
            other. No fixtures are used as successful results — a failed
            upstream query renders the section as empty/unavailable.
            ============================================================ -->
-      {#each FAMILIES as fam, famIndex (fam.key)}
+      {#each FAMILIES as fam (fam.key)}
         {#key `${fam.key}:${selectedTypeFor(fam)}`}
           {@const variantType = selectedTypeFor(fam)}
           {@const variant = fam.variants[variantType]}
@@ -919,17 +917,6 @@
             batchStatus={batchStatusFor(variant)}
           />
         {/key}
-        <!-- Phase 1 ads: discover.between — one ad after every 3rd section
-             (max 2 per page). Placed BETWEEN sections so it never disturbs
-             a rail's card grid. -->
-        {#if (famIndex + 1) % 3 === 0 && famIndex < 6}
-          <AdSlot placement="discover.between" nativeHeight={250} />
-        {/if}
-        <!-- discover.grid — one ad card in the section grid area (rendered
-             once, after the 2nd section, as a poster-aspect rail). -->
-        {#if famIndex === 1}
-          <AdSlot placement="discover.grid" nativeHeight={250} />
-        {/if}
       {/each}
       <!-- Phase 8: Indian Adult Shows — the LAST content rail before the
            footer, now backed by the Phase 7 dedicated Adult Discover API.
