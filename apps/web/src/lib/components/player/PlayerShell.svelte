@@ -75,6 +75,8 @@
   // Phase 10 (GOALS 12–15): honest badges for uncertain formats.
   import { checkMediaCompatibility, type MediaCompatibilityDecision } from '$lib/client/player/media-capabilities';
   import { markPlayerMilestone, measurePlayerStartup } from '$lib/client/player/player-timing';
+  // C) Error telemetry — trackPlaybackFailure for player-side failures.
+  import { trackPlaybackFailure } from '$lib/client/analytics/track';
   // Embed message defense-in-depth: postMessage provider adapters drop any
   // message whose event.source is not the ACTIVE embed iframe's window while
   // this shell has one bound (origin validation stays the primary gate).
@@ -258,6 +260,89 @@
   let selectedServerEntry: { url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' | 'mp4' } | undefined;
   let serverQualities: Array<{ label: string; url: string }> = [];
   let serverFallbackTried: string[] = [];
+  // A) SMART AUTO-SWITCH — per-server health ledger. A server that doesn't
+  // start playing within SERVER_START_BUDGET_MS (6s) is marked RED for the
+  // rest of this title's session and never retried. The ledger resets on a
+  // new title (content.id change) or a manual source switch.
+  const SERVER_START_BUDGET_MS = 6_000;
+  type ServerHealth = 'untried' | 'green' | 'red';
+  let serverHealthLedger: Record<string, 'untried' | 'green' | 'red'> = {};
+  let serverStartTimer: ReturnType<typeof setTimeout> | undefined;
+  let serverStartKey = '';
+
+  function resetServerHealthLedger() {
+    serverHealthLedger = {};
+    clearServerStartTimer();
+  }
+
+  function clearServerStartTimer() {
+    if (serverStartTimer) { clearTimeout(serverStartTimer); serverStartTimer = undefined; }
+    serverStartKey = '';
+  }
+
+  function markServerGreen() {
+    const key = selectedServer || source?.url || '';
+    if (key && serverHealthLedger[key] !== 'green') {
+      serverHealthLedger[key] = 'green';
+    }
+    clearServerStartTimer();
+  }
+
+  function markServerRed(url: string) {
+    if (url && serverHealthLedger[url] !== 'red') {
+      const label = servers.find((s) => s.url === url)?.label ?? 'unknown';
+      console.warn(`[PlayerShell] marking server RED: ${label} (${url.slice(0, 60)}…)`);
+      serverHealthLedger[url] = 'red';
+    }
+  }
+
+  function startServerStartTimer(key: string) {
+    clearServerStartTimer();
+    serverStartKey = key;
+    serverStartTimer = setTimeout(() => {
+      serverStartTimer = undefined;
+      if (serverStartKey !== key) return;
+      if (state === 'playing' || state === 'paused') return; // already started
+      // A) Mark this server RED and try the next one.
+      markServerRed(selectedServer || source?.url || '');
+      if (tryServerFallbackWalk()) return;
+      // All direct servers exhausted → fall back to an embed source.
+      if (tryEmbedFallback()) return;
+      // Everything failed → show error.
+      state = 'error';
+      fatalError = 'The video is taking too long to load. Try again or choose another source.';
+      revealControls();
+    }, SERVER_START_BUDGET_MS);
+  }
+
+  // A) Embed fallback — when every DirectStream server is RED, automatically
+  // switch to an embed source (Plutonium → Vibranium → others).
+  function tryEmbedFallback(): boolean {
+    if (!sourceOptions || sourceOptions.length === 0) return false;
+    const currentSourceId = source?.sourceId ?? '';
+    // Find embed sources that haven't been tried yet (not the current one).
+    const embedSources = sourceOptions.filter(
+      (s) => s.id !== currentSourceId && s.status !== 'embed-unavailable',
+    );
+    // Prefer Plutonium, then Vibranium, then others.
+    const preferred = ['plutonium', 'vibranium', 'vidvault', 'neon'];
+    const sorted = [...embedSources].sort((a, b) => {
+      const aPref = preferred.findIndex((p) => a.id.toLowerCase().includes(p) || (a.name ?? '').toLowerCase().includes(p));
+      const bPref = preferred.findIndex((p) => b.id.toLowerCase().includes(p) || (b.name ?? '').toLowerCase().includes(p));
+      if (aPref !== -1 && bPref !== -1) return aPref - bPref;
+      if (aPref !== -1) return -1;
+      if (bPref !== -1) return 1;
+      return 0;
+    });
+    const next = sorted[0];
+    if (!next) return false;
+    showServerFallbackNotice('DirectStream', next.name ?? next.id);
+    state = 'switching-source';
+    castHint = ''; sourceError = ''; fatalError = '';
+    playbackEstablished = false;
+    onSourceChange(next.id);
+    return true;
+  }
   // Round 58 (J1) — the non-blocking SERVER-FALLBACK NOTICE ("VidVelvet
   // unavailable — switched to Vidstream"): a small inline pill under the top
   // chrome that lingers ~3.6 s then fades out over ~400 ms. It never blocks
@@ -537,10 +622,13 @@
   // the reactive watcher to detect new events even when the type is the same.
   let lastEmbedPlaybackSeq = 0;
   // Phase 9 fix: removed landscape controls hide timer — landscape header is always visible.
-  // Phase 8: embed iframe load timeout. If the iframe doesn't fire `on:load`
-  // within this window, we transition to the error state instead of leaving
-  // the player stuck in `embed-loading` indefinitely.
-  const EMBED_LOAD_TIMEOUT_MS = 18000;
+  // B) Embed load timeout — lowered from 18s to 8s. If the iframe doesn't
+  // fire `on:load` within 8s, treat it as a failure (show the error card
+  // instead of a silent black screen, and mark the server RED for the
+  // ledger in A). The previous 18s was too conservative — the owner
+  // reported Vibranium rendering a permanent black screen because the
+  // embed page never loaded and the timeout never fired quickly enough.
+  const EMBED_LOAD_TIMEOUT_MS = 8000;
   let embedLoadTimer: ReturnType<typeof setTimeout> | undefined;
   // Phase 8: identity guard for the embed load timeout. A stale timeout from
   // source A must NOT affect source B. This is checked in the timeout
@@ -2210,6 +2298,8 @@
     revealControls();
     acquireWakeLock();
     syncMediaSessionPlaybackState('playing');
+    // A) Mark the current server GREEN — it started playing.
+    markServerGreen();
   }
 
   function handlePause() {
@@ -2288,7 +2378,10 @@
     if (source?.type !== 'direct' || servers.length <= 1) return false;
     const failedUrl = selectedServer || source.url || '';
     if (!serverFallbackTried.includes(failedUrl)) serverFallbackTried.push(failedUrl);
-    const nextServer = servers.find((server) => server.url && !serverFallbackTried.includes(server.url));
+    // A) Mark the failed server RED in the health ledger.
+    markServerRed(failedUrl);
+    // A) Skip servers that are already RED in the ledger.
+    const nextServer = servers.find((server) => server.url && !serverFallbackTried.includes(server.url) && serverHealthLedger[server.url] !== 'red');
     if (!nextServer) {
       // Every exposed server failed — reset the ledger and fall through to
       // the existing error / re-resolve paths (a fresh token may revive them).
@@ -2326,6 +2419,7 @@
     // spinning on a source that already failed.
     if (!playbackEstablished) {
       console.error('[PlayerShell] playback failed before it started — showing error');
+      reportPlayerFailure('media-error', viewportErrorDetailMessage || 'Playback failed before it started');
       hlsAutoRetryCount = 0; // reset for the next manual retry
       playing = false;
       state = 'error';
@@ -2986,9 +3080,12 @@
       // If handleEmbedLoad already fired, state will be 'playing' and we
       // must NOT override it.
       if (state !== 'embed-loading') return;
+      // B) Embed load timeout → show error + mark server RED + report telemetry.
       state = 'error';
-      fatalError = 'This source is taking too long to load.';
+      fatalError = "This source didn't load. Try another.";
       revealControls();
+      markServerRed(source?.url ?? '');
+      reportPlayerFailure('embed-load', 'Embed iframe did not load within 8s');
     }, EMBED_LOAD_TIMEOUT_MS);
   }
 
@@ -3020,6 +3117,10 @@
   // The previous 20s wasted 8s on a dead URL before the player tried the
   // next server — the pre-flight validation in the resolver now drops dead
   // URLs before they reach the player, so 12s is generous.
+  // A) The 6s SERVER_START_BUDGET_MS now catches hung servers BEFORE this
+  // 12s backstop fires — the 6s timer marks the server RED and moves on,
+  // so this 12s timer only fires when the 6s timer missed (e.g. the media
+  // element itself is stuck after loadedmetadata but before 'playing').
   const DIRECT_LOAD_TIMEOUT_MS = 12000;
   let directLoadTimer: ReturnType<typeof setTimeout> | undefined;
   let directLoadKey = '';
@@ -3038,10 +3139,24 @@
       // engine-error path takes). Single-server sources and exhausted ledgers
       // keep the existing terminal behaviour.
       if (tryServerFallbackWalk()) return;
+      // Everything failed → show error + report telemetry.
+      reportPlayerFailure('timeout', 'Direct stream did not start within budget');
       state = 'error';
       fatalError = 'The video is taking too long to load. Try again or choose another source.';
       revealControls();
     }, DIRECT_LOAD_TIMEOUT_MS);
+  }
+  // C) Error telemetry helper — fires trackPlaybackFailure with the current
+  // title/source/server context. Used by the timeout + error paths.
+  function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout', message: string) {
+    trackPlaybackFailure({
+      stage,
+      title: content.title,
+      source: source?.sourceId ?? 'unknown',
+      server: selectedServer || (source?.url?.slice(0, 60) ?? 'unknown'),
+      errorMessage: message,
+      elapsedMs: 0,
+    });
   }
   function clearDirectLoadTimeout() {
     if (directLoadTimer) {
@@ -3052,8 +3167,17 @@
   }
   // Arm exactly while a direct stream is PREPARING on a specific media URL;
   // disarm the moment the state leaves 'preparing' (ready, error, switch).
-  $: if (source?.type === 'direct' && mediaUrl && state === 'preparing') startDirectLoadTimeout(`${source.sourceId}:${mediaUrl}`);
-  $: if (state !== 'preparing') clearDirectLoadTimeout();
+  // A) Also arm the 6s server-start budget timer — if the stream doesn't
+  // reach 'playing' within 6s, mark the server RED and move on.
+  $: if (source?.type === 'direct' && mediaUrl && state === 'preparing') {
+    startDirectLoadTimeout(`${source.sourceId}:${mediaUrl}`);
+    startServerStartTimer(`${source.sourceId}:${mediaUrl}:${selectedServer}`);
+  }
+  $: if (state !== 'preparing') { clearDirectLoadTimeout(); clearServerStartTimer(); }
+  // A) Reset the health ledger when the content/title changes.
+  $: if (content?.id) { resetServerHealthLedger(); }
+  // A) Mark the current server GREEN when playback starts.
+  $: if (state === 'playing') { markServerGreen(); }
 
   // ----- Phase 8: Focus management for source/episode sheets -----
   //

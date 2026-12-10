@@ -66,3 +66,40 @@ export function track(eventName: string, data?: Record<string, unknown>): void {
   }
   phTrack(eventName, data);
 }
+
+/**
+ * C) Error telemetry — track a player failure with structured properties
+ * so PostHog and the Telegram alert can filter by stage/source/server.
+ * Fire-and-forget: never throws, never blocks.
+ */
+export function trackPlaybackFailure(params: {
+  stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout';
+  title: string;
+  source?: string;
+  server?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  elapsedMs?: number;
+}): void {
+  track('playback_failed', {
+    stage: params.stage,
+    title: params.title,
+    source: params.source ?? 'unknown',
+    server: params.server ?? 'unknown',
+    error_code: params.errorCode ?? '',
+    error_message: params.errorMessage ?? '',
+    elapsed_ms: params.elapsedMs ?? 0,
+  });
+  // C) Also POST to /api/ads/report-style endpoint so the admin can see it
+  // without Telegram — fire-and-forget, never blocks.
+  if (typeof fetch !== 'undefined') {
+    try {
+      void fetch('/api/playback/report-failure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch { /* must never throw */ }
+  }
+}

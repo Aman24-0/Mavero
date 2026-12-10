@@ -820,8 +820,11 @@
   .viewport video.display-fill { object-fit: cover; }
   .viewport video.display-stretch { object-fit: fill; }
   .viewport iframe { display: block; }
-  .viewport.embed { min-height: 0; }
-  .viewport.embed iframe { aspect-ratio: 16 / 9; }
+  .viewport.embed { min-height: 0; height: 100%; }
+  /* B) Vibranium fix: the iframe MUST have an explicit size —
+     width:100% height:100% with the parent providing the height.
+     The aspect-ratio fallback is kept for when the parent has no height. */
+  .viewport.embed iframe { width: 100%; height: 100%; aspect-ratio: 16 / 9; }
   .viewport-shade { position: absolute; z-index: 2; inset: auto 0 0; height: 38%; pointer-events: none; background: linear-gradient(0deg, rgba(0,0,0,.72), transparent); }
   .empty-viewport { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 43%, rgba(255,255,255,.06), transparent 26%), linear-gradient(145deg, var(--surface), var(--base) 70%); }
   @media (max-width: 640px) { .viewport { min-height: 56.25vw; max-height: 76dvh; } }

@@ -674,6 +674,8 @@
     active = false;
     unsubscribeManager();
     unsubscribeManagerEvents();
+    // E) manager.dispose() may already have been called by beforeNavigate,
+    // but calling it again is a safe no-op (it checks this.active).
     manager.dispose();
     void writer?.flush();
     writer?.dispose();
@@ -719,7 +721,15 @@
   // id, or a full document unload where `to` is null) neutralizes.
   beforeNavigate((navigation) => {
     const leavingPlayer = navigation.to === null || navigation.to.route.id !== navigation.from?.route.id;
-    if (leavingPlayer) neutralizeActiveEmbedIframe();
+    if (leavingPlayer) {
+      neutralizeActiveEmbedIframe();
+      // E) Abort the in-flight resolver immediately on navigation away.
+      // manager.dispose() is called in onDestroy, but SvelteKit may queue
+      // the next route's load BEFORE onDestroy fires — the resolver fetch
+      // keeps running and blocks the back navigation's data load. Aborting
+      // here ensures the fetch is cancelled synchronously.
+      manager.dispose();
+    }
   });
 
   async function setupProgressContext() {
