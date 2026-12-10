@@ -114,12 +114,19 @@
   // history.state['sveltekit:history'] index cannot prove this: it is
   // seeded with Date.now() on first load, so it is non-zero even for a
   // deep-linked first entry.)
-  afterNavigate(({ from }) => {
+  afterNavigate(({ from, to }) => {
     // from.url can be null on the static-SPA fallback bootstrap (the
     // BUILD_TARGET=wgt shell hydrates without an embedded page — there is
     // no previous in-app URL to record). In the SSR web app from.url is
     // always a URL, so production behaviour is unchanged.
     recordInAppNavigation(from && from.url ? `${from.url.pathname}${from.url.search}` : null);
+    // ANALYTICS FIX: $pageview was only sent on the initial document load, so a
+    // user browsing 20 pages produced ONE pageview — PostHog showed 1 visitor
+    // and the Web-analytics tab looked dead. Send one $pageview per SPA
+    // navigation (suppressed() already excludes /admin, bots and non-prod hosts).
+    if (to && to.url) {
+      phPageview(to.url.pathname, to.url.search, typeof document !== 'undefined' ? document.title : undefined);
+    }
   });
 
   // DevTools protection (disable-devtool integration) — client-only.
