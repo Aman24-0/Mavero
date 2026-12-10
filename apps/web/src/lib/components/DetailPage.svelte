@@ -212,42 +212,7 @@
   const canonicalUrl = $derived(`${PRODUCTION_ORIGIN}${detailPath(item.id, type, item.isAnime, item.animeFormat)}`);
   const watchRoutePath = $derived(watchPath(item.id, type, item.isAnime, item.animeFormat, resumeEpisode?.season, resumeEpisode?.episode));
   const watchHrefVal = $derived(appendReturnTo(watchRoutePath, `${page.url.pathname}${page.url.search}${page.url.hash}`));
-  // Technical SEO remediation: the JSON-LD AggregateRating previously
-  // hard-coded `ratingCount: 1` — a fabricated count (the TMDB pipeline
-  // carries the real vote count on item.voteCount). The rating block is now
-  // emitted ONLY when the real vote count is known, so the structured data
-  // never asserts an invented aggregate.
-  const structuredData = $derived(JSON.stringify({
-    '@context': 'https://schema.org',
-    '@type': type === 'movie' ? 'Movie' : 'TVSeries',
-    name: item.title,
-    description: item.description,
-    image: item.backdrop || item.poster,
-    dateCreated: String(item.year),
-    ...(Number.isFinite(item.voteCount) && (item.voteCount ?? 0) > 0
-      ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: item.rating, bestRating: 10, ratingCount: item.voteCount } }
-      : {}),
-  }));
-  // Google Search Console fix — "Unparsable structured data: Missing '}' or
-  // object member name" (reported on /tv-show/4614?from=%2F).
-  //
-  // Svelte treats the CONTENTS of a script element in a template as raw
-  // text: the former emission — an ld+json head script interpolating
-  // {structuredData} inside it — emitted the LITERAL placeholder text
-  // "{structuredData}" in the SSR HTML (JSON.parse fails at position 1 —
-  // the exact GSC error). Plain Svelte interpolation is also wrong here —
-  // it HTML-escapes the JSON ("&quot;"), which corrupts it for crawlers.
-  //
-  // The block is therefore injected as RAW JSON through {@html} (the whole
-  // head script element), with every "less-than" character escaped to the
-  // JSON unicode escape backslash-u003c — identical after JSON.parse, and
-  // incapable of forming the script-closing or HTML-comment-opening
-  // sequence that would terminate the element early (titles/descriptions
-  // can contain markup-like text; they must never break out of the head
-  // script or inject HTML). See src/lib/shared/json-ld.ts.
-  const structuredDataScript = $derived(
-    jsonLdScriptElement(escapeJsonForScript(structuredData)),
-  );
+
   const trailerKey = $derived(item.trailerKey ?? '');
   // Production-hardening round — YouTube trailer-id guard. trailerKey is a
   // TMDB/admin-supplied value interpolated into the embed URL. Svelte
@@ -276,6 +241,77 @@
   // Series-like covers TV series AND anime series (the established
   // resume/seasons predicate — identical to the progress pipeline's).
   const isSeriesLike = $derived(type === 'series' || (item.isAnime && item.animeFormat !== 'movie'));
+
+  // Technical SEO remediation: the JSON-LD AggregateRating previously
+  // hard-coded `ratingCount: 1` — a fabricated count (the TMDB pipeline
+  // carries the real vote count on item.voteCount). The rating block is now
+  // emitted ONLY when the real vote count is known, so the structured data
+  // never asserts an invented aggregate.
+  //
+  // P2 (2026-12): enhanced with url, genre, inLanguage, duration (movies),
+  // numberOfSeasons/numberOfEpisodes (series), actor (up to 5), director.
+  // Every field is emitted ONLY when the value exists — never null/empty.
+  const structuredData = $derived(JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': type === 'movie' ? 'Movie' : 'TVSeries',
+    name: item.title,
+    description: item.description,
+    image: item.backdrop || item.poster,
+    url: canonicalUrl,
+    ...(item.releaseDate ? { datePublished: item.releaseDate } : { dateCreated: String(item.year) }),
+    ...(item.genres.length > 0 ? { genre: item.genres } : {}),
+    ...(item.originalLanguage ? { inLanguage: item.originalLanguage } : {}),
+    ...(!isSeriesLike && item.runtime ? { duration: item.runtime } : {}),
+    ...(isSeriesLike && item.seasons ? { numberOfSeasons: item.seasons } : {}),
+    ...(isSeriesLike && item.episodes ? { numberOfEpisodes: item.episodes } : {}),
+    ...(Number.isFinite(item.voteCount) && (item.voteCount ?? 0) > 0
+      ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: item.rating, bestRating: 10, ratingCount: item.voteCount } }
+      : {}),
+    ...(castMembers.length > 0
+      ? { actor: castMembers.slice(0, 5).map((c) => ({ '@type': 'Person', name: c.name })) }
+      : {}),
+    ...(item.director ? { director: [{ '@type': 'Person', name: item.director }] }
+      : item.creators && item.creators.length > 0
+        ? { director: item.creators.slice(0, 3).map((c) => ({ '@type': 'Person', name: c })) }
+        : {}),
+  }));
+  // Google Search Console fix — the block is injected as RAW JSON through
+  // {@html} (the whole head script element), with every "<" escaped to the
+  // JSON unicode escape \u003c. See src/lib/shared/json-ld.ts.
+  const structuredDataScript = $derived(
+    jsonLdScriptElement(escapeJsonForScript(structuredData)),
+  );
+
+  // P3 — Content depth paragraph (SEO thin-content fix). A short, unique,
+  // human-readable intro generated from the title's own data. Never invents
+  // facts — missing fields are dropped from the clause. 2-4 sentences,
+  // ~40-70 words, reads naturally (not keyword-stuffed).
+  const contentDepthParagraph = $derived.by(() => {
+    const parts: string[] = [];
+    const yearPart = item.year > 0 ? ` (${item.year})` : '';
+    parts.push(`Watch ${item.title}${yearPart} online in India.`);
+    const clauses: string[] = [];
+    if (item.genres.length > 0) clauses.push(item.genres.slice(0, 3).join(', '));
+    if (!isSeriesLike && item.runtime) clauses.push(item.runtime);
+    else if (isSeriesLike && item.seasons) clauses.push(`${item.seasons} season${item.seasons === 1 ? '' : 's'}`);
+    if (item.originalLanguage) {
+      const langName = languageName(item.originalLanguage);
+      if (langName) clauses.push(`${langName} audio`);
+    }
+    if (clauses.length > 0) parts.push(clauses.join(' · ') + '.');
+    const people: string[] = [];
+    if (castMembers.length > 0) {
+      const names = castMembers.slice(0, 3).map((c) => c.name).join(', ');
+      people.push(`Starring ${names}`);
+    }
+    if (item.director) people.push(`directed by ${item.director}`);
+    else if (item.creators && item.creators.length > 0) people.push(`created by ${item.creators.slice(0, 2).join(' and ')}`);
+    if (people.length > 0) parts.push(people.join(', ') + '.');
+    if (item.rating > 0 && Number.isFinite(item.voteCount) && (item.voteCount ?? 0) > 0) {
+      parts.push(`${item.rating}/10 from ${item.voteCount} ratings on TMDB.`);
+    }
+    return parts.join(' ');
+  });
 
   // Hero artwork: backdrop first (immersive), poster as the graceful
   // fallback when no backdrop exists. A failed image load falls back to
@@ -1514,6 +1550,13 @@
        edge under the hero.
        ============================================================ -->
   <div class="detail-body">
+    <!-- P3 — Content depth paragraph (SEO thin-content fix). A short,
+         unique, human-readable intro generated from the title's own data.
+         Server-rendered HTML, visible, not hidden. Never invents facts —
+         missing fields are dropped from the clause. -->
+    {#if contentDepthParagraph}
+      <p class="content-depth-intro">{contentDepthParagraph}</p>
+    {/if}
     <!-- Overview: the expandable FULL synopsis. The hero carries only a
          short CSS-clamped preview — never a duplicate truncated copy of
          the same text in a second section. -->
@@ -2163,6 +2206,16 @@
     width: min(1500px, calc(100% - clamp(24px, 4vw, 96px)));
     margin-inline: auto;
     padding-top: clamp(20px, 3.5vw, 40px);
+  }
+
+  /* P3 — Content depth intro paragraph (SEO thin-content fix). Visible,
+     server-rendered, app typography — never hidden, never keyword-stuffed. */
+  .content-depth-intro {
+    font-size: clamp(13px, 1.4vw, 15px);
+    line-height: 1.65;
+    color: var(--dp-text-2, rgba(242, 255, 248, 0.72));
+    margin: 0 0 clamp(20px, 3vw, 32px);
+    max-width: 720px;
   }
 
   .section-h {

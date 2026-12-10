@@ -1,45 +1,98 @@
 import { canonicalHref } from '$lib/shared/seo';
+import { detailHref } from '$lib/shared/routes';
 import type { RequestHandler } from './$types';
+import { getTmdbPopular, getTmdbTopRated, getTmdbAnimeMerged } from '$lib/server/content/adapters/tmdb';
+import type { NormalizedMediaItem } from '$lib/server/content/types';
 
-// Technical SEO remediation (Player V2 remaining fixes, 2026-10):
+// ============================================================
+// SEO P1 — Sitemap expansion (2026-12).
 //
-// ROOT CAUSES FIXED (verified live against production 2026-10-13):
-//   1. The sitemap imported the FIXTURE catalog (`$lib/data/content`) and
-//      emitted every demo entry (afterlight, the-last-signal, emberline, …)
-//      as an indexable detail URL — the live production sitemap carried ten
-//      sample titles that are not the production catalog.
-//   2. Locations were built from `url.origin` — the REQUEST's host. Netlify
-//      serves the same build from the production domain AND deployment
-//      subdomains, so the emitted host followed whatever host served the
-//      request (and a forged Host header would self-canonicalize).
-//   3. `/discover` was listed although the DiscoverPage canonicalizes
-//      `/discover` to the homepage (`/`) — a sitemap entry that tells
-//      search engines "index this" while the page itself declares "I am a
-//      duplicate of /".
-//   4. The homepage `/` itself was missing.
+// The sitemap now enumerates real detail URLs from the SAME cached TMDB
+// loaders the app uses (popular + top_rated for movies/TV, anime merged).
+// Google can index thousands of pages instead of 4.
 //
-// POLICY NOW (see $lib/shared/seo.ts):
+// Policy (see $lib/shared/seo.ts):
 //   * One fixed production origin for every <loc> — the request can never
 //     influence the emitted host.
-//   * ONLY verified, public, canonical, indexable pages: the homepage and
-//     the three first-class collection destinations. The legacy
-//     /discover/{movies,series,anime} child pages are permanent 308
-//     redirects and must never appear.
-//   * `/discover` is a deliberate duplicate of `/` (its canonical points
-//     there) — excluded from the sitemap.
-//   * DETAIL PAGES: the production catalog is a live TMDB pass-through with
-//     no local table of catalogued titles, so there is NO reliable
-//     production source from which to enumerate detail URLs. Rather than
-//     invent a catalog, expose private data or guess media records, the
-//     sitemap ships the verified static public pages only. Known limitation
-//     (documented in the remediation report): dynamic detail URLs are
-//     discovered by crawling, not by this sitemap.
-//   * XML escaping + dedup are retained from the previous implementation.
+//   * The 4 verified static public pages are always first.
+//   * Dynamic detail URLs follow, built through the shared detailHref()
+//     route helper so the sitemap matches the app's actual routes.
+//   * /discover is EXCLUDED (its canonical points at /).
+//   * /watch/*, /auth/*, /admin/*, /api/* are never listed.
+//   * Deduplicated, capped at 5000 URLs.
+//   * If TMDB fails → fall back to the 4 static URLs (Google never sees a
+//     broken sitemap).
+//   * Aggressively cached: max-age=86400, stale-while-revalidate=604800.
+// ============================================================
 
 const escapeXml = (value: string) => value.replace(/[<>&'\"]/g, (character) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[character] ?? character);
 
-export const GET: RequestHandler = () => {
-  const paths = new Set(['/', '/movies', '/tv-shows', '/anime']);
+// Pages to fetch from each TMDB source (bounded — a sitemap does not need
+// every page, just a large stable set for discovery).
+const PAGES_PER_SOURCE = 3;
+const MAX_URLS = 5000;
+
+/** The verified static public pages — always first, always the fallback. */
+const STATIC_PATHS = ['/', '/movies', '/tv-shows', '/anime'];
+
+async function enumerateDetailPaths(): Promise<Set<string>> {
+  const paths = new Set<string>();
+  const sources: Array<() => Promise<{ items: NormalizedMediaItem[] }>> = [
+    // Movies: popular + top_rated
+    ...Array.from({ length: PAGES_PER_SOURCE }, (_, i) => () => getTmdbPopular('movie', i + 1)),
+    ...Array.from({ length: PAGES_PER_SOURCE }, (_, i) => () => getTmdbTopRated('movie', 'all', i + 1)),
+    // TV: popular + top_rated
+    ...Array.from({ length: PAGES_PER_SOURCE }, (_, i) => () => getTmdbPopular('series', i + 1)),
+    ...Array.from({ length: PAGES_PER_SOURCE }, (_, i) => () => getTmdbTopRated('series', 'all', i + 1)),
+    // Anime: popularity + top-rated
+    ...Array.from({ length: PAGES_PER_SOURCE }, (_, i) => () => getTmdbAnimeMerged('popularity', i + 1)),
+    ...Array.from({ length: PAGES_PER_SOURCE }, (_, i) => () => getTmdbAnimeMerged('top-rated', i + 1)),
+  ];
+  for (const source of sources) {
+    if (paths.size >= MAX_URLS) break;
+    try {
+      const { items } = await source();
+      for (const item of items) {
+        if (paths.size >= MAX_URLS) break;
+        // Build the canonical detail path using the shared route helper
+        // (same function the app uses — the sitemap URLs match the routes).
+        const path = detailHref(item.id, item.type, item.isAnime, item.animeFormat);
+        if (path && path !== '/') {
+          paths.add(path);
+        }
+      }
+    } catch {
+      // A single source failure is non-fatal — continue with the rest.
+    }
+  }
+  return paths;
+}
+
+export const GET: RequestHandler = async () => {
+  // Always start with the 4 verified static pages.
+  const paths = new Set(STATIC_PATHS);
+
+  // Enumerate dynamic detail URLs from TMDB. If TMDB is down or every
+  // source fails, the sitemap falls back to just the 4 static pages —
+  // Google never sees a broken sitemap.
+  try {
+    const detailPaths = await enumerateDetailPaths();
+    for (const p of detailPaths) {
+      if (paths.size >= MAX_URLS) break;
+      paths.add(p);
+    }
+  } catch {
+    // Total failure — the static fallback stands.
+  }
+
   const body = [...paths].map((path) => `  <url><loc>${escapeXml(canonicalHref(path))}</loc></url>`).join('\n');
-  return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>`, { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600, stale-while-revalidate=86400' } });
+  return new Response(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>`,
+    {
+      headers: {
+        'content-type': 'application/xml; charset=utf-8',
+        'cache-control': 'public, max-age=86400, stale-while-revalidate=604800',
+      },
+    },
+  );
 };
