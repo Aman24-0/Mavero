@@ -1831,7 +1831,16 @@
     // `revealControls` clears any pending hideTimer and starts a fresh
     // 5-second countdown, gated by the sheet-open and focus-in-controls
     // guards so an open sheet or a focused control is never auto-hidden.
-    const showControls = () => { revealControls(); };
+    // A pointerdown/touchstart on the shell reveals the controls so that the
+    // control the user is about to hit is visible. It must NOT fight the click
+    // toggle: without the flag below a single tap did
+    //   pointerdown → reveal  →  click → sees "visible" → hide immediately
+    // which made the controls flash and disappear on finger-up.
+    let gestureRevealedControls = false;
+    const showControls = () => {
+      if (!controlsVisible) gestureRevealedControls = true;
+      revealControls();
+    };
     // FIX 4: tap on empty space hides controls IMMEDIATELY (no timer wait).
     // Taps that land on any control (buttons, sliders, chips, sheets) never
     // hide — the controls stay visible + re-arm the auto-hide timer.
@@ -1844,6 +1853,12 @@
         return;
       }
       // Tapped empty space — toggle controls immediately.
+      if (gestureRevealedControls) {
+        // This gesture only REVEALED them (pointerdown ran first). Swallow the
+        // click so the controls stay visible — the next tap hides them.
+        gestureRevealedControls = false;
+        return;
+      }
       if (controlsVisible) {
         // FIX 4a: hide IMMEDIATELY (no timer wait).
         controlsVisible = false;
