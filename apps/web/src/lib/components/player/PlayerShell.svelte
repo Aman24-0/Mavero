@@ -175,7 +175,7 @@
   // 'fill' (cover — aspect preserved, crop allowed), 'stretch' (fill — both
   // axes, distortion allowed). CSS-only: switching never restarts the stream
   // and never moves the playhead. Embeds never receive the control.
-  let displayMode: 'fit' | 'fill' | 'stretch' = 'fit';
+  let displayMode: 'fit' | 'fill' | 'stretch' = 'fill';
   let fullscreen = false;
   let landscapeMode = false;
   let landscapeToggleInFlight = false;
@@ -403,6 +403,21 @@
   // root that letterboxes the direct video to the chosen aspect (CSS-only;
   // embeds are untouched). Default 'original' = native aspect, no letterbox.
   let aspectOverride: 'original' | '16/9' | '4/3' | '2.39/1' = 'original';
+  // FIX 1: Play UI theme — 'dark' (default) or 'light' (= today's appearance).
+  // Persisted to localStorage (same convention as subtitle prefs). Default
+  // when nothing is stored = 'dark'. Applied via a class on the player root.
+  const PLAYER_THEME_KEY = 'mavero:player:theme:v1';
+  let playerTheme: 'dark' | 'light' = 'dark';
+  if (browser) {
+    try {
+      const stored = localStorage.getItem(PLAYER_THEME_KEY);
+      if (stored === 'light' || stored === 'dark') playerTheme = stored;
+    } catch { /* must never throw */ }
+  }
+  function setPlayerTheme(value: 'dark' | 'light') {
+    playerTheme = value;
+    if (browser) { try { localStorage.setItem(PLAYER_THEME_KEY, value); } catch { /* */ } }
+  }
   // Part 4 — the TMDB title logo URL (transparent PNG), fetched client-side
   // from the cached backend route on mount. null until the fetch resolves
   // (or when no logo exists). Passed to PlayerControls for the paused card.
@@ -1817,6 +1832,27 @@
     // 5-second countdown, gated by the sheet-open and focus-in-controls
     // guards so an open sheet or a focused control is never auto-hidden.
     const showControls = () => { revealControls(); };
+    // FIX 4: tap on empty space hides controls IMMEDIATELY (no timer wait).
+    // Taps that land on any control (buttons, sliders, chips, sheets) never
+    // hide — the controls stay visible + re-arm the auto-hide timer.
+    const handleTapToToggle = (event: PointerEvent | MouseEvent) => {
+      // Only act on the empty video surface — not on controls.
+      const target = event.target as Element | null;
+      if (target && (target.closest('button') || target.closest('.control-bar') || target.closest('.glass-sheet') || target.closest('.source-sheet') || target.closest('.episode-sheet') || target.closest('.player-option-sheet') || target.closest('.direct-controls-overlay') || target.closest('.skip-intro-button') || target.closest('.upnext-card') || target.closest('.back-fab') || target.closest('.unlock-pill') || target.closest('.landscape-fab') || target.closest('[role="switch"]') || target.closest('[role="button"]'))) {
+        // Tapped a control — reveal + re-arm timer (don't hide).
+        revealControls();
+        return;
+      }
+      // Tapped empty space — toggle controls immediately.
+      if (controlsVisible) {
+        // FIX 4a: hide IMMEDIATELY (no timer wait).
+        controlsVisible = false;
+        if (hideTimer) clearTimeout(hideTimer);
+      } else {
+        // FIX 4b: show them + re-arm the auto-hide timer.
+        revealControls();
+      }
+    };
     const handleFocusIn = (event: FocusEvent) => {
       // Keyboard/tv-navigation activity: focusing any Mavero-owned surface
       // inside the shell counts as user activity and keeps controls visible.
@@ -1861,12 +1897,12 @@
     playerRoot?.addEventListener('pointermove', showControls, { passive: true });
     playerRoot?.addEventListener('pointerdown', showControls, { passive: true });
     playerRoot?.addEventListener('touchstart', showControls, { passive: true });
-    // Auto-hide fix: a CLICK must also reset the 5s timer (previously only
-    // pointermove/pointerdown/touchstart did), so controls never get "stuck"
-    // needing multiple taps to reappear.
-    playerRoot?.addEventListener('click', showControls, { passive: true });
+    // FIX 4: click on empty space toggles controls IMMEDIATELY (no timer).
+    // A click on a control reveals + re-arms (handled inside handleTapToToggle).
+    playerRoot?.addEventListener('click', handleTapToToggle, { passive: true });
     return () => {
       if (hideTimer) clearTimeout(hideTimer);
+      if (reconciliationTimer) clearTimeout(reconciliationTimer);
       // MAVP-4 Issue 2: release the document scroll lock with the shell.
       document.documentElement.removeAttribute('data-player-open');
       // Player V2 corrections: restore the exact pre-hold speed BEFORE the
@@ -2150,15 +2186,13 @@
   }
 
   function handlePlay() {
+    // FIX 3b: ALWAYS set state to 'playing' — idempotent so a duplicate event
+    // cannot flip it back.
     playing = true;
     state = 'playing';
     playbackEstablished = true;
     castHint = ''; sourceError = ''; fatalError = '';
     revealControls();
-    // Phase 6: acquire wake lock when playback starts. Safe for both direct
-    // and embed sources — for embeds, `state === 'playing'` is set by
-    // handleEmbedLoad, and the wake lock keeps the screen awake while the
-    // provider plays inside the iframe.
     acquireWakeLock();
     syncMediaSessionPlaybackState('playing');
   }
@@ -2168,14 +2202,13 @@
     if (state !== 'completed') state = 'paused';
     emitProgress('pause');
     revealControls();
-    // Phase 6: release wake lock on pause. Wake Lock must NOT remain active
-    // indefinitely while playback is paused.
     releaseWakeLock();
     syncMediaSessionPlaybackState('paused');
   }
 
   function handleWaiting() { state = 'buffering'; }
-  function handlePlaying() { state = 'playing'; castHint = ''; sourceError = ''; fatalError = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; }
+  // FIX 3b: handlePlaying ALWAYS sets state to 'playing' — idempotent.
+  function handlePlaying() { state = 'playing'; playing = true; castHint = ''; sourceError = ''; fatalError = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; }
   function handleSeeking() { state = 'seeking'; }
   function handleSeeked() { state = playing ? 'playing' : 'paused'; }
   function handleEnded() {
@@ -2495,6 +2528,36 @@
     displayMode = mode;
   }
 
+  /**
+   * FIX 3c: after a source/server/quality switch, schedule a reconciliation
+   * that reads the ACTUAL videoElement.paused + ended state after ~1s and
+   * forces the UI to match reality. This makes the UI follow the media, not
+   * the other way round — if the stream is playing but no `playing` event
+   * fired (e.g. it started before listeners were attached), the UI still
+   * shows the pause icon (correctly).
+   */
+  let reconciliationTimer: ReturnType<typeof setTimeout> | null = null;
+  function scheduleStateReconciliation(): void {
+    if (reconciliationTimer) clearTimeout(reconciliationTimer);
+    reconciliationTimer = setTimeout(() => {
+      reconciliationTimer = null;
+      if (!videoElement || state === 'completed' || state === 'error') return;
+      const actuallyPaused = videoElement.paused;
+      const actuallyEnded = videoElement.ended;
+      if (!actuallyPaused && !actuallyEnded) {
+        // The media is genuinely playing — force the UI to match.
+        if (state !== 'playing') {
+          state = 'playing';
+          playing = true;
+        }
+      } else if (actuallyPaused && state === 'playing') {
+        // The media is paused but the UI says playing — fix it.
+        state = 'paused';
+        playing = false;
+      }
+    }, 1000);
+  }
+
   function setSubtitle(url: string) {
     // Focused fixes (Issues 1+2): the selection is URL state ONLY. The
     // viewport owns the TextTrack modes ('hidden' → the custom overlay
@@ -2524,8 +2587,10 @@
     selectedQuality = url;
     state = 'preparing';
     playing = false;
-    // Round 45 — the re-prepared stream has no established playback yet.
     playbackEstablished = false;
+    // FIX 3c: schedule a reconciliation — after ~1s, read the ACTUAL
+    // videoElement.paused/ended and force the UI to match reality.
+    scheduleStateReconciliation();
   }
 
   /**
@@ -2546,11 +2611,14 @@
     wasPlayingBeforeSwitch = playing;
     selectedServer = url;
     serverFallbackTried = [];
+    // FIX 3a: keep state as 'preparing' (the valid PlayerPlaybackState for a
+    // source switch). The reconciliation step (scheduleStateReconciliation)
+    // will read the ACTUAL videoElement state after ~1s and force the UI
+    // to match reality, so the stale paused state never persists.
     state = 'preparing';
     playing = false;
-    // Round 45 — the re-prepared server has no established playback yet: a
-    // failure of THIS switch must show the error card, not walk the list.
     playbackEstablished = false;
+    scheduleStateReconciliation();
   }
 
   // ----- Phase 6: engine internal-quality selection -----
@@ -3368,7 +3436,7 @@
 
 <svelte:window onbeforeunload={() => emitProgress('close')} onvisibilitychange={() => { if (document.hidden) emitProgress('visibility'); handleVisibilityChangeForWakeLock(); }} />
 
-  <div bind:this={playerRoot} class="player-shell" class:landscape-mode={landscapeMode} class:controls-hidden={!controlsVisible} class:touch-locked={touchLocked} class:aspect-169={aspectOverride === '16/9'} class:aspect-43={aspectOverride === '4/3'} class:aspect-239={aspectOverride === '2.39/1'} role="application" aria-label="MAVERO video player" oncontextmenu={(event) => { event.preventDefault(); }}>
+  <div bind:this={playerRoot} class="player-shell" class:theme-dark={playerTheme === 'dark'} class:landscape-mode={landscapeMode} class:controls-hidden={!controlsVisible} class:touch-locked={touchLocked} class:aspect-169={aspectOverride === '16/9'} class:aspect-43={aspectOverride === '4/3'} class:aspect-239={aspectOverride === '2.39/1'} role="application" aria-label="MAVERO video player" oncontextmenu={(event) => { event.preventDefault(); }}>
 
   <!-- Immersive redesign: stage fills the ENTIRE viewport — no header/footer consuming space. -->
   <section class="stage-wrap" aria-label="Player viewport">
@@ -3536,7 +3604,7 @@
        Subtitle menu receives native + external tracks. -->
   {#if source?.type === 'direct'}
     <div class="direct-controls-overlay" class:visible={controlsVisible}>
-      <PlayerControls bind:this={controlsComponent} playing={playing} buffering={state === 'buffering'} centreOverlayActive={centreOverlayActive} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; if (!open) revealControls(); }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} sourceOptions={sourceOptions} activeSourceId={source?.sourceId ?? ''} onChooseSource={chooseSource} autoplayNext={autoplayNext} onAutoplayNext={(value) => { autoplayNext = value; }} skipIntroEnabled={skipIntroEnabled} onSkipIntroToggle={(value) => { skipIntroEnabled = value; }} aspectOverride={aspectOverride} onAspectOverride={(value) => { aspectOverride = value; }} titleLogoUrl={titleLogoUrl ?? ''} {displayMode} onDisplayMode={setDisplayMode} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
+      <PlayerControls bind:this={controlsComponent} playing={playing} buffering={state === 'buffering'} centreOverlayActive={centreOverlayActive} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; if (!open) revealControls(); }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} sourceOptions={sourceOptions} activeSourceId={source?.sourceId ?? ''} onChooseSource={chooseSource} autoplayNext={autoplayNext} onAutoplayNext={(value) => { autoplayNext = value; }} skipIntroEnabled={skipIntroEnabled} onSkipIntroToggle={(value) => { skipIntroEnabled = value; }} aspectOverride={aspectOverride} onAspectOverride={(value) => { aspectOverride = value; }} titleLogoUrl={titleLogoUrl ?? ''} {displayMode} onDisplayMode={setDisplayMode} {playerTheme} onPlayerTheme={setPlayerTheme} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
     </div>
   {/if}
 
@@ -3731,6 +3799,27 @@
     --pg-accent-ink: #c81f52;
     --pg-blur: saturate(1.5) blur(26px);
     --pg-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  /* FIX 1: DARK PLAY UI — overrides the light palette with dark surfaces.
+     All colours come from CSS custom properties scoped to .theme-dark so the
+     light path stays byte-identical to today (no selector touches the light
+     values — the dark class only OVERRIDES the same variables). */
+  .player-shell.theme-dark {
+    --pg-glass: rgba(8, 8, 10, 0.55);
+    --pg-glass-strong: rgba(8, 8, 10, 0.72);
+    --pg-line: rgba(255, 255, 255, 0.08);
+    --pg-line-soft: rgba(255, 255, 255, 0.05);
+    --pg-ink: #f5f5f7;
+    --pg-ink-dim: #a1a1a6;
+    --pg-ink-deep: #86868b;
+    --pg-accent: #f5f5f7;
+    --pg-accent-ink: #d1d1d6;
+    --pg-blur: saturate(1.2) blur(10px);
+    --pl-ink-2: rgba(245, 245, 247, 0.72);
+    --pl-ink-3: rgba(245, 245, 247, 0.5);
+    --pl-line: rgba(255, 255, 255, 0.08);
+    --pl-s1: rgba(255, 255, 255, 0.04);
+    --pl-s2: rgba(255, 255, 255, 0.08);
   }
   /* Round 58 (J2) — the player SURFACE owns the pointer: no native context
      menu (the root's contextmenu handler preventDefaults it) and no iOS

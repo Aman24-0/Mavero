@@ -60,6 +60,9 @@
   // direct video to that aspect via a CSS class on the player root.
   export let aspectOverride: 'original' | '16/9' | '4/3' | '2.39/1' = 'original';
   export let onAspectOverride: (value: 'original' | '16/9' | '4/3' | '2.39/1') => void = () => {};
+  // FIX 1: Play UI theme — 'dark' (default) or 'light'.
+  export let playerTheme: 'dark' | 'light' = 'dark';
+  export let onPlayerTheme: (value: 'dark' | 'light') => void = () => {};
   /** 'split' = audio decided by the Source column; 'hls' = real engine tracks. */
   export let audioKind: 'split' | 'hls' = 'split';
   export let audioTracks: PlayerAudioTrackOption[] = [];
@@ -212,6 +215,14 @@
 
   <div class="sgroup">
     <div class="sgroup-title">Behaviour</div>
+    <div class="srow static">
+      <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+      <span class="sl">Play UI</span>
+      <span class="seg" role="group" aria-label="Play UI theme">
+        <button type="button" aria-pressed={playerTheme === 'dark'} onclick={() => onPlayerTheme('dark')}>Dark</button>
+        <button type="button" aria-pressed={playerTheme === 'light'} onclick={() => onPlayerTheme('light')}>Light</button>
+      </span>
+    </div>
     <button class="srow" type="button" aria-pressed={autoplayNext} aria-label="Autoplay next episode" onclick={() => onAutoplayNext(!autoplayNext)}>
       <span class="si"><Play size={17} strokeWidth={1.7} aria-hidden="true" /></span>
       <span class="sl">Autoplay next</span>

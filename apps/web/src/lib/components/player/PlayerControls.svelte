@@ -99,6 +99,9 @@
   // v3 — Aspect ratio (the settings sheet's Video group cycle).
   export let aspectOverride: 'original' | '16/9' | '4/3' | '2.39/1' = 'original';
   export let onAspectOverride: (value: 'original' | '16/9' | '4/3' | '2.39/1') => void = () => {};
+  // FIX 1: Play UI theme — 'dark' (default) or 'light'.
+  export let playerTheme: 'dark' | 'light' = 'dark';
+  export let onPlayerTheme: (value: 'dark' | 'light') => void = () => {};
   export let subtitlePrefs: SubtitlePreferences = DEFAULT_SUBTITLE_PREFERENCES;
   export let onSubtitlePreferences: (prefs: SubtitlePreferences) => void = () => {};
   // Issue 3: the shell stands its shortcuts/gestures down while a controls
@@ -431,7 +434,7 @@
     <ServerSheet {servers} {selectedServer} onServer={chooseServer} {qualityOptions} {qualityMode} onChooseQuality={chooseQuality} {serverKind} anchor={serverPillAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
   {/if}
   {#if openSheet === 'settings'}
-    <SettingsSheet {playbackRate} onPlaybackRate={onPlaybackRate} subtitles={subtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={subtitleNotice} onSubtitle={(url) => { onSubtitle(url); }} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={onSubtitlePreferences} onOpenAdvancedSubtitles={() => { closeMenu(); setTimeout(() => openMenu('subtitles'), 0); }} displayMode={displayMode} onDisplayMode={onDisplayMode} aspectOverride={aspectOverride} onAspectOverride={onAspectOverride} audioKind={serverKind} audioTracks={audioTracks} selectedAudioTrack={selectedAudioTrack} onAudioTrack={onAudioTrack} autoplayNext={autoplayNext} onAutoplayNext={onAutoplayNext} skipIntro={skipIntroEnabled} onSkipIntro={onSkipIntroToggle} autoQuality={autoQualityPressed} onAutoQuality={applyAutoQuality} anchor={gearAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
+    <SettingsSheet {playbackRate} onPlaybackRate={onPlaybackRate} subtitles={subtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={subtitleNotice} onSubtitle={(url) => { onSubtitle(url); }} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={onSubtitlePreferences} onOpenAdvancedSubtitles={() => { closeMenu(); setTimeout(() => openMenu('subtitles'), 0); }} displayMode={displayMode} onDisplayMode={onDisplayMode} aspectOverride={aspectOverride} onAspectOverride={onAspectOverride} {playerTheme} onPlayerTheme={onPlayerTheme} audioKind={serverKind} audioTracks={audioTracks} selectedAudioTrack={selectedAudioTrack} onAudioTrack={onAudioTrack} autoplayNext={autoplayNext} onAutoplayNext={onAutoplayNext} skipIntro={skipIntroEnabled} onSkipIntro={onSkipIntroToggle} autoQuality={autoQualityPressed} onAutoQuality={applyAutoQuality} anchor={gearAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
   {/if}
   {#if openSheet === 'subtitles'}
     <PlayerSubtitleSheet tracks={subtitles} {selectedSubtitle} notice={subtitleNotice} prefs={subtitlePrefs} anchor={gearAnchor ?? null} closing={sheetClosing} onSubtitle={(url) => { onSubtitle(url); }} onPrefs={onSubtitlePreferences} onClose={closeMenu} />
