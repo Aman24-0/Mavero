@@ -47,7 +47,7 @@ import { ResolverError } from './errors';
  * Netlify kills a function at ~10s; 7s leaves headroom and still returns
  * before the client gives up (15s client-side timeout).
  */
-export const RESOLVER_OVERALL_DEADLINE_MS = 7_000;
+export const RESOLVER_OVERALL_DEADLINE_MS = 9_000;
 
 export type ResolutionDeadline = {
   /** True once the deadline has fired. */

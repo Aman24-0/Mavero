@@ -109,7 +109,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         slow ? `slowest: ${slow}` : '',
         resolverError.message,
       ].filter(Boolean).join('\n');
-      if (resolverError.status >= 500) alertFailure('POST /api/playback/resolve', resolverError.code, detail);
+      // OWNER RULE: a per-request RESOLUTION_TIMEOUT is NOT an incident. The
+      // resolver deadline can fire while an adapter was still about to answer,
+      // and the client retries (PlaybackManager treats RESOLUTION_TIMEOUT as
+      // retryable) — the user often ends up watching fine. Alerting on every
+      // one of those filled Telegram with false failures ("took: 6640 ms"
+      // while playback worked). Genuine outage detection stays on the aggregate
+      // failure-rate alert (maybeAlertFailureRate, MIN_SAMPLES 20).
+      const isSelfTimeout = resolverError.code === 'RESOLUTION_TIMEOUT';
+      if (resolverError.status >= 500 && !isSelfTimeout) alertFailure('POST /api/playback/resolve', resolverError.code, detail);
     }
     // Part A — skip counting for prefetch/warm probes, aborted requests, and
     // 4xx outcomes (400/401/403/429 are NOT "sources are down").
