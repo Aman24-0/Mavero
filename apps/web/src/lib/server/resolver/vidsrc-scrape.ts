@@ -54,6 +54,7 @@ import { ResolverError } from './errors';
 export let lastAdapterTimings: Record<string, number> = {};
 import { nxshaAdapter } from './nxsha';
 import { validatePlaybackUrl } from './safe-url';
+import { preflightUrl } from './preflight';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
 import { mintWorkerToken } from '$lib/server/stream/token';
@@ -398,6 +399,14 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         try {
           validatePlaybackUrl(candidateUrl, 'direct');
         } catch {
+          continue;
+        }
+        // Phase 3: pre-flight URL validation — cheap 800ms check that the
+        // Worker-proxied URL is actually reachable. A dead URL would
+        // otherwise sit in the player for DIRECT_LOAD_TIMEOUT_MS before
+        // falling back. Fail-OPEN for raw upstream URLs (no Worker).
+        if (!(await preflightUrl(candidateUrl))) {
+          console.info('[direct-stream] vidsrc pre-flight: dead URL dropped —', scraped.server ?? scraped.quality ?? 'unknown');
           continue;
         }
         const serverName = typeof scraped.server === 'string' && scraped.server.trim() ? scraped.server.trim() : '';

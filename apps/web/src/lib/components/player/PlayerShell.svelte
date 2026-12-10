@@ -3015,7 +3015,12 @@
   // the mid-playback walk always wires hls.js/the DASH engine, which
   // surface their failures through the viewport error path — so the
   // switching overlay can no longer hang on a silent URL.
-  const DIRECT_LOAD_TIMEOUT_MS = 20000;
+  // Phase 3: lowered from 20s to 12s. The resolver caps at 9s
+  // (RESOLVER_OVERALL_DEADLINE_MS); 12s gives 3s for hls.js/engine init.
+  // The previous 20s wasted 8s on a dead URL before the player tried the
+  // next server — the pre-flight validation in the resolver now drops dead
+  // URLs before they reach the player, so 12s is generous.
+  const DIRECT_LOAD_TIMEOUT_MS = 12000;
   let directLoadTimer: ReturnType<typeof setTimeout> | undefined;
   let directLoadKey = '';
   function startDirectLoadTimeout(key: string) {
