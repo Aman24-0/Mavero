@@ -944,38 +944,46 @@
       {/if}
     {/if}
 
-    <!-- Part C — Febbox cookie -->
-    <section class="settings-section" id="febbox" aria-labelledby="febbox-title">
-      <h2 id="febbox-title">Febbox</h2>
-      <p class="section-hint">Paste the cookie from a logged-in febbox.com session. It is stored only for your account and never logged.</p>
-      {#if isAuthenticated}
-        {#if data.febboxCookie?.saved}
-          <div class="febbox-saved">
-            <span class="febbox-preview"><Check size={13} /> Cookie saved: <code>{data.febboxCookie.preview}</code></span>
-            <form method="POST" action="?/clearFebboxCookie" use:enhance>
-              <button type="submit" class="febbox-clear-btn"><Trash2 size={13} /> Clear</button>
+    <!-- Part C — Febbox cookie.
+         FEBBOX GATING: the entire section (heading, hint, saved-cookie row,
+         form) renders ONLY when the `showbox-online` scraper is enabled in the
+         admin DirectStream page. When the scraper is off, nothing renders here
+         — no heading, no hint, no saved-cookie row. The server load also
+         auto-clears any previously saved cookie when the scraper is off, so
+         re-enabling shows no saved cookie (it was cleared). -->
+    {#if data.febboxAvailable}
+      <section class="settings-section" id="febbox" aria-labelledby="febbox-title">
+        <h2 id="febbox-title">Febbox</h2>
+        <p class="section-hint">Paste the cookie from a logged-in febbox.com session. It is stored only for your account and never logged.</p>
+        {#if isAuthenticated}
+          {#if data.febboxCookie?.saved}
+            <div class="febbox-saved">
+              <span class="febbox-preview"><Check size={13} /> Cookie saved: <code>{data.febboxCookie.preview}</code></span>
+              <form method="POST" action="?/clearFebboxCookie" use:enhance>
+                <button type="submit" class="febbox-clear-btn"><Trash2 size={13} /> Clear</button>
+              </form>
+            </div>
+          {:else}
+            <form method="POST" action="?/saveFebboxCookie" use:enhance class="febbox-form">
+              <input type="password" name="febbox_cookie" placeholder="Paste Febbox cookie…" class="febbox-input" autocomplete="off" />
+              <button type="submit" class="febbox-save-btn"><Check size={13} /> Save</button>
             </form>
-          </div>
+          {/if}
         {:else}
-          <form method="POST" action="?/saveFebboxCookie" use:enhance class="febbox-form">
-            <input type="password" name="febbox_cookie" placeholder="Paste Febbox cookie…" class="febbox-input" autocomplete="off" />
-            <button type="submit" class="febbox-save-btn"><Check size={13} /> Save</button>
+          <p class="section-hint">Guests: the cookie is saved on this device only (localStorage key <code>mavero:febbox-cookie</code>).</p>
+          <form onsubmit={(e) => { e.preventDefault(); const input = (e.currentTarget as HTMLFormElement).querySelector('input') as HTMLInputElement; const val = input.value.trim(); if (val) { localStorage.setItem('mavero:febbox-cookie', val); input.value = ''; } }} class="febbox-form">
+            <input type="password" placeholder="Paste Febbox cookie…" class="febbox-input" autocomplete="off" />
+            <button type="submit" class="febbox-save-btn"><Check size={13} /> Save to this device</button>
           </form>
+          {#if typeof localStorage !== 'undefined' && localStorage.getItem('mavero:febbox-cookie')}
+            <div class="febbox-saved">
+              <span class="febbox-preview"><Check size={13} /> Cookie saved on this device</span>
+              <button type="button" class="febbox-clear-btn" onclick={() => localStorage.removeItem('mavero:febbox-cookie')}><Trash2 size={13} /> Clear</button>
+            </div>
+          {/if}
         {/if}
-      {:else}
-        <p class="section-hint">Guests: the cookie is saved on this device only (localStorage key <code>mavero:febbox-cookie</code>).</p>
-        <form onsubmit={(e) => { e.preventDefault(); const input = (e.currentTarget as HTMLFormElement).querySelector('input') as HTMLInputElement; const val = input.value.trim(); if (val) { localStorage.setItem('mavero:febbox-cookie', val); input.value = ''; } }} class="febbox-form">
-          <input type="password" placeholder="Paste Febbox cookie…" class="febbox-input" autocomplete="off" />
-          <button type="submit" class="febbox-save-btn"><Check size={13} /> Save to this device</button>
-        </form>
-        {#if typeof localStorage !== 'undefined' && localStorage.getItem('mavero:febbox-cookie')}
-          <div class="febbox-saved">
-            <span class="febbox-preview"><Check size={13} /> Cookie saved on this device</span>
-            <button type="button" class="febbox-clear-btn" onclick={() => localStorage.removeItem('mavero:febbox-cookie')}><Trash2 size={13} /> Clear</button>
-          </div>
-        {/if}
-      {/if}
-    </section>
+      </section>
+    {/if}
 
     <AppFooter telegramUrl={data.appConfig?.telegramUrl ?? null} discordUrl={data.appConfig?.discordUrl ?? null} />
   </div>

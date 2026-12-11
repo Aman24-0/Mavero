@@ -73,7 +73,7 @@ export function track(eventName: string, data?: Record<string, unknown>): void {
  * Fire-and-forget: never throws, never blocks.
  */
 export function trackPlaybackFailure(params: {
-  stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout';
+  stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery';
   title: string;
   source?: string;
   server?: string;

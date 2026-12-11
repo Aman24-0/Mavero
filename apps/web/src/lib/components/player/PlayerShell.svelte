@@ -2307,6 +2307,10 @@
     // A) Mark the current server GREEN + disarm the start timer.
     markServerGreen();
     disarmServerStartTimer();
+    // Stall recovery: playback genuinely resumed — clear the reconnecting flag
+    // and disarm the stall timer (a re-resolve that succeeds ends the loop).
+    stallReconnecting = false;
+    disarmStallRecovery();
   }
 
   function handlePause() {
@@ -2316,13 +2320,18 @@
     revealControls();
     releaseWakeLock();
     syncMediaSessionPlaybackState('paused');
+    // A paused stream is not stalling — disarm the stall recovery timer.
+    disarmStallRecovery();
   }
 
-  function handleWaiting() { state = 'buffering'; }
+  // handleWaiting arms the STALL RECOVERY timer when playback was already
+  // established (mid-playback buffering). The initial-load buffering (before
+  // playbackEstablished) is owned by the server-start / direct-load budgets.
+  function handleWaiting() { state = 'buffering'; armStallRecovery(); }
   // FIX 3b: handlePlaying ALWAYS sets state to 'playing' — idempotent.
-  function handlePlaying() { state = 'playing'; playing = true; castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; markServerGreen(); disarmServerStartTimer(); }
+  function handlePlaying() { state = 'playing'; playing = true; castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; markServerGreen(); disarmServerStartTimer(); stallReconnecting = false; disarmStallRecovery(); }
   function handleSeeking() { state = 'seeking'; }
-  function handleSeeked() { state = playing ? 'playing' : 'paused'; }
+  function handleSeeked() { state = playing ? 'playing' : 'paused'; disarmStallRecovery(); }
   function handleEnded() {
     playing = false;
     state = 'completed';
@@ -2741,6 +2750,9 @@
     scheduleStateReconciliation();
     // BUG 1 FIX: re-arm the timer for the new server.
     armServerStartTimer();
+    // Stall recovery: a manual server pick resets the attempt context (fresh
+    // URL) and disarms any pending stall timer.
+    stallRecoveryAttempts = 0; stallReconnecting = false; disarmStallRecovery();
   }
 
   // ----- Phase 6: engine internal-quality selection -----
@@ -2874,6 +2886,8 @@
       castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
       // Round 45 — the next source's prepare session starts unestablished.
       playbackEstablished = false;
+      // Stall recovery: a manual source switch resets the attempt context.
+      stallRecoveryAttempts = 0; stallReconnecting = false; disarmStallRecovery();
       onSourceChange(sourceId, variant);
     }
   }
@@ -3160,8 +3174,8 @@
     }, DIRECT_LOAD_TIMEOUT_MS);
   }
   // C) Error telemetry helper — fires trackPlaybackFailure with the current
-  // title/source/server context. Used by the timeout + error paths.
-  function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout', message: string) {
+  // title/source/server context. Used by the timeout + error + stall-recovery paths.
+  function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery', message: string) {
     trackPlaybackFailure({
       stage,
       title: content.title,
@@ -3228,8 +3242,123 @@
   function disarmSafetyNet() {
     if (safetyNetTimer) { clearTimeout(safetyNetTimer); safetyNetTimer = undefined; }
   }
-  // A) Reset the health ledger when the content/title changes.
-  $: if (content?.id) { resetServerHealthLedger(); }
+
+  // ─── STALL RECOVERY (owner report: sources stall after ~7-10 min) ───────
+  //
+  // Some resolved media URLs are SIGNED with a short expiry, or the CDN drops
+  // the connection mid-playback. The player had no recovery path — it sat on
+  // the buffering spinner forever. This path re-resolves the SAME source/server
+  // (fresh URL/token) and resumes at the CURRENT playback position.
+  //
+  // Trigger: state === 'buffering' continuously for STALL_RECOVERY_BUDGET_MS
+  // (20s) AFTER playback was established (mid-playback stall, NOT the initial
+  // load — the SERVER_START_BUDGET_MS / DIRECT_LOAD_TIMEOUT_MS paths own that).
+  //
+  // Flow:
+  //   1. capture currentTime → pendingSeekState (handleLoadedMetadata restores it
+  //      via applyPendingSeekToElement on the fresh URL's loadedmetadata).
+  //   2. set stallReconnecting = true → the spinner shows "Reconnecting…"
+  //      (NOT the fatal error card — the user never sees an error on attempt 1).
+  //   3. re-resolve via onSourceChange(source.sourceId) — the parent's
+  //      handleSourceChange → prepareSource → manager.loadSource gets a fresh URL.
+  //   4. on loadedmetadata, applyPendingSeekToElement restores the playhead;
+  //      handlePlay clears stallReconnecting + disarms the stall timer.
+  //
+  // Caps + fallback:
+  //   - stallRecoveryAttempts counts re-resolves per title (reset on content.id
+  //     change). After STALL_RECOVERY_MAX_ATTEMPTS (3) the server is marked RED
+  //     and the existing tryServerFallbackWalk moves to the next server.
+  //   - "fresh URL fails twice" (attempts >= 2): mark RED + fallback walk FIRST
+  //     so a flaky server doesn't burn all 3 retries.
+  //   - Telemetry: stage 'stall-recovery' so the owner can see how often it
+  //     happens in Telegram/PostHog.
+  const STALL_RECOVERY_BUDGET_MS = 20_000;
+  const STALL_RECOVERY_MAX_ATTEMPTS = 3;
+  let stallRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let stallRecoveryAttempts = 0;
+  let stallReconnecting = false;
+
+  function armStallRecovery() {
+    // Only for direct sources, only AFTER playback was established (mid-playback
+    // stall — the initial load is owned by the server-start / direct-load timers).
+    if (source?.type !== 'direct') return;
+    if (!playbackEstablished) return;
+    if (state !== 'buffering') return;
+    if (stallRecoveryTimer) return; // already armed
+    stallRecoveryTimer = setTimeout(() => {
+      stallRecoveryTimer = undefined;
+      // Re-check at fire time: the user may have resumed, paused, or navigated.
+      if (state !== 'buffering') return;
+      if (!playbackEstablished) return;
+      if (source?.type !== 'direct' || !source.sourceId) return;
+      attemptStallRecovery();
+    }, STALL_RECOVERY_BUDGET_MS);
+  }
+
+  function disarmStallRecovery() {
+    if (stallRecoveryTimer) { clearTimeout(stallRecoveryTimer); stallRecoveryTimer = undefined; }
+  }
+
+  function attemptStallRecovery() {
+    if (!source?.sourceId) return;
+    const attemptNumber = stallRecoveryAttempts + 1;
+    console.warn(`[PlayerShell] stall recovery ${attemptNumber}/${STALL_RECOVERY_MAX_ATTEMPTS} — re-resolving source for a fresh URL (position ${currentTime.toFixed(1)}s)`);
+    reportPlayerFailure('stall-recovery', `Stall recovery attempt ${attemptNumber}/${STALL_RECOVERY_MAX_ATTEMPTS} after 20s continuous buffering`);
+
+    // Cap: after MAX attempts, mark the server RED and fall back to the next
+    // server (the existing walk). If no fallback is available, show the error.
+    if (stallRecoveryAttempts >= STALL_RECOVERY_MAX_ATTEMPTS) {
+      console.warn('[PlayerShell] stall recovery exhausted — marking server RED + fallback walk');
+      disarmStallRecovery();
+      stallReconnecting = false;
+      markServerRed(selectedServer || source.url || '');
+      if (tryServerFallbackWalk()) {
+        // The walk resets the attempt context for the new server.
+        stallRecoveryAttempts = 0;
+        return;
+      }
+      // No alternate server — show the error (playback was established, so this
+      // is a mid-playback death, not a pre-establishment failure).
+      reportPlayerFailure('media-error', 'Stall recovery exhausted — no alternate server available');
+      playing = false;
+      state = 'error';
+      fatalError = 'The stream stalled and could not recover. Try again or choose another source.'; errorMessage = fatalError;
+      revealControls();
+      releaseWakeLock();
+      syncMediaSessionPlaybackState('paused');
+      return;
+    }
+
+    // "Fresh URL fails twice" — after 2 re-resolves that STILL stalled, mark the
+    // server RED and try the next server BEFORE burning the 3rd retry. If the
+    // walk finds a fresh server, reset attempts for it; otherwise fall through to
+    // the final re-resolve of the same source.
+    if (stallRecoveryAttempts >= 2) {
+      markServerRed(selectedServer || source.url || '');
+      if (tryServerFallbackWalk()) {
+        stallRecoveryAttempts = 0;
+        stallReconnecting = true; // the walk sets state='switching-source'; keep the reconnecting label
+        return;
+      }
+    }
+
+    // Re-resolve the SAME source: capture the playhead (handleLoadedMetadata on
+    // the fresh URL restores it), mark that we were playing (so the new stream
+    // auto-resumes), and fire onSourceChange. The user sees "Reconnecting…".
+    stallRecoveryAttempts += 1;
+    stallReconnecting = true;
+    disarmStallRecovery();
+    disarmServerStartTimer(); // the start budget doesn't apply to a re-resolve of an established stream
+    capturePendingSeek(pendingSeekState, currentTime, Date.now());
+    wasPlayingBeforeSwitch = true;
+    state = 'switching-source';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
+    onSourceChange(source.sourceId);
+  }
+
+  // A) Reset the health ledger AND the stall-recovery attempt counter when the
+  // content/title changes — a new title starts with a clean slate.
+  $: if (content?.id) { resetServerHealthLedger(); stallRecoveryAttempts = 0; stallReconnecting = false; disarmStallRecovery(); }
 
   // ----- Phase 8: Focus management for source/episode sheets -----
   //
@@ -3712,7 +3841,7 @@
            bordered loading-card / buffering-card styles are retired. -->
       <div class="spinner-layer" role="status" aria-live="polite">
         <div class="spinner-ring" class:small={state === 'buffering'} aria-hidden="true"><span></span><span></span></div>
-        <span class="spinner-label">{state === 'buffering' ? 'Buffering' : effectiveState === 'switching-source' ? 'Switching source' : effectiveState === 'embed-loading' ? 'Starting stream' : 'Preparing stream'}</span>
+        <span class="spinner-label">{stallReconnecting ? 'Reconnecting…' : state === 'buffering' ? 'Buffering' : effectiveState === 'switching-source' ? 'Switching source' : effectiveState === 'embed-loading' ? 'Starting stream' : 'Preparing stream'}</span>
       </div>
     {/if}
     <!-- Player UI V2 (Part 1, Phase 2A): simulated BRIGHTNESS overlay — a
@@ -4582,7 +4711,13 @@
   .episode-sheet .close-button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; color: var(--pg-ink, #0e1218); background: rgba(12, 16, 24, 0.06); cursor: pointer; }
   .episode-sheet .close-button:hover, .episode-sheet .close-button:focus-visible { background: rgba(12, 16, 24, 0.12); }
   .episode-sheet .close-button:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 2px; }
-  .episode-sheet .sheet-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overflow-x: hidden; width: 100%; box-sizing: border-box; padding-bottom: max(14px, env(safe-area-inset-bottom)); gap: 4px; }
+  /* EPISODE-LIST OVERLAP FIX (portrait + landscape + large screens):
+     the list is a FLEX COLUMN so `gap` actually applies and rows are flex
+     children; rows get `flex: 0 0 auto` (below) so they NEVER shrink below
+     their content — they scroll instead. `min-height: 0` lets the list
+     shrink within the sheet's flex column so `overflow-y: auto` can engage.
+     Portrait gap is 10px; landscape narrows to 8px (media block below). */
+  .episode-sheet .sheet-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overflow-x: hidden; width: 100%; box-sizing: border-box; padding-bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
   /* Round 54 (G1) — the episode rows: ≥64px tall, 24px number badge in a
      rounded square, 15px/600 white title + 12.5px tertiary meta, hover =
      a quiet white wash, hairline dividers BETWEEN rows (not boxes). */
@@ -4600,9 +4735,11 @@
      it can never push into the next row. */
   .episode-copy { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
   .now-playing-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--pg-accent, #ff4d7d); box-shadow: 0 0 8px rgba(255, 77, 125, 0.65); }
-  /* BUG 3 FIX: episode rows use gap (never margins), content-driven height. */
-  .episode-sheet .sheet-list { gap: 4px; }
-  .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; min-height: 0; height: auto; width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; overflow: visible; }
+  /* EPISODE-LIST OVERLAP FIX: `flex: 0 0 auto` is the actual fix — a row
+     must NEVER be compressed by the list's flex column. Content-driven
+     height (height: auto, no min-height: 0) so the still + 2-line overview
+     always fit inside the row. Padding 12px 14px for visible row spacing. */
+  .episode-sheet .sheet-option.episode-row { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; height: auto; width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; overflow: visible; }
   .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 77, 125, 0.35); background: rgba(255, 77, 125, 0.06); }
   .episode-sheet .sheet-option.episode-row:hover { opacity: 0.95; }
   .episode-still { flex: 0 0 96px; width: 96px; height: 54px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 24, 0.06); }
@@ -4631,6 +4768,11 @@
      gone). */
   @media (min-width: 900px) {
     .player-shell { --pl-chip-size: 44px; }
+    /* EPISODE-LIST OVERLAP FIX (large screens): cap the list with the same
+       scroll behaviour so rows never stretch to fill height — row heights
+       stay content-driven on desktop/tablet/TV just as on mobile. */
+    .episode-sheet .sheet-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 10px; }
+    .episode-sheet .sheet-option.episode-row { flex: 0 0 auto; }
   }
 
   /* Mobile: compact FAB sizing. */
@@ -4672,6 +4814,12 @@
     .source-chip-bar { height: 48px; }
     .episode-chip { min-height: 56px; }
     .episode-chip-bar { height: 48px; }
+    /* EPISODE-LIST OVERLAP FIX (landscape): the sheet becomes a short side
+       panel. It MUST scroll internally — rows never compress. Same flex
+       column + flex:0 0 auto contract, with a tighter 8px gap for the
+       short height. */
+    .episode-sheet .sheet-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 8px; }
+    .episode-sheet .sheet-option.episode-row { flex: 0 0 auto; padding: 10px 12px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
