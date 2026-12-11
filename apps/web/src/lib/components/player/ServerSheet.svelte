@@ -36,6 +36,8 @@
   export let servers: PlayerServerOption[] = [];
   export let selectedServer = '';
   export let onServer: (url: string) => void = () => {};
+  // BUG 2: the health ledger from PlayerShell — maps URL → 'untried' | 'green' | 'red'.
+  export let serverHealthLedger: Record<string, 'untried' | 'green' | 'red'> = {};
   export let qualityOptions: Array<{ id: string; label: string; selected: boolean }> = [];
   export let qualityMode: 'internal' | 'stream' | 'none' = 'none';
   export let onChooseQuality: (id: string, mode: 'internal' | 'stream') => void = () => {};
@@ -92,6 +94,11 @@
   // selection, not the playing source's adapter).
   $: sourceRows = servers.filter((entry) => (entry.server ?? 'Source') === selectedAdapterLocal);
 
+  // BUG 2: health lookup for a source row — returns the ledger state by URL.
+  function healthFor(url: string): 'untried' | 'green' | 'red' {
+    return serverHealthLedger[url] ?? 'untried';
+  }
+
   function sourceRowName(entry: PlayerServerOption): string {
     return entry.language ?? entry.label ?? 'Source';
   }
@@ -130,7 +137,7 @@
         {:else}
           {#each adapters as adapter (adapter)}
             <button class="row" role="option" aria-selected={adapter === selectedAdapterLocal} type="button" onclick={() => chooseAdapter(adapter)}>
-              <span class="dot" aria-hidden="true"></span>
+              <span class="dot" class:dot-green={adapters.some((a) => a === adapter && servers.filter((e) => (e.server ?? 'Source') === adapter).every((e) => serverHealthLedger[e.url] === 'green'))} class:dot-red={servers.filter((e) => (e.server ?? 'Source') === adapter).every((e) => serverHealthLedger[e.url] === 'red')} aria-hidden="true"></span>
               <span class="rn">{adapter}</span>
               {#if adapter === selectedAdapterLocal}<span class="rm"><Check size={13} strokeWidth={2.2} aria-hidden="true" /></span>{/if}
             </button>
@@ -145,7 +152,8 @@
           <p class="empty">Single source — nothing to switch.</p>
         {:else}
           {#each sourceRows as entry (entry.url)}
-            <button class="row" role="option" aria-selected={entry.url === selectedServer} type="button" onclick={() => chooseSourceEntry(entry)}>
+            <button class="row" class:row-red={healthFor(entry.url) === 'red'} class:row-green={healthFor(entry.url) === 'green'} role="option" aria-selected={entry.url === selectedServer} type="button" onclick={() => chooseSourceEntry(entry)}>
+              <span class="dot" class:dot-green={healthFor(entry.url) === 'green'} class:dot-red={healthFor(entry.url) === 'red'} aria-hidden="true"></span>
               <span class="rn">{sourceRowName(entry)}</span>
               {#if sourceRowMeta(entry)}<span class="rm">{sourceRowMeta(entry)}</span>{/if}
             </button>
@@ -190,7 +198,13 @@
   .row[aria-selected='true'] { background: rgba(255, 77, 125, 0.13); color: var(--pg-accent-ink, #c81f52); font-weight: 650; }
   .rn { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .rm { margin-left: auto; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; color: var(--pg-ink-deep, #8b95a3); flex: 0 0 auto; display: inline-flex; align-items: center; }
-  .dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: rgba(12, 16, 24, 0.16); box-shadow: none; }
+  /* BUG 2: health dots — green = played, red = failed, neutral = untried */
+  .dot-green { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16); }
+  .dot-red { background: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.16); }
+  /* BUG 2: a red row is dimmed so the user sees it failed */
+  .row-red { opacity: 0.45; }
+  .row-red .rn { text-decoration: line-through; }
   .empty { padding: 10px; font-size: 11.5px; color: var(--pg-ink-deep, #8b95a3); font-style: italic; }
 
   /* Narrow phones: two columns, quality spans the full width below. */

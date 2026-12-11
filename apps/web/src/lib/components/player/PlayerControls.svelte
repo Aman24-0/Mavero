@@ -102,6 +102,8 @@
   // FIX 1: Play UI theme — 'dark' (default) or 'light'.
   export let playerTheme: 'dark' | 'light' = 'dark';
   export let onPlayerTheme: (value: 'dark' | 'light') => void = () => {};
+  // BUG 2: the health ledger from PlayerShell — passed to ServerSheet.
+  export let serverHealthLedger: Record<string, 'untried' | 'green' | 'red'> = {};
   export let subtitlePrefs: SubtitlePreferences = DEFAULT_SUBTITLE_PREFERENCES;
   export let onSubtitlePreferences: (prefs: SubtitlePreferences) => void = () => {};
   // Issue 3: the shell stands its shortcuts/gestures down while a controls
@@ -431,7 +433,7 @@
 
   <!-- ===== The v3 sheets ===== -->
   {#if openSheet === 'servers'}
-    <ServerSheet {servers} {selectedServer} onServer={chooseServer} {qualityOptions} {qualityMode} onChooseQuality={chooseQuality} {serverKind} anchor={serverPillAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
+    <ServerSheet {servers} {selectedServer} onServer={chooseServer} {serverHealthLedger} {qualityOptions} {qualityMode} onChooseQuality={chooseQuality} {serverKind} anchor={serverPillAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />
   {/if}
   {#if openSheet === 'settings'}
     <SettingsSheet {playbackRate} onPlaybackRate={onPlaybackRate} subtitles={subtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={subtitleNotice} onSubtitle={(url) => { onSubtitle(url); }} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={onSubtitlePreferences} onOpenAdvancedSubtitles={() => { closeMenu(); setTimeout(() => openMenu('subtitles'), 0); }} displayMode={displayMode} onDisplayMode={onDisplayMode} aspectOverride={aspectOverride} onAspectOverride={onAspectOverride} {playerTheme} onPlayerTheme={onPlayerTheme} audioKind={serverKind} audioTracks={audioTracks} selectedAudioTrack={selectedAudioTrack} onAudioTrack={onAudioTrack} autoplayNext={autoplayNext} onAutoplayNext={onAutoplayNext} skipIntro={skipIntroEnabled} onSkipIntro={onSkipIntroToggle} autoQuality={autoQualityPressed} onAutoQuality={applyAutoQuality} anchor={gearAnchor ?? null} closing={sheetClosing} onClose={closeMenu} onOpenChange={(open) => { if (!open && openSheet === null) onMenuOpenChange(false); }} />

@@ -243,9 +243,13 @@
   let sourceError = '';
   let fatalError = '';
   // Backward-compat alias: the overlay and resolutionError paths still check
-  // `errorMessage` — now it's a computed combination of fatalError only (cast
-  // and source errors have their own UI, never the full-screen overlay).
-  $: errorMessage = fatalError;
+  // `errorMessage` — now it's a computed combination of fatalError only.
+  // NOTE: this is intentionally NOT a reactive `$:` binding — fatalError is
+  // set imperatively in timer callbacks and error handlers. A reactive
+  // binding creates a cyclical dependency through mediaUrl → selectedServer
+  // → state → mediaUrl. Instead, every place that sets `fatalError` also
+  // sets `errorMessage` directly.
+  let errorMessage = '';
   let selectedQuality = '';
   // 2026-10 round 32 (VidCore Multi Stream): the selected SERVER URL (from
   // source.metadata.servers). '' = the resolver's primary stream (source.url)
@@ -310,7 +314,7 @@
       if (tryEmbedFallback()) return;
       // Everything failed → show error.
       state = 'error';
-      fatalError = 'The video is taking too long to load. Try again or choose another source.';
+      fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
       revealControls();
     }, SERVER_START_BUDGET_MS);
   }
@@ -338,7 +342,7 @@
     if (!next) return false;
     showServerFallbackNotice('DirectStream', next.name ?? next.id);
     state = 'switching-source';
-    castHint = ''; sourceError = ''; fatalError = '';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     playbackEstablished = false;
     onSourceChange(next.id);
     return true;
@@ -996,11 +1000,13 @@
     // position-preserving switches keep working, and the new token makes
     // any older capture inapplicable.
     capturePendingSeek(pendingSeekState, currentTime, Date.now());
-    castHint = ''; sourceError = ''; fatalError = '';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     playing = false;
     // Round 45 — a new source session has no established playback yet.
     playbackEstablished = false;
     state = source.type === 'embed' ? 'embed-loading' : 'preparing';
+    // BUG 1 FIX: arm the server-start timer on source switch.
+    armServerStartTimer();
     // Phase 10: any pending compatibility override belongs to the previous
     // source session — the new session starts direct.
     
@@ -1068,7 +1074,7 @@
       // Phase 9: re-stamp the pending seek for the NEW surface — the old
       // capture can never land on the remounted iframe.
       capturePendingSeek(pendingSeekState, currentTime, Date.now());
-      castHint = ''; sourceError = ''; fatalError = '';
+      castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
       playing = false;
       state = 'embed-loading';
       embedPlaying = false;
@@ -2294,12 +2300,13 @@
     playing = true;
     state = 'playing';
     playbackEstablished = true;
-    castHint = ''; sourceError = ''; fatalError = '';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     revealControls();
     acquireWakeLock();
     syncMediaSessionPlaybackState('playing');
-    // A) Mark the current server GREEN — it started playing.
+    // A) Mark the current server GREEN + disarm the start timer.
     markServerGreen();
+    disarmServerStartTimer();
   }
 
   function handlePause() {
@@ -2313,7 +2320,7 @@
 
   function handleWaiting() { state = 'buffering'; }
   // FIX 3b: handlePlaying ALWAYS sets state to 'playing' — idempotent.
-  function handlePlaying() { state = 'playing'; playing = true; castHint = ''; sourceError = ''; fatalError = ''; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; }
+  function handlePlaying() { state = 'playing'; playing = true; castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; markServerGreen(); disarmServerStartTimer(); }
   function handleSeeking() { state = 'seeking'; }
   function handleSeeked() { state = playing ? 'playing' : 'paused'; }
   function handleEnded() {
@@ -2392,11 +2399,13 @@
     console.warn(`[PlayerShell] playback failed on "${failedLabel}" — switching to server "${nextServer.label}" (${serverFallbackTried.length}/${servers.length} tried)`);
     showServerFallbackNotice(failedLabel, nextServer.label);
     state = playbackEstablished ? 'switching-source' : 'preparing';
-    castHint = ''; sourceError = ''; fatalError = '';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     // Preserve the playhead only when one exists (a pre-establishment walk
     // keeps the session's initial pending seek — capturing 0 would drop it).
     if (currentTime > 0) capturePendingSeek(pendingSeekState, currentTime, Date.now());
     selectedServer = nextServer.url;
+    // BUG 1 FIX: re-arm the timer for the NEW server immediately.
+    armServerStartTimer();
     return true;
   }
 
@@ -2423,7 +2432,7 @@
       hlsAutoRetryCount = 0; // reset for the next manual retry
       playing = false;
       state = 'error';
-      fatalError = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.';
+      fatalError = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.'; errorMessage = fatalError;
       viewportErrorDetailMessage = '';
       revealControls();
       releaseWakeLock();
@@ -2438,7 +2447,7 @@
       hlsAutoRetryCount += 1;
       console.warn(`[PlayerShell] HLS fatal error — auto-retry ${hlsAutoRetryCount}/${HLS_AUTO_RETRY_MAX} in ${HLS_AUTO_RETRY_DELAY_MS}ms (re-resolving source for a fresh token + CDN)`);
       state = 'switching-source';
-      castHint = ''; sourceError = ''; fatalError = '';
+      castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
       // Delay the re-resolve to give the upstream a moment to recover.
       setTimeout(() => {
         // Re-check the source is still the same (the user may have switched
@@ -2457,7 +2466,7 @@
     // Round 44 — prefer the viewport's detail message (DASH failures name
     // the failing request) over the generic copy; consume it either way so
     // a later unrelated failure never shows a stale one.
-    fatalError = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.';
+    fatalError = viewportErrorDetailMessage || 'Playback could not be started. Try again or choose another source.'; errorMessage = fatalError;
     viewportErrorDetailMessage = '';
     revealControls();
     releaseWakeLock();
@@ -2491,7 +2500,7 @@
     clearEmbedPresentFailOpen();
     embedSurfacePresenting = true;
     state = 'playing';
-    castHint = ''; sourceError = ''; fatalError = '';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     // The 5s auto-hide countdown arms at the PRESENTATION reveal (the same
     // gate lives inside revealControls) — provider activity inside the
     // cross-origin iframe remains unobservable (documented limitation) and
@@ -2518,7 +2527,7 @@
   }
 
   function handleEmbedLoad() {
-    castHint = ''; sourceError = ''; fatalError = '';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     // MAVP-4 Issue 1: `load` no longer flips the shell to 'playing' — the
     // presentation gate decides when the loading card unmounts (see
     // revealEmbedSurface). The rest of the load bookkeeping is unchanged.
@@ -2700,6 +2709,8 @@
     // FIX 3c: schedule a reconciliation — after ~1s, read the ACTUAL
     // videoElement.paused/ended and force the UI to match reality.
     scheduleStateReconciliation();
+    // BUG 1 FIX: re-arm the timer for the new quality.
+    armServerStartTimer();
   }
 
   /**
@@ -2728,6 +2739,8 @@
     playing = false;
     playbackEstablished = false;
     scheduleStateReconciliation();
+    // BUG 1 FIX: re-arm the timer for the new server.
+    armServerStartTimer();
   }
 
   // ----- Phase 6: engine internal-quality selection -----
@@ -2858,7 +2871,7 @@
     const variantChanged = variant !== undefined && variant !== source?.metadata?.selectedVariant;
     if (sourceChanged || variantChanged) {
       state = 'switching-source';
-      castHint = ''; sourceError = ''; fatalError = '';
+      castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
       // Round 45 — the next source's prepare session starts unestablished.
       playbackEstablished = false;
       onSourceChange(sourceId, variant);
@@ -3009,7 +3022,7 @@
   // trigger (openEpisodeSheet(event.currentTarget)).
 
   function retry() {
-    castHint = ''; sourceError = ''; fatalError = '';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     hlsAutoRetryCount = 0; // reset auto-retry budget for the manual retry
     // Phase 8: clear any pending embed load timeout before retrying.
     clearEmbedLoadTimeout();
@@ -3082,7 +3095,7 @@
       if (state !== 'embed-loading') return;
       // B) Embed load timeout → show error + mark server RED + report telemetry.
       state = 'error';
-      fatalError = "This source didn't load. Try another.";
+      fatalError = "This source didn't load. Try another."; errorMessage = fatalError;
       revealControls();
       markServerRed(source?.url ?? '');
       reportPlayerFailure('embed-load', 'Embed iframe did not load within 8s');
@@ -3142,7 +3155,7 @@
       // Everything failed → show error + report telemetry.
       reportPlayerFailure('timeout', 'Direct stream did not start within budget');
       state = 'error';
-      fatalError = 'The video is taking too long to load. Try again or choose another source.';
+      fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
       revealControls();
     }, DIRECT_LOAD_TIMEOUT_MS);
   }
@@ -3165,19 +3178,58 @@
     }
     directLoadKey = '';
   }
-  // Arm exactly while a direct stream is PREPARING on a specific media URL;
-  // disarm the moment the state leaves 'preparing' (ready, error, switch).
-  // A) Also arm the 6s server-start budget timer — if the stream doesn't
-  // reach 'playing' within 6s, mark the server RED and move on.
-  $: if (source?.type === 'direct' && mediaUrl && state === 'preparing') {
-    startDirectLoadTimeout(`${source.sourceId}:${mediaUrl}`);
-    startServerStartTimer(`${source.sourceId}:${mediaUrl}:${selectedServer}`);
+  // BUG 1 FIX: the timer arming is now IMPERATIVE, not reactive. The
+  // original reactive arming created a cyclical dependency when the state
+  // was 'switching-source' (because tryServerFallbackWalk sets both state
+  // and selectedServer, and mediaUrl depends on selectedServer). Instead,
+  // the timer is armed/cleared from the imperative code paths:
+  // handlePlay, handlePause, setServer, tryServerFallbackWalk, handleEmbedLoad,
+  // and the source-switch reactive block.
+  function armServerStartTimer() {
+    if (source?.type === 'direct' && mediaUrl && (state === 'preparing' || state === 'switching-source')) {
+      startDirectLoadTimeout(`${source.sourceId}:${mediaUrl}`);
+      startServerStartTimer(`${source.sourceId}:${mediaUrl}`);
+      armSafetyNet();
+    } else if (source?.type === 'embed' && source.url && state === 'embed-loading') {
+      startServerStartTimer(`${source.sourceId}:${source.url}`);
+      armSafetyNet();
+    }
   }
-  $: if (state !== 'preparing') { clearDirectLoadTimeout(); clearServerStartTimer(); }
+  function disarmServerStartTimer() {
+    clearDirectLoadTimeout();
+    clearServerStartTimer();
+    disarmSafetyNet();
+  }
+  // BUG 1e: 10s safety net — moved to imperative (called from armServerStartTimer)
+  // to avoid reactive cyclical dependencies.
+  let safetyNetTimer: ReturnType<typeof setTimeout> | undefined;
+  const SAFETY_NET_MS = 10_000;
+  function armSafetyNet() {
+    if (safetyNetTimer) clearTimeout(safetyNetTimer);
+    safetyNetTimer = setTimeout(() => {
+      safetyNetTimer = undefined;
+      if (state === 'playing' || state === 'paused' || state === 'error' || state === 'completed') return;
+      console.warn('[PlayerShell] 10s safety net: stuck in loading state — forcing fallback');
+      reportPlayerFailure('timeout', '10s safety net: stuck in loading state');
+      if (source?.type === 'direct') {
+        markServerRed(selectedServer || source.url || '');
+        if (tryServerFallbackWalk()) return;
+        if (tryEmbedFallback()) return;
+      }
+      if (source?.type === 'embed') {
+        markServerRed(source.url || '');
+        if (tryEmbedFallback()) return;
+      }
+      state = 'error';
+      fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
+      revealControls();
+    }, SAFETY_NET_MS);
+  }
+  function disarmSafetyNet() {
+    if (safetyNetTimer) { clearTimeout(safetyNetTimer); safetyNetTimer = undefined; }
+  }
   // A) Reset the health ledger when the content/title changes.
   $: if (content?.id) { resetServerHealthLedger(); }
-  // A) Mark the current server GREEN when playback starts.
-  $: if (state === 'playing') { markServerGreen(); }
 
   // ----- Phase 8: Focus management for source/episode sheets -----
   //
@@ -3748,7 +3800,7 @@
        Subtitle menu receives native + external tracks. -->
   {#if source?.type === 'direct'}
     <div class="direct-controls-overlay" class:visible={controlsVisible}>
-      <PlayerControls bind:this={controlsComponent} playing={playing} buffering={state === 'buffering'} centreOverlayActive={centreOverlayActive} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; if (!open) revealControls(); }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} sourceOptions={sourceOptions} activeSourceId={source?.sourceId ?? ''} onChooseSource={chooseSource} autoplayNext={autoplayNext} onAutoplayNext={(value) => { autoplayNext = value; }} skipIntroEnabled={skipIntroEnabled} onSkipIntroToggle={(value) => { skipIntroEnabled = value; }} aspectOverride={aspectOverride} onAspectOverride={(value) => { aspectOverride = value; }} titleLogoUrl={titleLogoUrl ?? ''} {displayMode} onDisplayMode={setDisplayMode} {playerTheme} onPlayerTheme={setPlayerTheme} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
+      <PlayerControls bind:this={controlsComponent} playing={playing} buffering={state === 'buffering'} centreOverlayActive={centreOverlayActive} {muted} {volume} {currentTime} {duration} {buffered} {playbackRate} {pictureInPictureSupported} {pictureInPicture} fullscreenActive={fullscreen} onFullscreen={() => { void toggleFullscreen(); }} locked={touchLocked} onToggleLock={toggleTouchLock} gestureActive={gestureIndicator !== null || holdSpeedActive} subtitles={mergedSubtitles} selectedSubtitle={selectedSubtitle} subtitleNotice={externalSubtitleNotice} subtitlePrefs={subtitlePrefs} onSubtitlePreferences={setSubtitlePreferences} onMenuOpenChange={(open) => { controlsSheetsOpen = open; if (!open) revealControls(); }} qualities={qualities} selectedQuality={selectedQuality} internalQualities={engineQuality?.options ?? []} selectedInternalQuality={engineQuality?.selected ?? PLAYER_AUTO_QUALITY_ID} audioTracks={engineQuality?.audioTracks ?? []} selectedAudioTrack={engineQuality?.selectedAudioTrack ?? null} onAudioTrack={setAudioTrack} {servers} {selectedServer} onServer={setServer} sourceOptions={sourceOptions} activeSourceId={source?.sourceId ?? ''} onChooseSource={chooseSource} autoplayNext={autoplayNext} onAutoplayNext={(value) => { autoplayNext = value; }} skipIntroEnabled={skipIntroEnabled} onSkipIntroToggle={(value) => { skipIntroEnabled = value; }} aspectOverride={aspectOverride} onAspectOverride={(value) => { aspectOverride = value; }} titleLogoUrl={titleLogoUrl ?? ''} {displayMode} onDisplayMode={setDisplayMode} {playerTheme} onPlayerTheme={setPlayerTheme} {serverHealthLedger} castAvailable={castReady && Boolean(castEligibility?.eligible)} castActive={castConnected} onCast={() => { void handleCastAction(); }} onTogglePlay={togglePlay} onSeek={seek} onVolume={setVolume} onToggleMute={toggleMute} onPlaybackRate={setPlaybackRate} onSubtitle={setSubtitle} onQuality={setQuality} onInternalQuality={setInternalQuality} onPictureInPicture={togglePictureInPicture} onStep={seekBy} title={content.title} metaLine={playerMetaLine} overview={content.overview ?? ''} resumeLabel={playerResumeLabel} onResume={() => { void togglePlay(); }} upNext={upNextCard} onUpNext={upNextCard ? playNextEpisode : null} switching={switchingSource} />
     </div>
   {/if}
 
@@ -4369,13 +4421,13 @@
          so the fixed chip height cannot stretch to the rail cross
          size. */
   .season-row {
-    /* FIX 1 — horizontal scroll for season chips so the last chip is reachable. */
+    /* BUG 3 FIX: horizontal scroll with left/right padding so the first chip
+       is never cut off. The active chip stays fully visible. */
     overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: none;
     display: flex;
     align-items: center;
     gap: 8px;
-    overflow-x: auto;
-    padding: 0 12px 10px;
+    padding: 0 18px 10px 18px;
     flex: 0 0 auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -4542,32 +4594,26 @@
   .episode-sheet .sheet-list .sheet-option strong { display: block; color: var(--pg-ink, #0e1218); font-size: 15px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .episode-sheet .sheet-list .sheet-option small { display: block; margin-top: 2px; color: var(--pg-ink-dim, #5b6573); font-size: 12.5px; }
   .episode-number { flex: 0 0 24px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--pg-ink-dim, #5b6573); background: rgba(12, 16, 24, 0.06); font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 12px; font-weight: 600; }
-  .episode-copy { min-width: 0; flex: 1; }
+  /* BUG 3 FIX: consolidated into ONE .episode-copy rule. The row is a flex
+     column of real block content with min-width:0 so the text never
+     overflows into the next row. The overview is CLAMPED to 2 lines so
+     it can never push into the next row. */
+  .episode-copy { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
   .now-playing-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--pg-accent, #ff4d7d); box-shadow: 0 0 8px rgba(255, 77, 125, 0.65); }
-  /* Fix 1/E — the image-card episode row: bounded geometry (no overlap).
-     The row is a flex-start row with gap + padding. The copy column is a
-     flex column with min-width:0 + overflow:hidden. The overview gets an
-     EXPLICIT max-height (2 × line-height) so the clamp is enforced inside
-     the flex column. The list uses gap (not margin) so rows never overlap. */
+  /* BUG 3 FIX: episode rows use gap (never margins), content-driven height. */
   .episode-sheet .sheet-list { gap: 4px; }
-  /* Phase 4a — episode row: content-driven height. No fixed height, no
-     min-height, no overflow clipping — the row is exactly as tall as its
-     own content (badge + title + overview). The list uses `gap` between
-     rows (never margins) so no text bleeds into the neighbour. */
   .episode-sheet .sheet-option.episode-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 10px; border-radius: 12px; opacity: 0.7; transition: opacity 0.18s var(--pg-ease, ease-out); border: 1px solid transparent; min-height: 0; height: auto; width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; overflow: visible; }
   .episode-sheet .sheet-option.episode-row.active { opacity: 1; border: 1px solid rgba(255, 77, 125, 0.35); background: rgba(255, 77, 125, 0.06); }
   .episode-sheet .sheet-option.episode-row:hover { opacity: 0.95; }
   .episode-still { flex: 0 0 96px; width: 96px; height: 54px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 24, 0.06); }
   .episode-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  /* Phase 4a (large-removal) — episode row sizes itself to its own content.
-     The copy column NO LONGER clips overflow (the title's own ellipsis rule
-     handles horizontal truncation on the <strong> element). The overview
-     NO LONGER has a max-height or line-clamp — it flows fully so the row
-     grows to exactly its content height. Nothing bleeds into the next row
-     because the list uses `gap` (never margins) and each row's height is
-     driven by its own scrollHeight. */
-  .episode-copy { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
-  .episode-overview { display: block; max-width: 100%; margin-top: 0; font-size: 12px; line-height: 1.3; color: var(--pg-ink-dim, #5b6573); }
+  /* BUG 3 FIX: the overview is clamped to 2 lines with ellipsis so it can
+     never push into the next row. */
+  .episode-overview {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; text-overflow: ellipsis; max-width: 100%; margin-top: 0;
+    font-size: 12px; line-height: 1.3; color: var(--pg-ink-dim, #5b6573);
+  }
   @keyframes sheet-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
   /* Round 59 (K2) — the source sheet's RIGHT-side entry (the episode sheet's
      sheet-left twin) — global, because the source sheet is the right drawer
