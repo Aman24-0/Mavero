@@ -50,7 +50,7 @@ function messageFrom(error: unknown, fallback: string): string {
 }
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-  await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+  await requireAdmin(locals, { redirectTo: '/admin/embed' });
 
   const tab = url.searchParams.get('tab') ?? 'providers';
   if (!VALID_TABS.has(tab)) {
@@ -165,10 +165,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 export const actions: Actions = {
   // --- Provider CRUD (migrated from /admin/providers) ---
   createProvider: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const provider = await createProvider(locals.supabase, await parseProviderForm(await request.formData()));
-      throw redirect(303, `/admin/system/api-sources?tab=providers&notice=${encodeURIComponent(`Created ${provider.name}.`)}`);
+      throw redirect(303, `/admin/embed?tab=providers&notice=${encodeURIComponent(`Created ${provider.name}.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to create provider.');
@@ -176,7 +176,7 @@ export const actions: Actions = {
     }
   },
   updateProvider: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Provider');
@@ -192,7 +192,7 @@ export const actions: Actions = {
         : {};
       const mergedCapabilities = { ...existingCapabilities, sandbox_policy: parsed.capabilities.sandbox_policy };
       await updateProvider(locals.supabase, id, { ...input, capabilities: mergedCapabilities });
-      throw redirect(303, `/admin/system/api-sources?tab=providers&notice=Provider%20updated.`);
+      throw redirect(303, `/admin/embed?tab=providers&notice=Provider%20updated.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to update provider.');
@@ -200,12 +200,12 @@ export const actions: Actions = {
     }
   },
   toggleProvider: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Provider');
       await updateProvider(locals.supabase, id, { enabled: String(form.get('enabled')) === 'true' });
-      throw redirect(303, `/admin/system/api-sources?tab=providers&notice=Provider%20state%20updated.`);
+      throw redirect(303, `/admin/embed?tab=providers&notice=Provider%20state%20updated.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to update provider.');
@@ -213,12 +213,12 @@ export const actions: Actions = {
     }
   },
   deleteProvider: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Provider');
       await deleteProvider(locals.supabase, id);
-      throw redirect(303, `/admin/system/api-sources?tab=providers&notice=Provider%20deleted.`);
+      throw redirect(303, `/admin/embed?tab=providers&notice=Provider%20deleted.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to delete provider.');
@@ -228,10 +228,10 @@ export const actions: Actions = {
 
   // --- Source CRUD (migrated from /admin/sources) ---
   createSource: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const source = await createSource(locals.supabase, await parseSourceForm(await request.formData()));
-      throw redirect(303, `/admin/system/api-sources?tab=sources&notice=${encodeURIComponent(`Created ${source.name}.`)}`);
+      throw redirect(303, `/admin/embed?tab=sources&notice=${encodeURIComponent(`Created ${source.name}.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to create source.');
@@ -239,10 +239,24 @@ export const actions: Actions = {
     }
   },
   updateSource: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Source');
+      // Provider/provider merge fix: the merged Embed form can submit an EMPTY
+      // provider_id (the dropdown renders "Select provider…" when its option
+      // list hasn't resolved yet), which used to fail the whole save with
+      // "Provider is required." even though the row already has a provider.
+      // On UPDATE the provider is identity, not editable data — fall back to
+      // the stored value so an unrelated edit can never break the save.
+      if (!String(form.get('provider_id') ?? '').trim()) {
+        const { data: existingSource } = await locals.supabase
+          .from('streaming_sources')
+          .select('provider_id')
+          .eq('id', id)
+          .maybeSingle();
+        if (existingSource?.provider_id) form.set('provider_id', String(existingSource.provider_id));
+      }
       // 2026-10-16 round: forUpdate semantics — an EMPTY icon field on the
       // edit path means NO CHANGE (upload file > explicit icon_remove flag >
       // submitted value > no-change). This is the root-cause fix for the
@@ -397,7 +411,7 @@ export const actions: Actions = {
         }
       }
 
-      throw redirect(303, `/admin/system/api-sources?tab=sources&notice=Source%20updated.`);
+      throw redirect(303, `/admin/embed?tab=sources&notice=Source%20updated.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to update source.');
@@ -405,12 +419,12 @@ export const actions: Actions = {
     }
   },
   toggleSource: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Source');
       await updateSource(locals.supabase, id, { enabled: String(form.get('enabled')) === 'true' });
-      throw redirect(303, `/admin/system/api-sources?tab=sources&notice=Source%20state%20updated.`);
+      throw redirect(303, `/admin/embed?tab=sources&notice=Source%20state%20updated.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to update source.');
@@ -418,12 +432,12 @@ export const actions: Actions = {
     }
   },
   deleteSource: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Source');
       await deleteSource(locals.supabase, id);
-      throw redirect(303, `/admin/system/api-sources?tab=sources&notice=Source%20deleted.`);
+      throw redirect(303, `/admin/embed?tab=sources&notice=Source%20deleted.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to delete source.');
@@ -440,11 +454,11 @@ export const actions: Actions = {
   // uses use:enhance — success invalidates the load in place (no full-page
   // reload); a failed save keeps the admin's edits visible.
   reorderSources: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const positions = parseBulkOrderings(await request.formData(), 'ordering_', 'Source');
       await reorderSourceOrderings(locals.supabase, positions.map(({ id, ordering }) => ({ sourceId: id, ordering })));
-      throw redirect(303, `/admin/system/api-sources?tab=sources&notice=Source%20order%20saved.`);
+      throw redirect(303, `/admin/embed?tab=sources&notice=Source%20order%20saved.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to reorder sources.');
@@ -454,14 +468,14 @@ export const actions: Actions = {
 
   // --- Defaults actions (migrated from /admin/defaults) ---
   saveDefault: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const contentType = String(form.get('content_type') ?? '');
       const sourceId = String(form.get('source_id') ?? '');
       if (!contentType || !sourceId) return fail(400, { message: 'Content type and source are required.', contentType });
       await upsertDefaultSource(locals.supabase, contentType, sourceId);
-      throw redirect(303, `/admin/system/api-sources?notice=${encodeURIComponent(`Default ${contentType} source updated.`)}`);
+      throw redirect(303, `/admin/embed?notice=${encodeURIComponent(`Default ${contentType} source updated.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to save default source.');
@@ -476,14 +490,14 @@ export const actions: Actions = {
   // happens at read time. The legacy single-default row is kept in sync
   // with slot 1 for backward compatibility.
   saveDefaultSlots: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const contentType = String(form.get('content_type') ?? '');
       if (!contentType) return fail(400, { message: 'Content type is required.', contentType });
       const sourceIds = form.getAll('slot_source').filter((id): id is string => typeof id === 'string' && id.length > 0);
       await setDefaultSourceSlots(locals.supabase, contentType, sourceIds);
-      throw redirect(303, `/admin/system/api-sources?notice=${encodeURIComponent(`Ordered default ${contentType} sources saved.`)}`);
+      throw redirect(303, `/admin/embed?notice=${encodeURIComponent(`Ordered default ${contentType} sources saved.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to save ordered default sources.');
@@ -532,7 +546,7 @@ export const actions: Actions = {
     }
   },
   clearDefault: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const contentType = String(form.get('content_type') ?? '');
@@ -541,7 +555,7 @@ export const actions: Actions = {
       // slots and the legacy single-default row — so the category really
       // has no configured default afterwards.
       await setDefaultSourceSlots(locals.supabase, contentType, []);
-      throw redirect(303, `/admin/system/api-sources?notice=${encodeURIComponent(`Default ${contentType} source cleared.`)}`);
+      throw redirect(303, `/admin/embed?notice=${encodeURIComponent(`Default ${contentType} source cleared.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       const result = classifyAdminMutationError(error, 'Unable to clear default source.');
@@ -557,17 +571,17 @@ export const actions: Actions = {
   // route). `requireAdmin` gates every mutation; all IDs are strictly
   // parsed/validated server-side.
   createCategory: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const category = await createCategory(locals.supabase, parseCategoryForm(await request.formData()) as CategoryInsert);
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=${encodeURIComponent(`Created ${category.name}.`)}`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=${encodeURIComponent(`Created ${category.name}.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to create category.') });
     }
   },
   updateCategory: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Category');
@@ -577,60 +591,60 @@ export const actions: Actions = {
       // OMITTED from the payload, so saving the category's name/description
       // can never clobber the saved ordering.
       await updateCategory(locals.supabase, id, parseCategoryForm(form, { forUpdate: true }));
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Category%20updated.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Category%20updated.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to update category.') });
     }
   },
   toggleCategory: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Category');
       await updateCategory(locals.supabase, id, { enabled: String(form.get('enabled')) === 'true' });
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Category%20state%20updated.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Category%20state%20updated.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to update category.') });
     }
   },
   deleteCategory: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const id = parseId(form, 'Category');
       await deleteCategory(locals.supabase, id);
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Category%20deleted.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Category%20deleted.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to delete category.') });
     }
   },
   assignSource: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const { source_id, category_id } = parseSourceAssignmentForm(await request.formData());
       await assignSourceToCategory(locals.supabase, source_id, category_id);
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Source%20assigned.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Source%20assigned.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to assign source.') });
     }
   },
   removeSource: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const { source_id, category_id } = parseSourceAssignmentForm(await request.formData());
       await deleteSourceCategory(locals.supabase, source_id, category_id);
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Source%20removed.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Source%20removed.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to remove source.') });
     }
   },
   moveCategorySource: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const { categoryId, positions } = parseCategoryReorderForm(await request.formData());
       // Numeric-position contract. The submitted fields are PER-SOURCE
@@ -641,7 +655,7 @@ export const actions: Actions = {
       // reorderSourcesBulk; this single-row move action remains a valid
       // API.)
       await applyCategorySourcePositions(locals.supabase, categoryId, positions);
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Sources%20reordered.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Sources%20reordered.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to reorder sources.') });
@@ -654,7 +668,7 @@ export const actions: Actions = {
   // exactly once, no unknown ids) and persists through the ATOMIC
   // reorder_category_sources RPC.
   reorderSourcesBulk: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       // The reposition form carries the category as `category_id` (not `id`,
@@ -665,7 +679,7 @@ export const actions: Actions = {
       const orderedSourceIds = parseBulkOrderedIds(form, 'ordered_source_ids', 'Source order');
       if (!orderedSourceIds.length) return fail(400, { message: 'The reorder payload is empty.' });
       await reorderCategorySources(locals.supabase, categoryId, orderedSourceIds);
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Sources%20reordered.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Sources%20reordered.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to reorder sources.') });
@@ -676,11 +690,11 @@ export const actions: Actions = {
   // from the saved values); the service re-validates completeness,
   // integer bounds and uniqueness server-side before any write.
   reorderCategories: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const positions = parseBulkOrderings(await request.formData(), 'ordering_', 'Category');
       await reorderCategoryOrderings(locals.supabase, positions.map(({ id, ordering }) => ({ categoryId: id, ordering })));
-      throw redirect(303, `/admin/system/api-sources?tab=categories&notice=Category%20order%20saved.`);
+      throw redirect(303, `/admin/embed?tab=categories&notice=Category%20order%20saved.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to reorder categories.') });
@@ -689,7 +703,7 @@ export const actions: Actions = {
 
   // --- DirectStream tab actions (Part B) ---
   toggleDSServer: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const key = String(form.get('key') ?? '');
@@ -698,14 +712,14 @@ export const actions: Actions = {
       if (!validKeys.has(key)) return fail(400, { message: 'Invalid DirectStream server key.' });
       const adminClient = createSupabaseAdminClient();
       await adminClient.from('app_config').update({ [`direct_stream_${key}_enabled`]: enabled } as never).eq('id', 1);
-      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=${encodeURIComponent(`${key} ${enabled ? 'enabled' : 'disabled'}.`)}`);
+      throw redirect(303, `/admin/embed?tab=directstream&notice=${encodeURIComponent(`${key} ${enabled ? 'enabled' : 'disabled'}.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to toggle server.') });
     }
   },
   toggleNxshaScraper: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const scraperId = String(form.get('scraper_id') ?? '');
@@ -714,14 +728,14 @@ export const actions: Actions = {
       if (!validIds.has(scraperId)) return fail(400, { message: 'Invalid scraper id.' });
       const adminClient = createSupabaseAdminClient();
       await adminClient.from('nxsha_scrapers').update({ enabled, updated_at: new Date().toISOString() }).eq('scraper_id', scraperId);
-      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=${encodeURIComponent(`${scraperId} ${enabled ? 'enabled' : 'disabled'}.`)}`);
+      throw redirect(303, `/admin/embed?tab=directstream&notice=${encodeURIComponent(`${scraperId} ${enabled ? 'enabled' : 'disabled'}.`)}`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to toggle scraper.') });
     }
   },
   reorderNxshaScrapers: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const orderedIds = parseBulkOrderedIds(form, 'ordered_scraper_ids', 'Scraper order');
@@ -730,20 +744,20 @@ export const actions: Actions = {
       for (let i = 0; i < orderedIds.length; i += 1) {
         await adminClient.from('nxsha_scrapers').update({ sort_order: i + 1, updated_at: new Date().toISOString() }).eq('scraper_id', orderedIds[i]);
       }
-      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=Scraper%20order%20saved.`);
+      throw redirect(303, `/admin/embed?tab=directstream&notice=Scraper%20order%20saved.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to reorder scrapers.') });
     }
   },
   saveDSConfig: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/system/api-sources' });
+    await requireAdmin(locals, { redirectTo: '/admin/embed' });
     try {
       const form = await request.formData();
       const nxshaEnabled = String(form.get('nxsha_enabled')) === 'true';
       const adminClient = createSupabaseAdminClient();
       await adminClient.from('app_config').update({ direct_stream_nxsha_enabled: nxshaEnabled }).eq('id', 1);
-      throw redirect(303, `/admin/system/api-sources?tab=directstream&notice=Config%20saved.`);
+      throw redirect(303, `/admin/embed?tab=directstream&notice=Config%20saved.`);
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to save config.') });

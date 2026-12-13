@@ -90,7 +90,7 @@
       const formData = new FormData();
       formData.set('id', id);
       formData.set('enabled', String(!current));
-      const res = await fetch('?/setSourceEnabled', { method: 'POST', body: formData });
+      const res = await fetch('?/toggleSource', { method: 'POST', body: formData });
       return unwrapAction(res);
     });
   }
@@ -150,7 +150,7 @@
           </div>
           <div class="mav-row-actions">
             <button class="mav-tg" class:on={toggle.states[src.id] ?? src.enabled} onclick={() => toggleSource(src.id)} disabled={toggle.inFlight[src.id]} aria-label="Toggle {src.name}"></button>
-            {#if toggle.errors[src.id]}<span class="mav-toggle-err">{toggle.errors[src.id]}</span>{/if}
+            {#if toggle.errors[src.id]}<span class="mav-toggle-err">{typeof toggle.errors[src.id] === 'string' ? toggle.errors[src.id] : 'Update failed.'}</span>{/if}
             <button class="mav-icon-btn" onclick={() => openEditSource(src)} title="Edit"><Edit3 size={15} /></button>
             <button class="mav-icon-btn danger" onclick={() => deleteSource(src.id, src.name)} title="Delete"><Trash2 size={15} /></button>
           </div>
