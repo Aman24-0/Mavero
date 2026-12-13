@@ -12,6 +12,7 @@
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
   import { invalidateAll } from '$app/navigation';
+  import { parseSourceBadges } from '$lib/shared/source-presentation';
   import { Check, Plus, SlidersHorizontal, Edit3, Trash2 } from 'lucide-svelte';
   import type { PageData, ActionData } from './$types';
 
@@ -40,6 +41,13 @@
         icon: src.icon as string | null,
         movieTemplate: src.movie_template as string | null,
         seriesTemplate: src.series_template as string | null,
+        // Item 10 fix: parse the badge JSON string (or legacy single-badge
+        // string) into a typed array BEFORE rendering. The DB column is `text`
+        // and stores either null, a legacy badge like 'ad-free', or a JSON
+        // array string like '[{"id":"ad-free","label":"Ad-Free","variant":"positive"}]'.
+        // parseSourceBadges handles ALL three forms and never throws — an
+        // invalid value simply yields an empty array (no badge rendered).
+        badges: parseSourceBadges(src.badge),
         meta: `${integrationType} · ${visibility} · ${sourceCount} source${sourceCount !== 1 ? 's' : ''}`,
         capabilities: caps,
       };
@@ -145,6 +153,9 @@
           <div class="mav-row-main">
             <div class="mav-row-name">
               {src.name}
+              {#each src.badges as badge (badge.id)}
+                <span class="mav-chip badge-{badge.variant}">{badge.label}</span>
+              {/each}
               <span class="mav-chip {statusChip(src.status).class}">{statusChip(src.status).label}</span>
             </div>
             <div class="mav-row-meta">{src.meta}</div>
@@ -211,6 +222,11 @@
   .mav-chip.ok { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; }
   .mav-chip.warn { background: rgba(251, 146, 60, 0.16); color: #fdba74; }
   .mav-chip.mute { background: rgba(255, 246, 235, 0.06); color: var(--a2-text-dim); }
+  /* Item 10: badge variant colours (matches the player's source-badge palette). */
+  .mav-chip.badge-positive { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; }
+  .mav-chip.badge-warning { background: rgba(251, 146, 60, 0.16); color: #fdba74; }
+  .mav-chip.badge-accent { background: rgba(255, 77, 125, 0.16); color: #f9a8b8; }
+  .mav-chip.badge-neutral { background: rgba(255, 246, 235, 0.06); color: var(--a2-text-dim); }
   .mav-icon-btn { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--a2-surface-2); border: 1px solid var(--a2-border); color: var(--a2-text-muted); cursor: pointer; transition: all 0.15s; }
   .mav-icon-btn:hover { color: var(--a2-text); border-color: var(--a2-border-strong); background: var(--a2-surface-3); }
   .mav-icon-btn.danger:hover { color: var(--a2-red); border-color: rgba(248, 113, 113, 0.35); }
