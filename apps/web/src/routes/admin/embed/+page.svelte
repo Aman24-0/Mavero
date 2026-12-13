@@ -32,6 +32,7 @@
         slug: String(src.slug ?? ''),
         providerId: String(src.provider_id ?? ''),
         providerName: String(provider?.name ?? ''),
+        identifierMode: String(src.identifier_mode ?? 'tmdb_id'),
         integrationType,
         visibility,
         status,

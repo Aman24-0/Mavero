@@ -34,16 +34,27 @@
 
   $effect(() => {
     if (source) {
-      name = String(source.name ?? '');
-      slug = String(source.slug ?? '');
-      providerId = String(source.provider_id ?? '');
-      integrationType = String(source.integration_type ?? 'template');
-      status = String(source.status ?? 'active');
-      visibility = String(source.visibility ?? 'public');
-      identifierMode = String(source.identifier_mode ?? 'tmdb_id');
-      iconUrl = String(source.icon ?? '');
-      movieTemplate = String(source.movie_template ?? '');
-      seriesTemplate = String(source.series_template ?? '');
+      // The parent (admin/embed/+page.svelte) passes a MAPPED row with
+      // camelCase keys (providerId / integrationType / movieTemplate /
+      // seriesTemplate / identifierMode). Reading the raw snake_case columns
+      // here left every field undefined, so the edit sheet showed
+      // "Select provider…" and EMPTY templates — and saving could wipe them.
+      // Read the mapped keys first, keeping snake_case as a fallback for any
+      // caller that still passes the raw DB row.
+      const pick = (camel: string, snake: string): string => {
+        const value = source[camel] ?? source[snake];
+        return value === undefined || value === null ? '' : String(value);
+      };
+      name = pick('name', 'name');
+      slug = pick('slug', 'slug');
+      providerId = pick('providerId', 'provider_id');
+      integrationType = pick('integrationType', 'integration_type') || 'template';
+      status = pick('status', 'status') || 'active';
+      visibility = pick('visibility', 'visibility') || 'public';
+      identifierMode = pick('identifierMode', 'identifier_mode') || 'tmdb_id';
+      iconUrl = pick('icon', 'icon');
+      movieTemplate = pick('movieTemplate', 'movie_template');
+      seriesTemplate = pick('seriesTemplate', 'series_template');
     } else {
       name = ''; slug = ''; providerId = ''; integrationType = 'template';
       status = 'active'; visibility = 'public'; identifierMode = 'tmdb_id';
