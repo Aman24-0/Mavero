@@ -24,4 +24,5 @@ export {
   CAPABILITY_FIELDS,
   CAPABILITY_LABELS,
   lookupProviderCapabilities,
+  providerExpectsPostMessage,
 } from '$lib/shared/player-capabilities';

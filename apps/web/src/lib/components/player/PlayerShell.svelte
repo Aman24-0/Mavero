@@ -35,6 +35,7 @@
   import type { PlayerContentContext, PlayerEpisode, PlayerEpisodeTarget, PlayerInternalQualityOption, PlayerPlaybackState, PlayerProgressEvent, PlayerQualityOption, PlayerSeasonOption, PlayerSeasonView, PlayerSource, PlayerSourceOption } from '$lib/shared/player';
   import { PLAYER_AUTO_QUALITY_ID, formatPlayerTime } from '$lib/shared/player';
   import { sourceIsExpired, isEmbedOriginAllowed, isPlayablePlayerSource } from '$lib/shared/player-guards';
+  import { providerExpectsPostMessage } from '$lib/shared/player-capabilities';
   import { adjacentEpisode, adjacentSource, clampSeek } from '$lib/shared/player-state';
   // Phase 9: robust pending-seek state machine (streaming VOD seeking) — pure,
   // unit-tested; the shell feeds it media snapshots and applies the result.
@@ -135,8 +136,11 @@
   // acquire a wake lock — which is correct (iframe load ≠ actual playback).
   // MAVP-4 Issue 1: the forward also carries 'timeupdate'/'ready' — the
   // presentation signals for the embed presentation gate (see
-  // handleEmbedPlaybackEvent).
-  export let embedPlaybackEvent: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready'; _seq?: number; sourceId?: string } | null = null;
+  // handleEmbedPlaybackEvent). 2026-12-21: it also carries 'error' — an
+  // EXPLICIT normalized provider error event (manager 'error'/'provider-'
+  // 'error'), the only provider-reported crash evidence the shell can act
+  // on (see handleEmbedPlaybackEvent).
+  export let embedPlaybackEvent: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready' | 'error'; _seq?: number; sourceId?: string } | null = null;
   export let resolving = false;
   // MAVP-3 Issue 4: explicit control-position CALIBRATION session. The watch
   // route sets this when the player was opened with `?controls=calibrate` —
@@ -273,6 +277,9 @@
   let serverHealthLedger: Record<string, 'untried' | 'green' | 'red'> = {};
   let serverStartTimer: ReturnType<typeof setTimeout> | undefined;
   let serverStartKey = '';
+  // FIX 2a/4 — the sourceId the armed server-start budget belongs to (used by
+  // the alert path so a stale budget can never report for a departed source).
+  let serverStartSourceId = '';
 
   function resetServerHealthLedger() {
     serverHealthLedger = {};
@@ -282,6 +289,7 @@
   function clearServerStartTimer() {
     if (serverStartTimer) { clearTimeout(serverStartTimer); serverStartTimer = undefined; }
     serverStartKey = '';
+    serverStartSourceId = '';
   }
 
   function markServerGreen() {
@@ -303,15 +311,28 @@
   function startServerStartTimer(key: string) {
     clearServerStartTimer();
     serverStartKey = key;
+    // FIX 2a — capture the ACTIVE source at ARM time; a timer whose source
+    // has changed by FIRE time is stale and must do nothing.
+    const armedSourceId = source?.sourceId ?? '';
+    serverStartSourceId = armedSourceId;
     serverStartTimer = setTimeout(() => {
       serverStartTimer = undefined;
       if (serverStartKey !== key) return;
+      // FIX 2a — stale-source guard (the key above covers sourceId+url; this
+      // is the belt-and-braces id check for the alert path).
+      if ((source?.sourceId ?? '') !== armedSourceId) return;
       if (state === 'playing' || state === 'paused') return; // already started
+      // NOTE: state === 'switching-source' is the NORMAL state of a
+      // mid-playback server walk (tryServerFallbackWalk sets it and re-arms
+      // this budget) — it must NOT early-return here or the walk chain would
+      // hang. Only playing/paused (success) stops the walk.
       // A) Mark this server RED and try the next one.
       markServerRed(selectedServer || source?.url || '');
       if (tryServerFallbackWalk()) return;
       // All direct servers exhausted → fall back to an embed source.
-      if (tryEmbedFallback()) return;
+      // REAL evidence: the server-start budget expired on the active direct
+      // source and every exposed server is red — 'direct-exhausted'.
+      if (tryEmbedFallback('direct-exhausted')) return;
       // Everything failed → show error.
       state = 'error';
       fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
@@ -321,9 +342,34 @@
 
   // A) Embed fallback — when every DirectStream server is RED, automatically
   // switch to an embed source (Plutonium → Vibranium → others).
-  function tryEmbedFallback(): boolean {
+  //
+  // 2026-12-21 (embed auto-fallback fix) — EVIDENCE-GATED (FIX 3):
+  //   * `reason` is REQUIRED and documents the real evidence that justifies
+  //     the switch. Allowed reasons (FIX 3a):
+  //       - 'direct-exhausted'  — every DirectStream server confirmed RED
+  //         (real media error / real timeout), OR a real server-start/
+  //         direct-load budget expiry on the active direct source;
+  //       - 'embed-never-loaded' — the ACTIVE embed's iframe never fired
+  //         `load` within the 8s EMBED_LOAD_TIMEOUT (real evidence);
+  //       - 'provider-error' — the ACTIVE provider sent an explicit error
+  //         event, or (VidVault only) violated its DOCUMENTED always-on
+  //         postMessage contract (expects_postmessage — the only
+  //         silence-based evidence permitted, gated per FIX 1c).
+  //   * Silence from any other provider, a stale timer, or a source that is
+  //     no longer active must NEVER reach this function — every caller
+  //     stale-guards (sourceId, serverUrl) captured at ARM time (FIX 2a)
+  //     and FIX 4's active-source guard covers the alert path.
+  //   * Before switching, cancelPendingSourceAutomation() disarms every
+  //     timer/watchdog belonging to the source being left (FIX 3c/3d) so no
+  //     other timer can fight the new source — on ANY path that lands here
+  //     (user pick, embed fallback, server fallback, episode change, route
+  //     change — the automation is cancelled by the caller or here).
+  type EmbedFallbackReason = 'direct-exhausted' | 'embed-never-loaded' | 'provider-error';
+  function tryEmbedFallback(reason: EmbedFallbackReason): boolean {
     if (!sourceOptions || sourceOptions.length === 0) return false;
     const currentSourceId = source?.sourceId ?? '';
+    // FIX 3b — never switch away from a source that is not actually active.
+    if (!currentSourceId) return false;
     // Find embed sources that haven't been tried yet (not the current one).
     const embedSources = sourceOptions.filter(
       (s) => s.id !== currentSourceId && s.status !== 'embed-unavailable',
@@ -340,6 +386,11 @@
     });
     const next = sorted[0];
     if (!next) return false;
+    console.warn(`[PlayerShell] embed fallback (${reason}) — switching "${source?.sourceId}" → "${next.name ?? next.id}"`);
+    // FIX 3c/3d — disarm EVERY timer/watchdog belonging to the source being
+    // left BEFORE the switch fires, so no other automation can fight the
+    // new source (the user-pick path does the same via chooseSource).
+    cancelPendingSourceAutomation();
     showServerFallbackNotice('DirectStream', next.name ?? next.id);
     state = 'switching-source';
     castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
@@ -663,6 +714,14 @@
   // pause state is real) from black-box providers (whose playback state is
   // unobservable — the shell-visible session state drives auto-hide).
   let embedEverPlayed = false;
+  // 2026-12-21 (embed auto-fallback fix): REAL load evidence. True only when
+  // the CURRENT embed session's iframe actually fired `load` — reset on every
+  // source switch / same-source remount / episode switch / automation cancel.
+  // The 10s safety net consults this: an embed whose iframe DID load is alive
+  // (the presentation fail-open will reveal it) and must never be switched
+  // away from by a timer; only an iframe that never fired load is real
+  // "embed-never-loaded" evidence (FIX 3a).
+  let embedIframeLoaded = false;
   // Phase 6 audit fix 2: the sourceId that the current embedPlaybackEvent
   // was emitted for. Used to reject stale events from an old source after a
   // source switch. Set in the source-switch reactive block, checked in
@@ -1041,6 +1100,9 @@
     // the old source can be rejected in handleEmbedPlaybackEvent.
     embedPlaying = false;
     embedEverPlayed = false;
+    // 2026-12-21: the new embed session has NOT loaded yet — real-load
+    // evidence resets with the session.
+    embedIframeLoaded = false;
     embedPlaybackSourceId = source.sourceId;
     // Phase 6: release wake lock + clear Media Session on source switch.
     // Wake lock is re-acquired when the new source starts playing (handlePlay
@@ -1082,6 +1144,7 @@
       state = 'embed-loading';
       embedPlaying = false;
       embedEverPlayed = false;
+      embedIframeLoaded = false;
       embedPlaybackSourceId = source.sourceId;
       // Player V2 corrections: same-source URL remount — kill the old
       // session's tap gesture (restores 2×) exactly like a source switch.
@@ -1130,6 +1193,7 @@
     // Phase 6 audit fix 2: reset embed playback state on episode switch.
     embedPlaying = false;
     embedEverPlayed = false;
+    embedIframeLoaded = false;
     if (source?.sourceId) embedPlaybackSourceId = source.sourceId;
     // Player V2 corrections: an episode switch ends the previous session's
     // tap gesture (restores 2×).
@@ -2474,12 +2538,20 @@
       state = 'switching-source';
       castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
       const retrySourceId = source.sourceId;
+      // FIX 2a — also capture the SERVER: a retry scheduled for server A
+      // must never re-resolve over a server the user (or a walk) switched to
+      // during the delay window.
+      const retryServerUrl = selectedServer || source.url || '';
       if (hlsAutoRetryTimer) clearTimeout(hlsAutoRetryTimer);
       hlsAutoRetryTimer = setTimeout(() => {
         hlsAutoRetryTimer = undefined;
         // Re-check the source is still the one this retry was scheduled for
         // (the user may have switched sources during the delay).
         if (source?.sourceId !== retrySourceId) return;
+        // FIX 2a — stale-server guard: same source, different server → the
+        // retry belongs to the departed server and must not clobber the
+        // current one.
+        if ((selectedServer || source?.url || '') !== retryServerUrl) return;
         onSourceChange(retrySourceId);
       }, HLS_AUTO_RETRY_DELAY_MS);
       return;
@@ -2552,38 +2624,61 @@
     }
   }
 
-  // ─── Item 6 — EMBED SILENCE WATCHDOG ─────────────────────────────────────
+  // ─── Item 6 / 2026-12-21 — EMBED SILENCE WATCHDOG (per-provider gated) ────
   //
-  // A crashed provider SPA (Vibranium → vidvault.tech "Application error: a
-  // client-side exception has occurred") loads its document successfully, so
-  // the 8s embed-load timeout never fires — and then sits on the provider's
-  // own error page forever. Cross-origin makes the crash itself undetectable,
-  // but a crashed SPA sends NO normalized postMessage signal (play /
-  // timeupdate / ready). 15s of complete silence after the iframe load is
-  // therefore treated as a dead embed: the server is marked RED (the ledger
-  // skips it on later walks), telemetry is reported (stage 'embed-load' →
-  // Reason: embed-crash), and the existing embed-fallback chain switches to
-  // the next source. With no alternate embed available the surface is kept
-  // (there is nothing better to show) but the failure is still logged.
+  // FIX 1 — SILENCE IS NOT EVIDENCE OF FAILURE. The blanket watchdog (armed
+  // for EVERY embed after iframe load) is DELETED: a cross-origin iframe that
+  // renders a working player is indistinguishable from a crashed one, so
+  // silence must never mark a source RED or trigger a fallback. Most
+  // providers (VidRift, Nxsha/Neon, Plutonium, …) never postMessage — the old
+  // watchdog flagged perfectly working embeds and tryEmbedFallback() switched
+  // the user away (the Dec-21 owner report: "Neon played fine, then switched
+  // itself to Plutonium saying not responding").
+  //
+  // FIX 1c — the only crash signal KEPT is per-provider gated:
+  //   * It arms ONLY when the active provider's embed URL has a DOCUMENTED
+  //     always-on postMessage event contract — `expects_postmessage` === true
+  //     (player-capabilities.ts; currently ONLY VidVault / vidvault.tech,
+  //     verified via providerExpectsPostMessage). For those providers the
+  //     docs promise events as soon as the player boots, so total silence is
+  //     evidence of a crash (the vidvault.tech "Application error" SPA case).
+  //   * Only that provider's OWN normalized events count as life signals
+  //     (handleEmbedPlaybackEvent disarms on play/timeupdate/ready — and
+  //     stale events are already rejected by embedPlaybackSourceId).
+  //   * The timer is stale-guarded: it captures (sourceId, url) at ARM time
+  //     and returns immediately at FIRE time if either no longer matches the
+  //     active source (FIX 2a) — a watchdog from a departed embed can never
+  //     mark or switch the CURRENT source, and its alert is suppressed by the
+  //     active-source guard in reportPlayerFailure (FIX 4).
   const EMBED_SILENCE_TIMEOUT_MS = 15_000;
   let embedSilenceTimer: ReturnType<typeof setTimeout> | undefined;
 
   function armEmbedSilenceWatchdog() {
     if (source?.type !== 'embed' || !source.url) return;
+    // FIX 1c — provider gate: without a documented postMessage contract,
+    // silence is NOT evidence and NO watchdog is armed.
+    if (!providerExpectsPostMessage(source.url)) return;
     if (embedSilenceTimer) clearTimeout(embedSilenceTimer);
+    // FIX 2a — capture the exact (sourceId, url) this watchdog was armed for.
+    const armedSourceId = source.sourceId;
+    const armedUrl = source.url;
     embedSilenceTimer = setTimeout(() => {
       embedSilenceTimer = undefined;
-      // Re-check at fire time: the user may have switched sources, or a late
-      // signal may have just arrived (embedEverPlayed / embedPlaying).
-      if (source?.type !== 'embed' || !source.url) return;
+      // FIX 2a — stale guard: only the (sourceId, url) this watchdog was
+      // armed for may act. A user pick, a fallback, an episode switch or a
+      // route change makes this timer a no-op.
+      if (source?.type !== 'embed') return;
+      if (source.sourceId !== armedSourceId || source.url !== armedUrl) return;
       if (embedEverPlayed || embedPlaying) return;
-      const failedLabel = sourceOptions.find((option) => option.id === source.sourceId)?.name ?? source.sourceId;
-      console.warn(`[PlayerShell] embed silence watchdog — "${failedLabel}" sent no signal within ${EMBED_SILENCE_TIMEOUT_MS}ms of load; treating as crashed`);
-      markServerRed(source.url);
-      reportPlayerFailure('embed-load', `Embed "${failedLabel}" sent no playback signal within ${EMBED_SILENCE_TIMEOUT_MS / 1000}s of load — provider crash suspected`);
+      const failedLabel = sourceOptions.find((option) => option.id === armedSourceId)?.name ?? armedSourceId;
+      console.warn(`[PlayerShell] embed contract watchdog — "${failedLabel}" (${armedSourceId}) loaded but sent none of its documented postMessage events within ${EMBED_SILENCE_TIMEOUT_MS}ms; treating as crashed`);
+      markServerRed(armedUrl);
+      // Evidence type: the provider violated its DOCUMENTED event contract →
+      // reported under 'provider-error' with the active-source guard.
+      reportPlayerFailure('embed-load', `Embed "${failedLabel}" loaded but sent none of its documented postMessage events within ${EMBED_SILENCE_TIMEOUT_MS / 1000}s — provider crash suspected`, armedSourceId);
       // Offer the switch: run the SAME embed-fallback chain the dead-direct
       // path uses (it shows the "X unavailable — switched to Y" notice).
-      if (tryEmbedFallback()) return;
+      if (tryEmbedFallback('provider-error')) return;
       // No alternate embed exists — keep the surface but tell the user.
       showServerFallbackNotice(failedLabel, 'another source');
     }, EMBED_SILENCE_TIMEOUT_MS);
@@ -2601,6 +2696,10 @@
     // Phase 8: the iframe loaded successfully — clear the load timeout so
     // it cannot fire and override the state.
     clearEmbedLoadTimeout();
+    // 2026-12-21 (embed auto-fallback fix): REAL evidence recorded — the
+    // active embed's iframe DID fire `load`. From here on no timer may treat
+    // this embed as "never loaded" (FIX 3a: the safety net consults this).
+    embedIframeLoaded = true;
     // Bounded fail-open: if no provider signal and no user tap revealed the
     // embed within the policy window, reveal it anyway (silent black-box
     // embeds must never be hidden behind the loading card indefinitely).
@@ -2646,7 +2745,7 @@
   // forward now also carries 'timeupdate'/'ready' (emitted by the
   // timeupdate-only adapters — VidStuck, Viduki, VidApiQzz),
   // which are presentation signals for the embed presentation gate.
-  function handleEmbedPlaybackEvent(event: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready'; sourceId?: string }) {
+  function handleEmbedPlaybackEvent(event: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready' | 'error'; sourceId?: string; code?: string }) {
     if (source?.type !== 'embed') return;
     // Phase 6 audit fix 2: reject stale events from an old source. The watch
     // route stamps the sourceId at emit time. If a source switch happened
@@ -2678,6 +2777,33 @@
       // progress emission carries completed=true — a page close after the
       // provider ended must not regress the completed progress record.
       if (event.type === 'ended' && state !== 'completed') state = 'completed';
+    } else if (event.type === 'error') {
+      // 2026-12-21 (embed auto-fallback fix) — FIX 3a evidence type 3: the
+      // ACTIVE provider sent an EXPLICIT error event (normalized manager
+      // 'error' / 'provider-error'; the watch route forwards it via the
+      // embedPlaybackEvent prop). This is REAL crash evidence — the ONLY
+      // provider-reported failure signal besides the iframe never firing
+      // load. Stale events were already rejected above (sourceId match).
+      const failedLabel = sourceOptions.find((option) => option.id === source.sourceId)?.name ?? source.sourceId;
+      console.warn(`[PlayerShell] embed provider error — "${failedLabel}" reported an explicit playback error; marking RED`);
+      disarmEmbedSilenceWatchdog();
+      markServerRed(source.url ?? '');
+      reportPlayerFailure('media-error', `Provider "${failedLabel}" reported an explicit playback error`, source.sourceId);
+      // Viduki special case: the watch route owns the V1→V2 failover for
+      // 'viduki:all-servers-failed' (its raw window-message listener) — the
+      // shell must NOT race it with a second switch. Marking RED + telemetry
+      // above is the correct shell-side action there.
+      const isVidukiFailover = event.code === 'viduki:all-servers-failed';
+      if (isVidukiFailover) return;
+      if (tryEmbedFallback('provider-error')) return;
+      // No alternate source — show the error card (real evidence, unlike the
+      // contract watchdog which keeps the surface when nothing better exists).
+      playing = false;
+      state = 'error';
+      fatalError = 'The provider reported a playback error. Try another source.'; errorMessage = fatalError;
+      revealControls();
+      releaseWakeLock();
+      syncMediaSessionPlaybackState('paused');
     }
   }
 
@@ -3175,6 +3301,10 @@
     // the current mutable value ('B') after source B started, and incorrectly
     // transition source B to error.
     const timeoutSourceId = sourceId;
+    // FIX 2a — also capture the embed URL: (sourceId, serverUrl) must BOTH
+    // still match at fire time (a same-sourceId episode/URL remount restarts
+    // this timer, so the url check makes the guard airtight).
+    const timeoutSourceUrl = source?.url ?? '';
     embedLoadTimeoutSourceId = timeoutSourceId;
     embedLoadTimer = setTimeout(() => {
       embedLoadTimer = undefined;
@@ -3183,16 +3313,25 @@
       // If the user switched to a different source while this timeout was
       // pending, sourceIdentity will not match timeoutSourceId.
       if (sourceIdentity !== timeoutSourceId) return;
+      // FIX 2a — stale (sourceId, url) guard: a timer armed for an earlier
+      // embed (or an earlier episode URL of the same source) can never act on
+      // the current one.
+      if (source?.sourceId !== timeoutSourceId || (source?.url ?? '') !== timeoutSourceUrl) return;
       // Only transition to error if we're still in the embed-loading state.
       // If handleEmbedLoad already fired, state will be 'playing' and we
       // must NOT override it.
       if (state !== 'embed-loading') return;
-      // B) Embed load timeout → show error + mark server RED + report telemetry.
+      // B) REAL evidence: the iframe never fired `load` within 8s (FIX 3a
+      // evidence type 2). Mark RED, report (active-source guarded), and run
+      // the embed-fallback chain — a genuinely dead embed switches away
+      // within ~8s (acceptance #3). Only when NO alternative exists does the
+      // terminal error card render.
+      markServerRed(source?.url ?? '');
+      reportPlayerFailure('embed-load', 'Embed iframe did not load within 8s', timeoutSourceId);
+      if (tryEmbedFallback('embed-never-loaded')) return;
       state = 'error';
       fatalError = "This source didn't load. Try another."; errorMessage = fatalError;
       revealControls();
-      markServerRed(source?.url ?? '');
-      reportPlayerFailure('embed-load', 'Embed iframe did not load within 8s');
     }, EMBED_LOAD_TIMEOUT_MS);
   }
 
@@ -3231,13 +3370,19 @@
   const DIRECT_LOAD_TIMEOUT_MS = 12000;
   let directLoadTimer: ReturnType<typeof setTimeout> | undefined;
   let directLoadKey = '';
+  // FIX 2a/4 — the sourceId the armed 12s backstop belongs to (alert path).
+  let directLoadSourceId = '';
   function startDirectLoadTimeout(key: string) {
     clearDirectLoadTimeout();
     directLoadKey = key;
+    // FIX 2a/4 — capture the sourceId this backstop belongs to (alert path).
+    directLoadSourceId = source?.sourceId ?? '';
     directLoadTimer = setTimeout(() => {
       directLoadTimer = undefined;
       // Stale-key guard: only the session that ARMED this timer may act.
       if (directLoadKey !== key) return;
+      // FIX 2a — the source must still be the one this timer was armed for.
+      if ((source?.sourceId ?? '') !== directLoadSourceId) return;
       // Only a genuine still-preparing session transitions — ready/error
       // already flipped the state before firing.
       if (state !== 'preparing') return;
@@ -3247,7 +3392,7 @@
       // keep the existing terminal behaviour.
       if (tryServerFallbackWalk()) return;
       // Everything failed → show error + report telemetry.
-      reportPlayerFailure('timeout', 'Direct stream did not start within budget');
+      reportPlayerFailure('timeout', 'Direct stream did not start within budget', directLoadSourceId);
       state = 'error';
       fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
       revealControls();
@@ -3272,7 +3417,14 @@
       return source?.sourceId ?? 'unknown';
     }
   }
-  function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery', message: string) {
+  function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery', message: string, failureSourceId?: string) {
+    // FIX 4 — ALERTS ONLY FOR THE ACTIVE SOURCE. A failure whose sourceId is
+    // not the CURRENTLY ACTIVE source is a stale event (a timer armed for a
+    // departed source, an event from an old session) and must be a NO-OP:
+    // the owner was receiving crash alerts for Vibranium/Plutonium/Neon while
+    // watching DirectStream. Callers that act on captured (sourceId, url)
+    // pass that context here; the shell's current source is authoritative.
+    if (failureSourceId && failureSourceId !== source?.sourceId) return;
     trackPlaybackFailure({
       stage,
       title: content.title,
@@ -3288,6 +3440,7 @@
       directLoadTimer = undefined;
     }
     directLoadKey = '';
+    directLoadSourceId = '';
   }
   // BUG 1 FIX: the timer arming is now IMPERATIVE, not reactive. The
   // original reactive arming created a cyclical dependency when the state
@@ -3302,7 +3455,17 @@
       startServerStartTimer(`${source.sourceId}:${mediaUrl}`);
       armSafetyNet();
     } else if (source?.type === 'embed' && source.url && state === 'embed-loading') {
-      startServerStartTimer(`${source.sourceId}:${source.url}`);
+      // 2026-12-21 (embed auto-fallback fix): the 6s server-start budget is a
+      // DIRECT-source concept — a server that hasn't produced media frames in
+      // 6s is real evidence. For an EMBED, 6s without a presentation signal
+      // is silence (the iframe may still be loading/booting; most providers
+      // never postMessage), and silence must never mark the embed RED or
+      // switch it away (FIX 1a/3a). Embed sessions are bounded by:
+      //   * the 8s EMBED_LOAD_TIMEOUT — real evidence (iframe `load` event);
+      //   * the presentation fail-open (~3s after load) — reveals the surface;
+      //   * the VidVault-only documented-contract watchdog (FIX 1c);
+      //   * the 10s safety net, evidence-gated by embedIframeLoaded.
+      // Only the safety net is armed here, as a backstop.
       armSafetyNet();
     }
   }
@@ -3317,19 +3480,41 @@
   const SAFETY_NET_MS = 10_000;
   function armSafetyNet() {
     if (safetyNetTimer) clearTimeout(safetyNetTimer);
+    // FIX 2a — capture (sourceId, serverUrl) at ARM time. A safety net armed
+    // for a departed source/server can never switch or alert the current one.
+    const armedSourceId = source?.sourceId ?? '';
+    const armedServer = selectedServer || source?.url || '';
     safetyNetTimer = setTimeout(() => {
       safetyNetTimer = undefined;
+      // FIX 2a — stale guard: the (sourceId, serverUrl) this net was armed
+      // for must BOTH still be active (server walk / user pick / episode
+      // change / fallback all re-arm or disarm via armServerStartTimer).
+      if ((source?.sourceId ?? '') !== armedSourceId) return;
+      if ((selectedServer || source?.url || '') !== armedServer) return;
       if (state === 'playing' || state === 'paused' || state === 'error' || state === 'completed') return;
+      if (state === 'switching-source') return; // a walk/fallback already owns the switch
       console.warn('[PlayerShell] 10s safety net: stuck in loading state — forcing fallback');
-      reportPlayerFailure('timeout', '10s safety net: stuck in loading state');
+      reportPlayerFailure('timeout', '10s safety net: stuck in loading state', armedSourceId);
       if (source?.type === 'direct') {
         markServerRed(selectedServer || source.url || '');
         if (tryServerFallbackWalk()) return;
-        if (tryEmbedFallback()) return;
+        // Every direct server red (or none exposed) — real evidence.
+        if (tryEmbedFallback('direct-exhausted')) return;
       }
       if (source?.type === 'embed') {
-        markServerRed(source.url || '');
-        if (tryEmbedFallback()) return;
+        // FIX 3a — evidence gate: silence is NOT evidence. The embed may only
+        // be switched away from here when its iframe NEVER fired `load` (the
+        // 8s load timeout owns that evidence — this is a belt-and-braces
+        // duplicate with the same evidence requirement). An embed whose
+        // iframe DID load is ALIVE — the ~3s presentation fail-open (armed in
+        // handleEmbedLoad) will reveal it — so this timer must do nothing:
+        // never mark RED, never switch, never error a loaded embed (the
+        // load-at-9.5s / reveal-at-12.5s window must survive this timer).
+        if (!embedIframeLoaded) {
+          markServerRed(source.url || '');
+          if (tryEmbedFallback('embed-never-loaded')) return;
+        }
+        return;
       }
       state = 'error';
       fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
@@ -3367,6 +3552,10 @@
     // Item 6: an embed being left must not fire its silence watchdog
     // against the source the user just picked.
     disarmEmbedSilenceWatchdog();
+    // 2026-12-21 (embed auto-fallback fix): the session being left also owns
+    // the embedIframeLoaded evidence flag — reset it so the NEXT session's
+    // safety net starts from a clean "not loaded yet" state.
+    embedIframeLoaded = false;
   }
 
   // ─── STALL RECOVERY (owner report: sources stall after ~7-10 min) ───────
@@ -3411,12 +3600,20 @@
     if (!playbackEstablished) return;
     if (state !== 'buffering') return;
     if (stallRecoveryTimer) return; // already armed
+    // FIX 2a — capture (sourceId, serverUrl) at ARM time; a stale stall timer
+    // from a departed source/server must never re-resolve or switch.
+    const armedSourceId = source.sourceId;
+    const armedServer = selectedServer || source.url || '';
     stallRecoveryTimer = setTimeout(() => {
       stallRecoveryTimer = undefined;
       // Re-check at fire time: the user may have resumed, paused, or navigated.
       if (state !== 'buffering') return;
       if (!playbackEstablished) return;
       if (source?.type !== 'direct' || !source.sourceId) return;
+      // FIX 2a — stale guard: only the (sourceId, server) this timer was
+      // armed for may act (a user pick / server walk / episode change since
+      // arming makes this a no-op).
+      if (source.sourceId !== armedSourceId || (selectedServer || source.url || '') !== armedServer) return;
       attemptStallRecovery();
     }, STALL_RECOVERY_BUDGET_MS);
   }
@@ -3427,9 +3624,10 @@
 
   function attemptStallRecovery() {
     if (!source?.sourceId) return;
+    const attemptSourceId = source.sourceId;
     const attemptNumber = stallRecoveryAttempts + 1;
     console.warn(`[PlayerShell] stall recovery ${attemptNumber}/${STALL_RECOVERY_MAX_ATTEMPTS} — re-resolving source for a fresh URL (position ${currentTime.toFixed(1)}s)`);
-    reportPlayerFailure('stall-recovery', `Stall recovery attempt ${attemptNumber}/${STALL_RECOVERY_MAX_ATTEMPTS} after 20s continuous buffering`);
+    reportPlayerFailure('stall-recovery', `Stall recovery attempt ${attemptNumber}/${STALL_RECOVERY_MAX_ATTEMPTS} after 20s continuous buffering`, attemptSourceId);
 
     // Cap: after MAX attempts, mark the server RED and fall back to the next
     // server (the existing walk). If no fallback is available, show the error.
@@ -3445,7 +3643,7 @@
       }
       // No alternate server — show the error (playback was established, so this
       // is a mid-playback death, not a pre-establishment failure).
-      reportPlayerFailure('media-error', 'Stall recovery exhausted — no alternate server available');
+      reportPlayerFailure('media-error', 'Stall recovery exhausted — no alternate server available', attemptSourceId);
       playing = false;
       state = 'error';
       fatalError = 'The stream stalled and could not recover. Try again or choose another source.'; errorMessage = fatalError;

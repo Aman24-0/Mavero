@@ -329,7 +329,13 @@
   // the adapter destroy. Including selectedSourceId here is a safety net.
   // MAVP-4 Issue 1: 'timeupdate'/'ready' are also forwarded (presentation
   // signals for the shell's embed presentation gate).
-  let embedPlaybackEvent: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready'; _seq: number; sourceId?: string } | null = null;
+  // 2026-12-21 (embed auto-fallback fix): manager 'error'/'provider-error'
+  // events (EXPLICIT provider error reports from embed adapters — e.g. TGVID's
+  // documented error event) are forwarded as type 'error' with the provider's
+  // error code. This is the shell's only provider-reported crash evidence
+  // (FIX 3a evidence type 3); direct sources never emit manager events, so
+  // everything forwarded here is embed-only by construction.
+  let embedPlaybackEvent: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready' | 'error'; _seq: number; sourceId?: string; code?: string } | null = null;
   let embedPlaybackSeq = 0;
 
   // Subscribe to manager state so the route's reactive locals mirror the
@@ -411,6 +417,16 @@
     if (event.type === 'play' || event.type === 'pause' || event.type === 'ended' || event.type === 'timeupdate' || event.type === 'ready') {
       embedPlaybackSeq++;
       embedPlaybackEvent = { type: event.type, _seq: embedPlaybackSeq, sourceId: resolvedSource?.sourceId ?? selectedSourceId };
+    }
+    // 2026-12-21 (embed auto-fallback fix): forward EXPLICIT provider error
+    // events ('error' / 'provider-error') to PlayerShell with the provider's
+    // error code. The shell treats this as real crash evidence (marks the
+    // embed RED + embed fallback), except for 'viduki:all-servers-failed',
+    // whose V1→V2 switch is owned by this route's raw window-message
+    // listener — the shell only marks RED + reports for that code.
+    if (event.type === 'error' || event.type === 'provider-error') {
+      embedPlaybackSeq++;
+      embedPlaybackEvent = { type: 'error', _seq: embedPlaybackSeq, sourceId: resolvedSource?.sourceId ?? selectedSourceId, code: event.code };
     }
     // VidRift (documented vidrift:nextup-play / vidrift:episode): the
     // provider's Up Next action fired. Navigate through the EXISTING episode

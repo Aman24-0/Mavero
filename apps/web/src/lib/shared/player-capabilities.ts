@@ -28,6 +28,18 @@ export type ProviderPlaybackCapabilities = {
   fullscreen: boolean;
   pictureInPicture: boolean;
   postMessage: boolean;
+  /**
+   * 2026-12-21 (embed auto-fallback fix): TRUE only for providers whose
+   * DOCUMENTED contract promises an always-on postMessage event stream
+   * (the provider WILL emit events as soon as its player boots — silence
+   * after load is therefore evidence of a crash). FALSE for every other
+   * provider: a cross-origin iframe that renders a working player is
+   * indistinguishable from a crashed one, so silence must NEVER be treated
+   * as failure for them. This is deliberately NARROWER than `postMessage`
+   * (which only means "a postMessage protocol is documented at all") —
+   * currently only VidVault qualifies.
+   */
+  expects_postmessage: boolean;
   nextEpisode: boolean;
 };
 
@@ -57,6 +69,7 @@ export const DIRECT_PLAYBACK_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: true,
   postMessage: false,
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -74,6 +87,7 @@ export const EMBED_PLAYBACK_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: false,
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -133,6 +147,7 @@ export const VIDSRC_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: true,
 };
 
@@ -162,6 +177,7 @@ export const VIDUKI_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: false,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -196,6 +212,7 @@ export const CINEMAOS_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: true,
 };
 
@@ -228,6 +245,7 @@ export const VIDAPI_QZZ_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: true,
 };
 
@@ -258,6 +276,7 @@ export const VIDPHANTOM_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: false,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -306,6 +325,7 @@ export const VIDSTUCK_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: true,
 };
 
@@ -365,6 +385,7 @@ export const VIDRIFT_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: true,
 };
 
@@ -416,6 +437,7 @@ export const TGVID_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -460,6 +482,7 @@ export const ZXCSTREAM_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: false,
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -503,6 +526,7 @@ export const VIDLY_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -528,6 +552,12 @@ export const VIDVAULT_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
+  // The ONLY provider with a documented always-on event stream contract
+  // (VIDVAULT_PLAYER_EVENT fires as soon as the player boots; the integration
+  // loads with autoplay=1). Total silence after iframe load is therefore
+  // evidence of a crashed provider SPA — the embed silence watchdog may arm
+  // for VidVault and ONLY VidVault.
+  expects_postmessage: true,
   nextEpisode: false,
 };
 
@@ -587,6 +617,31 @@ export function lookupProviderCapabilities(adapterId: string | null | undefined)
 }
 
 /**
+ * 2026-12-21 (embed auto-fallback fix): the DOCUMENTED embed origins of the
+ * providers whose capabilities carry `expects_postmessage: true` — i.e. the
+ * only providers for which post-load silence is evidence of a crash. Keep in
+ * sync with the capability constants above (currently: VidVault only).
+ */
+const POSTMESSAGE_CONTRACT_HOSTS: ReadonlyArray<string> = ['vidvault.tech'];
+
+/**
+ * Whether the provider behind this embed URL has a DOCUMENTED always-on
+ * postMessage event contract (`expects_postmessage === true`). Only these
+ * providers may arm the embed silence watchdog — for every other provider a
+ * silent cross-origin iframe is indistinguishable from a working one and
+ * must never be treated as a failure. Malformed URLs → false (never guess).
+ */
+export function providerExpectsPostMessage(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return POSTMESSAGE_CONTRACT_HOSTS.some((documented) => host === documented || host.endsWith(`.${documented}`));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The ordered list of capability field keys, for display in the admin matrix.
  * Matches the order in `ProviderPlaybackCapabilities`.
  */
@@ -604,6 +659,7 @@ export const CAPABILITY_FIELDS: ReadonlyArray<keyof ProviderPlaybackCapabilities
   'fullscreen',
   'pictureInPicture',
   'postMessage',
+  'expects_postmessage',
   'nextEpisode',
 ];
 
@@ -624,5 +680,6 @@ export const CAPABILITY_LABELS: Record<keyof ProviderPlaybackCapabilities, strin
   fullscreen: 'Fullscreen',
   pictureInPicture: 'PiP',
   postMessage: 'PostMessage',
+  expects_postmessage: 'Expects PostMessage Stream',
   nextEpisode: 'Next Episode',
 };
