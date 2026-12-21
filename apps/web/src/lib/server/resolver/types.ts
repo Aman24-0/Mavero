@@ -193,6 +193,9 @@ export type ResolverContext = {
   config: TrustedResolutionConfig;
   /** Part C — per-request Febbox cookie (from the user's DB row or the x-febbox-cookie header). */
   febboxCookie?: string;
+  /** Part D — rate-limit identity for the Nxsha per-user upstream budget
+   * (`u:<id>` / `ip:<x>`); undefined on admin/benchmark paths (fail open). */
+  requester?: string;
 };
 
 export type AdapterResult = {
@@ -227,6 +230,15 @@ export type ResolverDependencies = {
    * without polluting production health state.
    */
   skipHealthMutation?: boolean;
+  /**
+   * Part D (2026-12-22): the rate-limit identity of the caller — `u:<user id>`
+   * for authenticated users or `ip:<address>` for guests, produced by
+   * `clientIdentity()` in the resolve route. Threaded into the
+   * `ResolverContext` so the Nxsha per-user upstream budget (10 calls / 10 min
+   * + the 60/min global guard) keys on the REAL caller. Admin/benchmark paths
+   * that do not set it fail open (documented in nxsha/rate-limit.ts).
+   */
+  requesterIdentity?: string;
   /**
    * Phase 1 (audit PRV-09): overall resolver deadline in ms. When omitted,
    * the resolver uses `RESOLVER_OVERALL_DEADLINE_MS` (7s, under the Netlify function limit). The deadline is

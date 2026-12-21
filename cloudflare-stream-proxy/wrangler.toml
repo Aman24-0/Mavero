@@ -2,6 +2,14 @@ name = "mavero-stream-proxy"
 main = "worker.ts"
 compatibility_date = "2026-01-01"
 
+# 2026-12-22 — Nxsha v8 cipher: the provider's WASM binary is committed as an
+# asset (k7v2m9qx.wasm) and imported by worker.ts as a compiled module, then
+# instantiated ONCE per isolate at module scope (nxsha-v8.ts).
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = false
+
 # Pin workers.dev OFF — the Worker is served only from the custom domain
 # stream.maveroweb.space. Modern wrangler (v3+) defaults workers_dev to ENABLED
 # when this key is absent, which would re-expose *.workers.dev on every deploy

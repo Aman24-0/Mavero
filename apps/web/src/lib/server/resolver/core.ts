@@ -96,7 +96,7 @@ export async function resolveSourceFromConfig(request: ResolverRequest, config: 
   if (content.type !== request.mediaType) throw new ResolverError('INVALID_REQUEST');
   if (!capabilityAllows(config, request.mediaType)) throw new ResolverError('UNSUPPORTED_MEDIA_TYPE');
 
-  const context = { request, content, identifiers: normalizeContentIdentifiers(content, request), config };
+  const context = { request, content, identifiers: normalizeContentIdentifiers(content, request), config, requester: dependencies.requesterIdentity };
   const adapter = adapterFor(config, dependencies);
   if (!adapter) throw new ResolverError('RESOLUTION_UNAVAILABLE');
 

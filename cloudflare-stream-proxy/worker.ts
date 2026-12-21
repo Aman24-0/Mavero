@@ -94,6 +94,15 @@
 // the HLS signal rides the query (`?f=.m3u8`), so the host must be proxied for
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
+// 2026-12-22 — NXSHA v8 CIPHER (WASM). The provider's binary is committed as
+// an asset and instantiated ONCE per isolate at module scope, BEFORE any
+// request is served (top-level await). wireNxshaCipher never rejects: a
+// failure is recorded and the /nxsha routes answer 503 while every other
+// route (media proxy, /ingest) keeps working.
+import cipherWasm from './k7v2m9qx.wasm';
+import { handleNxsha, wireNxshaCipher } from './nxsha-v8';
+await wireNxshaCipher(cipherWasm);
+
 const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
         // 2026-12-03 — Nxsha streams (per-scraper Cloudflare Workers).
         'alessiorizzo0127.workers.dev', 'workers.dev',
@@ -528,13 +537,13 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
 }
 
 export default {
-        async fetch(request: Request, env: WorkerEnv = {}): Promise<Response> {
+        async fetch(request: Request, env: WorkerEnv = {}, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
                 // Never let an exception escape: Cloudflare would replace it with an
                 // opaque "Error 1101: Worker threw exception" page that hides the
                 // real cause from the app logs. Every failure becomes a JSON body
                 // the resolver can print.
                 try {
-                        return await handleRequest(request, env);
+                        return await handleRequest(request, env, ctx);
                 } catch (error) {
                         const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
                         console.error('[stream-proxy] unhandled', detail);
@@ -543,7 +552,7 @@ export default {
         }
 };
 
-async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Response> {
+async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
                 // ---- Phase 1 (security) hardening --------------------------------
                 // (a) CORS: reflect the caller origin when ALLOWED_ORIGINS is set.
                 const allowedOrigins = (env.ALLOWED_ORIGINS ?? '').split(',').map((v) => v.trim()).filter(Boolean);
@@ -634,11 +643,22 @@ async function handleRequest(request: Request, env: WorkerEnv = {}): Promise<Res
                         }
                 }
 
+                // ── 2026-12-22 — NXSHA v8 ROUTES ─────────────────────────────
+                // /nxsha/servers (GET) + /nxsha/sources (POST): WASM-cipher
+                // encrypted upstream calls + Cache API (decrypted results, 2h
+                // fresh / SWR / 5-min negative). Sits BEFORE the GET/HEAD gate
+                // because /nxsha/sources is a POST. The token gate above
+                // already applied: with STREAM_TOKEN_SECRET armed, /nxsha
+                // requires the same valid &t= as the media proxy.
+                if (url.pathname === '/nxsha' || url.pathname.startsWith('/nxsha/')) {
+                        const nxshaResponse = await handleNxsha(request, env, ctx, url.pathname);
+                        return nxshaResponse ?? jsonError(404, 'NOT_FOUND', 'Unknown nxsha route.');
+                }
+
                 if (request.method !== 'GET' && request.method !== 'HEAD') {
                         return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are supported.');
                 }
                 const isHead = request.method === 'HEAD';
-
                 // 2026-11 round 36 — opaque target param: ?e=<base64url(url)>
                 // keeps the real upstream URL out of plain sight in DevTools
                 // (Rivestream/CDN URLs). ?u= (plain) is unchanged.

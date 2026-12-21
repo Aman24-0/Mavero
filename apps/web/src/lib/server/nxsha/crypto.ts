@@ -1,15 +1,25 @@
 /**
- * Nxsha crypto (2026-12-03).
+ * Nxsha LEGACY crypto (2026-12-03) — fallback path only since v8 (2026-12-22).
  *
  * The API uses OpenSSL's legacy "Salted__" envelope:
  *   AES-256-CBC, key+iv derived with EVP_BytesToKey(MD5, passphrase, salt),
  *   body = "Salted__" + 8-byte salt + ciphertext, base64 → URL-safe.
  *
+ * 2026-12-22 — v8: the provider moved to a WASM cipher (key inside the
+ * binary, "v8." prefix on every payload). The PRIMARY decrypt path is now the
+ * Worker's WASM instance (cloudflare-stream-proxy/nxsha-v8.ts, helpers d1/f6);
+ * this file survives as the FALLBACK for OLD payloads: when a response still
+ * carries the legacy `{ _hash }` envelope, client.ts decrypts it here — the
+ * `vN.` version-marker strip below stays authoritative for that path. A "v8."
+ * blob can NOT be decrypted by this file and must never reach it (the client
+ * logs loudly and returns empty instead of feeding it here).
+ *
  * Node's crypto does this natively, so NO crypto-js dependency is needed — the
  * resolver runs on Node (Netlify), not in a Worker.
  *
- * Verified against the live API: a payload produced here was accepted and the
- * response began with "U2FsdGVkX1" (= "Salted__"), the exact same envelope.
+ * Verified against the live API (2026-12-03): a payload produced here was
+ * accepted and the response began with "U2FsdGVkX1" (= "Salted__"), the exact
+ * same envelope.
  */
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';

@@ -28,6 +28,7 @@
 
 import { env } from '$env/dynamic/private';
 import { fetchServers, fetchSources, nxshaConfigured, scraperId, type NxshaSource } from '$lib/server/nxsha/client';
+import { fetchImdbId } from '$lib/server/nxsha/imdb';
 import { workerProxyUrl } from '$lib/server/stream/worker-url';
 import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
@@ -50,6 +51,21 @@ export const NXSHA_NAMES: Record<string, string> = {
   // Needs a per-user Febbox cookie; enabled with that feature.
   'showbox-online': 'Febbox',
 };
+
+/**
+ * Part B (2026-12-22) — scraper blacklist. These ids (and their `-direct`
+ * variants seen live: hdhub4u-direct, k4khdhub-direct, filmyfly-direct) must
+ * NEVER reach the player, regardless of what /api/servers says.
+ */
+const BLACKLISTED = new Set([
+  'hdhub4u', 'k4khdhub', 'filmyfly', 'moviesdrive', 'movone', 'yomovies',
+  'vidapi', 'levi', 'toonstream', 'tamilblasters', 'imovr', 'mhbox',
+]);
+
+function isBlacklisted(id: string): boolean {
+  if (BLACKLISTED.has(id)) return true;
+  return [...BLACKLISTED].some((entry) => id.startsWith(`${entry}-`));
+}
 
 /** Scrapers that require a user-supplied cookie. Part C: showbox-online is now
  * handled dynamically — included when a cookie exists, skipped when not. */
@@ -211,10 +227,13 @@ export const nxshaAdapter: ProviderAdapter = {
 
     const isSeries = context.request.mediaType !== 'movie';
     const type = isSeries ? 'tv' : 'movie';
-    const imdbId = imdbFrom(context);
+    // Part B — imdb_id is REQUIRED by /api/sources: use the resolver's id when
+    // present, otherwise one TMDB external_ids lookup (2s budget), else ''.
+    const imdbId = imdbFrom(context) ?? (await withBudget(fetchImdbId(type, tmdbId), 2_000)) ?? '';
+    if (!imdbId) console.info('[nxsha] imdb_id unavailable — passing "" per Part B');
 
     const servers = await withBudget(
-      fetchServers({ type, tmdbId, season: context.request.season, episode: context.request.episode }),
+      fetchServers({ type, tmdbId, season: context.request.season, episode: context.request.episode, requester: context.requester }),
       3_000,
     );
     if (!servers || servers.length === 0) {
@@ -232,11 +251,18 @@ export const nxshaAdapter: ProviderAdapter = {
     // disabled scrapers keep appearing.
     console.info('[nxsha] enabled scrapers:', enabledScrapers ? enabledScrapers.size : 'null (DB read failed)');
     const usable = servers
-      .filter((entry) => entry.web_support !== false)
+      // Part B — STRICT: only web_support === true (the blacklist ids answer
+      // web_support:false, but the flag alone is not trusted).
+      .filter((entry) => entry.web_support === true)
       .filter((entry) => (entry.status ?? 'online') === 'online')
       .filter((entry) => {
         const id = scraperId(entry);
         return id !== null && !COOKIE_GATED.has(id) && NXSHA_NAMES[id] !== undefined;
+      })
+      // Part B — the blacklist must never reach the player.
+      .filter((entry) => {
+        const id = scraperId(entry);
+        return id === null || !isBlacklisted(id);
       })
       .filter((entry) => {
         if (!enabledScrapers) return true; // table missing → all enabled
@@ -262,7 +288,7 @@ export const nxshaAdapter: ProviderAdapter = {
       usableWithCookie.map(async (entry) => {
         const id = scraperId(entry) as string;
         const sources = await withBudget(
-          fetchSources({ type, tmdbId, imdbId, provider: id, season: context.request.season, episode: context.request.episode, cookie: id === 'showbox-online' ? (febboxCookie ?? undefined) : undefined }),
+          fetchSources({ type, tmdbId, imdbId, provider: id, season: context.request.season, episode: context.request.episode, cookie: id === 'showbox-online' ? (febboxCookie ?? undefined) : undefined, requester: context.requester }),
           PER_SCRAPER_BUDGET_MS,
         );
         console.info('[nxsha]', id, 'sources:', (sources ?? []).length);
