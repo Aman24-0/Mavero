@@ -583,7 +583,18 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 if (tokenArmed && request.method !== 'OPTIONS') {
                         const params = new URL(request.url).searchParams;
                         const mediaUrl = params.get('u') ?? decodeBase64Url(params.get('e') ?? '');
-                        tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
+                        // 2026-12-22 — /nxsha/* is a JSON API, not the media proxy:
+                        // it carries NO ?u=/e= media URL but DOES carry the same
+                        // session token the app mints (mintWorkerToken('nxsha')).
+                        // The session token signs the expiry only, so verification
+                        // needs no URL. Without this branch Boolean(mediaUrl) 401'd
+                        // EVERY nxsha call once STREAM_TOKEN_SECRET was armed —
+                        // nxsha could never answer through the live Worker.
+                        const requestPath = new URL(request.url).pathname;
+                        const isNxshaRoute = requestPath === '/nxsha' || requestPath.startsWith('/nxsha/');
+                        tokenOk = isNxshaRoute
+                                ? await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret)
+                                : Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
                         if (!tokenOk) {
                                 tokenFailureCount += 1;
                                 if (tokenFailureCount === 50) {
