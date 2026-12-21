@@ -40,7 +40,7 @@
 import { env } from '$env/dynamic/private';
 import { decryptPayload } from './crypto';
 import { redisConfigured, getJson, setJson } from '$lib/server/redis';
-import { reserveNxshaCall, refundNxshaReservation } from './rate-limit';
+import { reserveNxshaCall, refundNxshaReservation, nxshaBudgetLabel } from './rate-limit';
 import { workerBaseUrl } from '$lib/server/stream/worker-url';
 import { mintWorkerToken } from '$lib/server/stream/token';
 
@@ -218,9 +218,10 @@ export async function fetchServers(input: {
   const cached = await cacheGet<NxshaServer[]>(key);
   if (cached) return cached; // app cache hit → no Worker call, no upstream, no count
 
-  // Part D a/b — reserve ONE upstream slot (denied reservations are refunded
-  // immediately, so only real upstream traffic occupies the window).
-  const budget = await reserveNxshaCall(input.requester);
+  // Option B a — the servers lookup is EXEMPT from the per-user budget (the
+  // global 60/min guard still applies inside reserveNxshaCall); the class is
+  // threaded so refunds touch the same windows the reservation incremented.
+  const budget = await reserveNxshaCall(input.requester, 'servers');
   if (!budget.allowed) {
     console.info('[nxsha] rate limit', budget.reason, 'for', input.requester ?? 'unidentified', '— serving cached-or-empty');
     const fallback = await cacheGet<NxshaServer[]>(key);
@@ -236,14 +237,15 @@ export async function fetchServers(input: {
   // Part D a — a Worker hit/stale (no upstream traffic) refunds the slot;
   // only `miss` means nxsha.space was really contacted and keeps it.
   if (response === null || response.cache !== 'miss') {
-    void refundNxshaReservation(input.requester, budget.reserved);
+    void refundNxshaReservation(input.requester, budget.reserved, 'servers');
   }
   if (response === null) {
     console.info('[nxsha] servers: Worker unavailable for', input.type, input.tmdbId);
     return [];
   }
-  // Part C — the cache state is visible in the resolve log.
-  console.info('[nxsha] servers cache=' + (response.cache ?? 'unknown') + ' key=' + (response.key ?? '?'));
+  // Part C + Option B e — the cache state AND the call class are visible in
+  // the resolve log: `[nxsha] servers cache=miss key=servers:movie:693134 (exempt)`.
+  console.info(`[nxsha] servers cache=${response.cache ?? 'unknown'} key=${response.key ?? '?'} ${nxshaBudgetLabel('servers', budget.userCount)}`);
 
   let raw = response.data;
   if (raw === undefined && response._hash) {
@@ -289,8 +291,9 @@ export async function fetchSources(input: {
     }
   }
 
-  // Part D a/b — reserve ONE upstream slot (see fetchServers).
-  const budget = await reserveNxshaCall(input.requester);
+  // Part D a/b (Option B b) — `sources` calls consume the per-user budget:
+  // 10 per 10 min per user; the class is threaded for class-aware refunds.
+  const budget = await reserveNxshaCall(input.requester, 'sources');
   if (!budget.allowed) {
     console.info('[nxsha] rate limit', budget.reason, 'for', input.requester ?? 'unidentified', '— serving cached-or-empty');
     const fallback = await cacheGet<NxshaSource[]>(key);
@@ -319,13 +322,17 @@ export async function fetchSources(input: {
   );
   if (response === null) {
     console.info('[nxsha] sources:', input.provider, 'Worker unavailable');
-    void refundNxshaReservation(input.requester, budget.reserved);
+    void refundNxshaReservation(input.requester, budget.reserved, 'sources');
     return []; // Part 1d: never cache an auth/decrypt failure
   }
   if (response.cache !== 'miss') {
-    void refundNxshaReservation(input.requester, budget.reserved);
+    void refundNxshaReservation(input.requester, budget.reserved, 'sources');
   }
-  console.info('[nxsha] sources cache=' + (response.cache ?? 'unknown') + ' key=' + (response.key ?? '?'));
+  // Part C + Option B e — class + budget in the log:
+  // `[nxsha] sources cache=miss key=sources:movie:693134:nitro (1/10 this window)`.
+  console.info(
+    `[nxsha] sources cache=${response.cache ?? 'unknown'} key=${response.key ?? '?'} ${nxshaBudgetLabel('sources', budget.userCount)}`,
+  );
 
   let raw: unknown = response.data;
   if (raw === undefined && response._hash) {
