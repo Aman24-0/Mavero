@@ -281,8 +281,16 @@
   // row (servers[].server: Vidsrc, Vidstream, VidCat, …). Falls back to the
   // provider name (activeSourceOption) when no adapter is resolved yet, then
   // to 'Server'. NEVER 'DirectStream' (that is the native player name).
+  // Item 5 fix (Dec-21): when the resolve returned EXACTLY ONE server, the
+  // pill uses that SERVER's name ("Vidstream") even though the primary URL
+  // plays without an explicit `selectedServer` pick — the old chain fell
+  // straight through to `activeSourceOption?.name` ("DirectStream") because
+  // `selectedServer` was ''. Multi-server titles keep the existing fallback
+  // (the real name appears once the user picks a row, as before).
   $: activeSourceOption = sourceOptions.find((option) => option.id === activeSourceId) ?? null;
-  $: pillServerName = (selectedServer && servers.find((server) => server.url === selectedServer)?.server) || activeSourceOption?.name || 'Server';
+  $: pillServerName = (selectedServer && servers.find((server) => server.url === selectedServer)?.server)
+    || (servers.length === 1 ? (servers[0].server || servers[0].label || '') : '')
+    || activeSourceOption?.name || 'Server';
   // No per-adapter status data exists on servers entries — the pill dot is
   // green (ok) while a source is selected; the provider status is not
   // surfaced here (it lives on the right-side embed-provider sheet).

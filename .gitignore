@@ -22,3 +22,5 @@ obj/
 # Sandbox artifacts — never commit these (dev-environment only, not part of the project).
 skills/
 tool-results/
+scripts/
+bun.lock

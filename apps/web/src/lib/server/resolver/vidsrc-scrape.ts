@@ -55,6 +55,7 @@ export let lastAdapterTimings: Record<string, number> = {};
 import { nxshaAdapter } from './nxsha';
 import { validatePlaybackUrl } from './safe-url';
 import { preflightUrl } from './preflight';
+import { sendAlert } from '$lib/server/alerts/telegram';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
 import { mintWorkerToken } from '$lib/server/stream/token';
@@ -197,6 +198,8 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
   integrationType: 'api',
   adapterId: VIDSRC_SCRAPE_ADAPTER_ID,
   async resolve(context): Promise<AdapterResult> {
+    // Item 3 — per-play Telegram summary timing (totalMs at the log point).
+    const resolveStartedAt = Date.now();
     // Defensive media-type gate: the resolver
     // pipeline only produces 'movie' | 'series' requests; anything else
     // fails closed through the existing typed error.
@@ -557,6 +560,30 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
     const moonflixCount = servers.filter((s) => s.server === 'VidFlix').length;
     console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', moonflixCount, ')');
+
+    // Item 3 — PER-PLAY TELEGRAM SUMMARY (owner request). One short info
+    // alert per successful DirectStream resolve, fired from the SAME place
+    // the per-adapter counts are already computed (no new query):
+    //   ▶️ Play OK — <Title>
+    //   Source: <source name> · <server name>
+    //   DirectStream resolved: N server(s) (Vidsrc:x Vidstream:y …)
+    //   Resolve: <totalMs> ms
+    // Rules: FIRST successful play of a title per session only (the sendAlert
+    // dedupe key carries the contentId; 30 min window), the MAX_PER_MINUTE
+    // flood guard applies as always, and NO URLs or tokens — counts and
+    // names only. Fire-and-forget: alerting can never break the resolve.
+    const nxshaCount = nxshaResult?.metadata?.servers?.length ?? 0;
+    void sendAlert(
+      `play-ok:${context.request.contentId}`,
+      `Play OK — ${context.content.title}`,
+      [
+        `Source: ${context.config.source.name} · ${servers[0]?.server ?? 'primary'}`,
+        `DirectStream resolved: ${servers.length} server(s) (Vidsrc:${vidsrcCount} Vidstream:${vidstreamCount} VidVelvet:${vidvelvetCount} VidMovies:${vidmoviesCount} VidFlix:${moonflixCount} Nxsha:${nxshaCount})`,
+        `Resolve: ${Date.now() - resolveStartedAt} ms`,
+      ].join('\n'),
+      'info',
+      30 * 60 * 1000, // first successful play per title per session — no spam
+    );
 
     // Round 36 — determine the primary URL. If Vidsrc is available, use its
     // first source. If only Vidstream is available, use the first Vidstream

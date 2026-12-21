@@ -1029,6 +1029,9 @@
     // MAVP-4 Issue 1: every new embed source session restarts the
     // presentation gate (the new provider surface has not presented yet).
     clearEmbedPresentFailOpen();
+    // Item 6: the new source's embed arms a fresh silence watchdog — the old
+    // one must never fire against the new source.
+    disarmEmbedSilenceWatchdog();
     embedSurfacePresenting = false;
     embedSurfaceIdentity = source.type === 'embed' ? `${source.sourceId}:${source.url ?? ''}` : '';
     if (source.type === 'embed') startEmbedLoadTimeout(source.sourceId);
@@ -1087,6 +1090,8 @@
       clearMediaSession();
       clearEmbedLoadTimeout();
       clearEmbedPresentFailOpen();
+      // Item 6: the remounted iframe arms a fresh silence watchdog.
+      disarmEmbedSilenceWatchdog();
       embedSurfacePresenting = false;
       startEmbedLoadTimeout(source.sourceId);
     }
@@ -1117,6 +1122,8 @@
     // Phase 8: clear embed load timeout on episode switch — the new episode
     // will start its own timeout when its source loads.
     clearEmbedLoadTimeout();
+    // Item 6: the new episode's embed arms a fresh silence watchdog.
+    disarmEmbedSilenceWatchdog();
     // MAVP-4 Issue 1: a pending presentation fail-open belongs to the
     // previous embed surface — it must never fire across an episode switch.
     clearEmbedPresentFailOpen();
@@ -2359,6 +2366,10 @@
   // + potentially a different CDN) and restart playback from the current
   // position. Bounded to 3 auto-retries with a 1s delay between them.
   let hlsAutoRetryCount = 0;
+  // Item 4 fix — the delayed auto-retry is stored so a user-initiated source
+  // switch can CANCEL it before it fires (the fire-time sourceId re-check is
+  // the second guard).
+  let hlsAutoRetryTimer: ReturnType<typeof setTimeout> | undefined;
   const HLS_AUTO_RETRY_MAX = 5;
   const HLS_AUTO_RETRY_DELAY_MS = 1500;
   // Player v3 — the beat before an autoplay-next advance (the completed
@@ -2452,18 +2463,24 @@
     // exhausted the auto-retry budget, re-resolve the source automatically
     // (the token likely expired or the CDN died). A 1s delay gives the
     // upstream a moment to recover and avoids hammering the API.
+    // Item 4 fix: the delay timer is CANCELLABLE (hlsAutoRetryTimer) and
+    // captures the sourceId at SCHEDULE time — the old closure read
+    // `source` at FIRE time, so a user source switch during the delay made
+    // the stale timer re-resolve the NEW source (double resolve → the
+    // "picked Vibranium, DirectStream came back" race).
     if (source?.type === 'direct' && source.sourceId && hlsAutoRetryCount < HLS_AUTO_RETRY_MAX) {
       hlsAutoRetryCount += 1;
       console.warn(`[PlayerShell] HLS fatal error — auto-retry ${hlsAutoRetryCount}/${HLS_AUTO_RETRY_MAX} in ${HLS_AUTO_RETRY_DELAY_MS}ms (re-resolving source for a fresh token + CDN)`);
       state = 'switching-source';
       castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
-      // Delay the re-resolve to give the upstream a moment to recover.
-      setTimeout(() => {
-        // Re-check the source is still the same (the user may have switched
-        // sources during the delay — don't re-resolve a stale source).
-        if (source?.sourceId) {
-          onSourceChange(source.sourceId);
-        }
+      const retrySourceId = source.sourceId;
+      if (hlsAutoRetryTimer) clearTimeout(hlsAutoRetryTimer);
+      hlsAutoRetryTimer = setTimeout(() => {
+        hlsAutoRetryTimer = undefined;
+        // Re-check the source is still the one this retry was scheduled for
+        // (the user may have switched sources during the delay).
+        if (source?.sourceId !== retrySourceId) return;
+        onSourceChange(retrySourceId);
       }, HLS_AUTO_RETRY_DELAY_MS);
       return;
     }
@@ -2535,6 +2552,47 @@
     }
   }
 
+  // ─── Item 6 — EMBED SILENCE WATCHDOG ─────────────────────────────────────
+  //
+  // A crashed provider SPA (Vibranium → vidvault.tech "Application error: a
+  // client-side exception has occurred") loads its document successfully, so
+  // the 8s embed-load timeout never fires — and then sits on the provider's
+  // own error page forever. Cross-origin makes the crash itself undetectable,
+  // but a crashed SPA sends NO normalized postMessage signal (play /
+  // timeupdate / ready). 15s of complete silence after the iframe load is
+  // therefore treated as a dead embed: the server is marked RED (the ledger
+  // skips it on later walks), telemetry is reported (stage 'embed-load' →
+  // Reason: embed-crash), and the existing embed-fallback chain switches to
+  // the next source. With no alternate embed available the surface is kept
+  // (there is nothing better to show) but the failure is still logged.
+  const EMBED_SILENCE_TIMEOUT_MS = 15_000;
+  let embedSilenceTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function armEmbedSilenceWatchdog() {
+    if (source?.type !== 'embed' || !source.url) return;
+    if (embedSilenceTimer) clearTimeout(embedSilenceTimer);
+    embedSilenceTimer = setTimeout(() => {
+      embedSilenceTimer = undefined;
+      // Re-check at fire time: the user may have switched sources, or a late
+      // signal may have just arrived (embedEverPlayed / embedPlaying).
+      if (source?.type !== 'embed' || !source.url) return;
+      if (embedEverPlayed || embedPlaying) return;
+      const failedLabel = sourceOptions.find((option) => option.id === source.sourceId)?.name ?? source.sourceId;
+      console.warn(`[PlayerShell] embed silence watchdog — "${failedLabel}" sent no signal within ${EMBED_SILENCE_TIMEOUT_MS}ms of load; treating as crashed`);
+      markServerRed(source.url);
+      reportPlayerFailure('embed-load', `Embed "${failedLabel}" sent no playback signal within ${EMBED_SILENCE_TIMEOUT_MS / 1000}s of load — provider crash suspected`);
+      // Offer the switch: run the SAME embed-fallback chain the dead-direct
+      // path uses (it shows the "X unavailable — switched to Y" notice).
+      if (tryEmbedFallback()) return;
+      // No alternate embed exists — keep the surface but tell the user.
+      showServerFallbackNotice(failedLabel, 'another source');
+    }, EMBED_SILENCE_TIMEOUT_MS);
+  }
+
+  function disarmEmbedSilenceWatchdog() {
+    if (embedSilenceTimer) { clearTimeout(embedSilenceTimer); embedSilenceTimer = undefined; }
+  }
+
   function handleEmbedLoad() {
     castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
     // MAVP-4 Issue 1: `load` no longer flips the shell to 'playing' — the
@@ -2547,6 +2605,14 @@
     // embed within the policy window, reveal it anyway (silent black-box
     // embeds must never be hidden behind the loading card indefinitely).
     if (!embedSurfacePresenting) startEmbedPresentFailOpen();
+    // Item 6 — EMBED SILENCE WATCHDOG: the iframe loaded, but a CRASHED
+    // provider SPA (Vibranium/vidvault: "Application error: a client-side
+    // exception has occurred") renders its own error page and sends NO
+    // postMessage ever. If no normalized provider signal (play / timeupdate /
+    // ready) arrives within 15s of load, the embed is treated as dead:
+    // mark the server RED, report telemetry, and fall back to the next
+    // embed source — never leave a raw provider error page as the surface.
+    armEmbedSilenceWatchdog();
     // Phase 3 fix: forward the iframe element ref to the watch route so
     // provider adapters can post commands to
     // iframe.contentWindow.postMessage(payload, origin) — the documented
@@ -2589,6 +2655,12 @@
     // — the PlaybackManager already has session guards — but it prevents a
     // stale postMessage from activating the wake lock for the wrong source.
     if (event.sourceId && embedPlaybackSourceId && event.sourceId !== embedPlaybackSourceId) return;
+    // Item 6: ANY provider signal proves the embed is alive — disarm the
+    // silence watchdog (play / timeupdate / ready; pause/ended imply earlier
+    // signals already disarmed it, but disarm again for safety).
+    if (event.type === 'play' || event.type === 'timeupdate' || event.type === 'ready' || event.type === 'pause' || event.type === 'ended') {
+      disarmEmbedSilenceWatchdog();
+    }
     // MAVP-4 Issue 1: any provider playback signal proves the embed surface
     // is presenting — reveal it (no-op once presenting). Runs for 'play' AND
     // for the timeupdate/ready-only adapters.
@@ -2882,12 +2954,17 @@
     const sourceChanged = sourceId !== source?.sourceId;
     const variantChanged = variant !== undefined && variant !== source?.metadata?.selectedVariant;
     if (sourceChanged || variantChanged) {
+      // Item 4 fix: the user's pick is authoritative — cancel every pending
+      // DirectStream automation (retry timer, budgets, safety net, stall
+      // recovery, fallback bookkeeping) BEFORE switching. The embed-fallback
+      // chain must never run for a user-initiated embed switch.
+      cancelPendingSourceAutomation();
       state = 'switching-source';
       castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
       // Round 45 — the next source's prepare session starts unestablished.
       playbackEstablished = false;
       // Stall recovery: a manual source switch resets the attempt context.
-      stallRecoveryAttempts = 0; stallReconnecting = false; disarmStallRecovery();
+      disarmStallRecovery();
       onSourceChange(sourceId, variant);
     }
   }
@@ -2900,6 +2977,9 @@
   function chooseEpisode(target: PlayerEpisodeTarget) {
     // Phase 8: closeEpisodeSheet restores focus to the trigger.
     closeEpisodeSheet();
+    // Item 4 fix: an episode change re-resolves through the parent — cancel
+    // the same pending DirectStream automation a source switch cancels.
+    cancelPendingSourceAutomation();
     onEpisodeChange(target);
   }
 
@@ -3175,12 +3255,29 @@
   }
   // C) Error telemetry helper — fires trackPlaybackFailure with the current
   // title/source/server context. Used by the timeout + error + stall-recovery paths.
+  // 2026-12-21 — the server field is a SHORT LABEL (adapter name or host),
+  // NEVER a signed URL: the old `selectedServer || url.slice(0,60)` value put
+  // the full /api/playback/stream/srv_… id into the Telegram alert and blew
+  // the 4096-char limit (400). The endpoint sanitises too (host-only), but the
+  // client sends the clean label so the alert reads "img1.hscow.com".
+  function shortServerLabel(): string {
+    if (selectedServer) {
+      const entry = servers.find((server) => server.url === selectedServer);
+      if (entry?.server) return entry.server;
+    }
+    const url = selectedServer || source?.url || '';
+    try {
+      return new URL(url).host;
+    } catch {
+      return source?.sourceId ?? 'unknown';
+    }
+  }
   function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery', message: string) {
     trackPlaybackFailure({
       stage,
       title: content.title,
       source: source?.sourceId ?? 'unknown',
-      server: selectedServer || (source?.url?.slice(0, 60) ?? 'unknown'),
+      server: shortServerLabel(),
       errorMessage: message,
       elapsedMs: 0,
     });
@@ -3241,6 +3338,35 @@
   }
   function disarmSafetyNet() {
     if (safetyNetTimer) { clearTimeout(safetyNetTimer); safetyNetTimer = undefined; }
+  }
+
+  // ─── Item 4 — USER-INITIATED SOURCE SWITCH CANCELS EVERYTHING ───────────
+  //
+  // When the user explicitly picks a source in the sheet, that choice is
+  // AUTHORITATIVE. Every pending DirectStream automation is cancelled BEFORE
+  // the switch fires, in this order:
+  //   1. the delayed HLS auto-retry re-resolve (stale-timer race — it used to
+  //      re-resolve the NEW source and fight the user's pick);
+  //   2. the server-start budget + direct-load timeout + 10s safety net
+  //      (their fallback walks must never run for the source being left);
+  //   3. the stall-recovery timer + counters;
+  //   4. the fallback bookkeeping (serverFallbackTried, the health ledger's
+  //      stale RED entries, the "switched to X" toast).
+  // The embed-fallback chain therefore can NEVER run for a user-initiated
+  // embed switch — it exists only for "all DirectStream servers are red".
+  function cancelPendingSourceAutomation() {
+    if (hlsAutoRetryTimer) { clearTimeout(hlsAutoRetryTimer); hlsAutoRetryTimer = undefined; }
+    disarmServerStartTimer();
+    disarmStallRecovery();
+    stallRecoveryAttempts = 0;
+    stallReconnecting = false;
+    serverFallbackTried = [];
+    resetServerHealthLedger();
+    clearServerFallbackNotice();
+    hlsAutoRetryCount = 0;
+    // Item 6: an embed being left must not fire its silence watchdog
+    // against the source the user just picked.
+    disarmEmbedSilenceWatchdog();
   }
 
   // ─── STALL RECOVERY (owner report: sources stall after ~7-10 min) ───────

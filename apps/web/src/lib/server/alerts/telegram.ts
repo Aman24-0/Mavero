@@ -24,6 +24,11 @@ const TELEGRAM_TIMEOUT_MS = 4_000;
 const DEFAULT_DEDUPE_MS = 5 * 60 * 1000;
 /** Hard cap on messages per process minute — a loop bug cannot flood the chat. */
 const MAX_PER_MINUTE = 20;
+/** Telegram's hard message limit is 4096 chars; the send must NEVER fail
+ *  because of length, so the composed text is capped below it (headroom for
+ *  the markdown wrapper). Only the DETAIL is truncated — never the title. */
+const TELEGRAM_TEXT_LIMIT = 3_900;
+const TRUNCATION_SUFFIX = '…(truncated)';
 
 let sentThisMinute = 0;
 let minuteWindowStart = 0;
@@ -83,7 +88,18 @@ export async function sendAlert(
   sentThisMinute += 1;
 
   // --- send ---------------------------------------------------------------
-  const text = `${icon(level)} *${title}*\n${detail}`;
+  // (2a) HARD LENGTH CAP — a playback-failure alert used to embed the full
+  // signed /api/playback/stream/srv_… id (hundreds of chars) and Telegram
+  // rejected the whole message with 400 (production evidence: "[alerts]
+  // telegram rejected the message 400"). Truncate the DETAIL only — the
+  // title (the first line the operator scans) is never cut.
+  let detailText = detail;
+  const prefix = `${icon(level)} *${title}*\n`;
+  const budget = TELEGRAM_TEXT_LIMIT - prefix.length;
+  if (detailText.length > budget) {
+    detailText = detailText.slice(0, Math.max(0, budget - TRUNCATION_SUFFIX.length)) + TRUNCATION_SUFFIX;
+  }
+  const text = prefix + detailText;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TELEGRAM_TIMEOUT_MS);
   try {
@@ -94,7 +110,14 @@ export async function sendAlert(
       signal: controller.signal,
     });
     if (!response.ok) {
-      console.warn('[alerts] telegram rejected the message', response.status);
+      // (2d) Log the status AND Telegram's {description} from the response body
+      // — the bare status code made the rejection cause un-debuggable.
+      let description = '';
+      try {
+        const body = (await response.json()) as { description?: unknown };
+        description = typeof body?.description === 'string' ? body.description : '';
+      } catch { /* body may not be JSON — keep the status-only log */ }
+      console.warn('[alerts] telegram rejected the message', response.status, description || '(no description in response body)');
       return false;
     }
     return true;
