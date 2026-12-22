@@ -115,23 +115,27 @@ console.log('\n§7 — Option B: servers exempt from the per-user budget, source
 
   // 7.1 — BEHAVIORAL, real module, real counters (Redis dark → in-memory):
   //        exactly the owner's scenario — 1 servers + 12 sources calls in ONE
-  //        window → servers always allowed, sources 1..10 allowed, 11/12 denied.
+  //        window → servers always allowed, sources 1..USER_MAX allowed, the
+  //        next two denied. The counts are derived from USER_MAX so tuning the
+  //        budget (2026-12-22: 10 → 30) never leaves a stale pin behind.
   const identity = 'u:optionb-harness';
-  ok(USER_MAX === 10, '7.1a. the per-user sources budget is 10 per window');
+  ok(USER_MAX >= 12, '7.1a. the per-user sources budget covers one full cold-title fan-out (12 scrapers)');
 
   const serversA = await reserveNxshaCall(identity, 'servers');
   ok(serversA.allowed, '7.1b. servers call #1 is allowed');
   ok(serversA.userCount === 0, '7.1c. the servers reservation does NOT move the user counter (exempt)');
 
   const sourceVerdicts: Array<{ allowed: boolean; userCount: number; reason: string }> = [];
-  for (let i = 1; i <= 12; i += 1) {
+  for (let i = 1; i <= USER_MAX + 2; i += 1) {
     const verdict = await reserveNxshaCall(identity, 'sources');
     sourceVerdicts.push({ allowed: verdict.allowed, userCount: verdict.userCount, reason: verdict.reason });
   }
-  ok(sourceVerdicts.slice(0, 10).every((v) => v.allowed && v.userCount === sourceVerdicts.indexOf(v) + 1),
-    '7.1d. sources calls 1..10 are allowed with counters 1..10');
-  ok(!sourceVerdicts[10].allowed && sourceVerdicts[10].reason === 'user-limit', '7.1e. sources call #11 is DENIED (user-limit)');
-  ok(!sourceVerdicts[11].allowed && sourceVerdicts[11].reason === 'user-limit', '7.1f. sources call #12 is DENIED (user-limit)');
+  ok(sourceVerdicts.slice(0, USER_MAX).every((v) => v.allowed && v.userCount === sourceVerdicts.indexOf(v) + 1),
+    `7.1d. sources calls 1..${USER_MAX} are allowed with matching counters`);
+  ok(!sourceVerdicts[USER_MAX].allowed && sourceVerdicts[USER_MAX].reason === 'user-limit',
+    `7.1e. sources call #${USER_MAX + 1} is DENIED (user-limit)`);
+  ok(!sourceVerdicts[USER_MAX + 1].allowed && sourceVerdicts[USER_MAX + 1].reason === 'user-limit',
+    `7.1f. sources call #${USER_MAX + 2} is DENIED (user-limit)`);
 
   const serversB = await reserveNxshaCall(identity, 'servers');
   ok(serversB.allowed && serversB.userCount === 0, '7.1g. servers is STILL allowed after the sources budget is exhausted (exempt)');

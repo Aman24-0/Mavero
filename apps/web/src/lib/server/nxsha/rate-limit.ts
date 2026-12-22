@@ -45,8 +45,15 @@
 import { sendAlert } from '$lib/server/alerts/telegram';
 import { redisConfigured, incrWithTtl, decrCounter } from '$lib/server/redis';
 
-/** Part D a — 10 upstream calls / 10 min / user (Option B: `sources` class only). */
-export const USER_MAX = 10;
+/** Part D a — upstream calls per 10 min per user (Option B: `sources` class only).
+ *
+ * 2026-12-22 — raised 10 → 30. A single COLD title fans out to 12 scrapers, so
+ * a 10-call budget was consumed by the first title and every other title in the
+ * same 10-minute window got `Nxsha:0` (production: The Odyssey resolved 11 nxsha
+ * servers, then Stranger Things / Dune resolved none). 30 still keeps us at
+ * ~3 calls/min per user — far below anything that would look abusive upstream —
+ * while letting 2–3 cold titles resolve fully before the window closes. */
+export const USER_MAX = 30;
 const USER_WINDOW_S = 600;
 /** Part D b — 60 upstream calls / min, all users combined. */
 const GLOBAL_MAX = 60;
@@ -218,7 +225,8 @@ async function alertLimit(reason: NxshaLimitReason, identity: string, userCount:
                         [
                                 `limit: ${reason === 'user-limit' ? `${USER_MAX} upstream calls / ${Math.round(USER_WINDOW_S / 60)} min per user` : `${GLOBAL_MAX} upstream calls / ${GLOBAL_WINDOW_S}s global`}`,
                                 `identity: ${identity}`,
-                                `counters at denial: user ${userCount}, global ${globalCount}`,
+                                `counters at denial: user ${userCount}/${USER_MAX}, global ${globalCount}/${GLOBAL_MAX}`,
+                                `note: parallel scrapers briefly push the raw counter past the cap; denied calls are refunded, so upstream calls never exceed the limit`,
                                 'action: cached value served when present, else empty — playback continues via the other adapters',
                         ].join('\n'),
                         'warn',
