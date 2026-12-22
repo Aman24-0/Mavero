@@ -12,9 +12,12 @@
 //   - enabled, is_default: booleans
 //   - ordering: non-negative integer
 //   - supports_movie, supports_tv: booleans
-//   - type: 'embed' | 'json' (default 'embed'; anything else rejected)
-//   - movie_url_template, tv_url_template: optional, HTTPS-only, single-line,
-//     only the known placeholders from DOWNLOAD_PLACEHOLDERS
+//   - type: 'embed' | 'json' | 'native' (default 'embed'; anything else
+//     rejected)
+//   - movie_url_template, tv_url_template: optional for type='native'
+//     (the built-in scraper builds its own URLs), otherwise required when
+//     the matching support flag is on; HTTPS-only, single-line, only the
+//     known placeholders from DOWNLOAD_PLACEHOLDERS
 //
 // HTTPS enforcement + placeholder allowlist is duplicated here so an invalid
 // submission is rejected with a friendly message BEFORE hitting Postgres
@@ -106,7 +109,7 @@ function urlTemplate(value: FormDataEntryValue | null, label: string): string | 
  * Parse the downloader capability `type` from the admin form.
  *
  * Rules (task contract):
- *   - 'embed' and 'json' are the ONLY accepted values.
+ *   - 'embed', 'json' and 'native' are the ONLY accepted values.
  *   - Missing/empty defaults to 'embed' (backward-compatible with any
  *     pre-type form post).
  *   - Anything else is REJECTED with a friendly validation error BEFORE
@@ -115,11 +118,11 @@ function urlTemplate(value: FormDataEntryValue | null, label: string): string | 
 function providerType(value: FormDataEntryValue | null): DownloadProviderType {
   const raw = String(value ?? '').trim();
   if (!raw) return 'embed';
-  // STRICT exact match — the DB CHECK is `type in ('embed', 'json')`, so any
-  // case-variant would only fail later at the database boundary with a
-  // generic 23514 error. Reject it here with a friendly message instead.
-  if (raw === 'embed' || raw === 'json') return raw;
-  throw new DownloaderValidationError('Type must be either Embed or JSON.');
+  // STRICT exact match — the DB CHECK is `type in ('embed', 'json', 'native')`,
+  // so any case-variant would only fail later at the database boundary with
+  // a generic 23514 error. Reject it here with a friendly message instead.
+  if (raw === 'embed' || raw === 'json' || raw === 'native') return raw;
+  throw new DownloaderValidationError('Type must be one of Embed, JSON or Native.');
 }
 
 /**
@@ -135,13 +138,22 @@ export function parseDownloadProviderForm(form: FormData) {
   if (!supportsMovie && !supportsTv) {
     throw new DownloaderValidationError('A downloader must support at least one of movie or TV.');
   }
+  const type = providerType(form.get('type'));
   const movieUrlTemplate = urlTemplate(form.get('movie_url_template'), 'Movie URL template');
   const tvUrlTemplate = urlTemplate(form.get('tv_url_template'), 'TV URL template');
-  if (supportsMovie && !movieUrlTemplate) {
-    throw new DownloaderValidationError('Movie URL template is required when movie support is enabled.');
-  }
-  if (supportsTv && !tvUrlTemplate) {
-    throw new DownloaderValidationError('TV URL template is required when TV support is enabled.');
+  // URL templates are REQUIRED for embed/json providers (the iframe/API
+  // flow needs them). For type='native' they are OPTIONAL and unused — the
+  // native scraper constructs its URLs itself (One Click scrapes
+  // streamrip.fun through /api/downloader/oneclick), so the admin can edit a
+  // native provider without inventing a template. When supplied, they are
+  // still fully validated above (HTTPS + single-line + known placeholders).
+  if (type !== 'native') {
+    if (supportsMovie && !movieUrlTemplate) {
+      throw new DownloaderValidationError('Movie URL template is required when movie support is enabled.');
+    }
+    if (supportsTv && !tvUrlTemplate) {
+      throw new DownloaderValidationError('TV URL template is required when TV support is enabled.');
+    }
   }
   return {
     name: requiredText(form.get('name'), 'Provider name', 120),
@@ -165,7 +177,7 @@ export function parseDownloadProviderForm(form: FormData) {
     supports_tv: supportsTv,
     movie_url_template: movieUrlTemplate,
     tv_url_template: tvUrlTemplate,
-    type: providerType(form.get('type')),
+    type,
   };
 }
 

@@ -19,8 +19,8 @@
   let dlType = $state('embed');
   let editing: any = $state(null);
 
-  function openCreate() { editing = null; sheetOpen = true; }
-  function openEdit(p: any) { editing = p; sheetOpen = true; }
+  function openCreate() { editing = null; sheetOpen = true; dlType = 'embed'; }
+  function openEdit(p: any) { editing = p; sheetOpen = true; dlType = p?.type ?? 'embed'; }
   function closeSheet() { sheetOpen = false; editing = null; }
 </script>
 
@@ -87,7 +87,7 @@
         <label class="a2-field"><span>Name</span><input name="name" required value={editing?.name ?? ''} /></label>
         <label class="a2-field"><span>Slug</span><input name="slug" required value={editing?.slug ?? ''} /></label>
         <label class="a2-field"><span>Type</span>
-          <MavDropdown value={dlType} options={[{value:'embed',label:'Embed'},{value:'json',label:'JSON'}]} onchange={(v) => dlType = v} />
+          <MavDropdown value={dlType} options={[{value:'embed',label:'Embed'},{value:'json',label:'JSON'},{value:'native',label:'Native'}]} onchange={(v) => dlType = v} />
           <input type="hidden" name="type" value={dlType} />
         </label>
         <label class="a2-field"><span>Icon URL</span><input name="icon" type="url" value={editing?.icon ?? ''} placeholder="https://example.com/icon.svg" /></label>
@@ -131,6 +131,7 @@
   .a2-dl-row-meta { display: flex; gap: var(--a2-space-1); font-size: var(--a2-text-2xs); color: var(--a2-text-muted); flex-wrap: wrap; }
   .a2-dl-type-badge { padding: 1px 4px; background: var(--a2-surface-4); border-radius: var(--a2-radius-xs); text-transform: uppercase; color: var(--a2-cyan); }
   .a2-dl-type-badge[data-type="json"] { color: var(--a2-amber); }
+  .a2-dl-type-badge[data-type="native"] { color: var(--a2-amber); border: 1px solid var(--a2-amber-border); }
   .a2-dl-row-actions { display: flex; align-items: center; gap: var(--a2-space-1); flex-shrink: 0; }
   .a2-icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 1px solid var(--a2-border); border-radius: var(--a2-radius-sm); background: var(--a2-surface-3); color: var(--a2-text-muted); cursor: pointer; }
   .a2-icon-btn:hover { color: var(--a2-cyan); border-color: var(--a2-cyan-border); }

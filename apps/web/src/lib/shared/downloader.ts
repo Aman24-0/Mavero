@@ -66,19 +66,36 @@ export const MAVERO_DOWNLOADER_2_PROVIDER_ID = 'mavero-downloader-2';
 export const FOURK_DOWNLOADER_PROVIDER_ID = '4k-downloader';
 
 /**
- * Downloader capability type (20261007000000_download_provider_type.sql).
+ * The stable slug of the "One Click" provider (native downloader).
  *
- *   'embed' — the provider's resolved URL is an HTML page rendered inside a
- *             cross-origin iframe (the ORIGINAL downloader behavior).
- *   'json'  — the provider's resolved URL is a JSON API endpoint. Mavero
- *             fetches it SERVER-SIDE through /api/downloader/json (never
- *             iframed) and renders a generic inline download-link list.
+ * Backed by the streamrip.fun SERVER-SIDE scraper (no iframe, no captcha
+ * wall): the DownloadSheet recognizes type='native' providers and renders the
+ * OneClickDownload panel INLINE, which fetches /api/downloader/oneclick (the
+ * server-side scrape) instead of loading streamrip.fun in an iframe. The
+ * registry row is seeded with type 'native' (migration
+ * 20261222000000_oneclick_native_downloader.sql).
+ */
+export const ONE_CLICK_PROVIDER_SLUG = 'oneclick';
+
+/**
+ * Downloader capability type (20261007000000_download_provider_type.sql,
+ * extended 20261222000000_oneclick_native_downloader.sql).
  *
- * The two slug-special-cased providers (mavero-downloader → addon panel,
+ *   'embed'  — the provider's resolved URL is an HTML page rendered inside a
+ *              cross-origin iframe (the ORIGINAL downloader behavior).
+ *   'json'   — the provider's resolved URL is a JSON API endpoint. Mavero
+ *              fetches it SERVER-SIDE through /api/downloader/json (never
+ *              iframed) and renders a generic inline download-link list.
+ *   'native' — the provider is backed by a BUILT-IN server-side scraper
+ *              (no URL template, no iframe). 'oneclick' scrapes
+ *              streamrip.fun server-side through /api/downloader/oneclick
+ *              and renders the OneClickDownload panel inline.
+ *
+ * The slug-special-cased providers (mavero-downloader → addon panel,
  * 4k-downloader → FourKDownload panel) are checked BEFORE this type in the
  * DownloadSheet, so their rendering is unaffected by the column value.
  */
-export type DownloadProviderType = 'embed' | 'json';
+export type DownloadProviderType = 'embed' | 'json' | 'native';
 
 /**
  * Public downloader provider shape — exactly the fields the browser

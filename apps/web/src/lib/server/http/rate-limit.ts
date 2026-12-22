@@ -91,6 +91,15 @@ export const RATE_LIMIT_RULES = {
   downloaderTabs: { limit: 30, windowMs: 60_000 },
   downloader4k: { limit: 20, windowMs: 60_000 },
   downloaderJson: { limit: 20, windowMs: 60_000 },
+  // ONE CLICK (native downloader): the scrape endpoint counts ONLY cache
+  // misses (the endpoint checks the parsed-result cache BEFORE the rate
+  // limit — cache hits/stale serves never reach this bucket), so 20 per
+  // 10 MINUTES bounds the real upstream scrapes per identity. 10-min window
+  // per the task contract (matches the nxsha per-user convention).
+  downloaderOneClick: { limit: 20, windowMs: 600_000 },
+  // ONE CLICK resolve: one bounded upstream fetch (redirect-only) per row
+  // click; 30/min mirrors the downloaderAddon ceiling.
+  downloaderOneClickResolve: { limit: 30, windowMs: 60_000 },
   // FINAL TASK (unified Mavero Downloader): the merged source-list endpoint.
   // Same cost profile as the two tabs endpoints it composes; SEPARATE bucket
   // so the unified panel can never lock out the standalone panels (the
@@ -176,7 +185,7 @@ export type RateLimitBucketName = keyof typeof RATE_LIMIT_RULES;
 /** Hard cap on tracked buckets (bounded memory regardless of traffic). */
 export const MAX_TRACKED_BUCKETS = 10_000;
 
-const buckets = new Map<string, { count: number; windowStart: number }>();
+const buckets = new Map<string, { count: number; windowStart: number; windowMs: number }>();
 
 /** Test seam — clears every bucket. */
 export function resetRateLimitsForTests(): void {
@@ -184,11 +193,11 @@ export function resetRateLimitsForTests(): void {
 }
 
 function evictExpired(now: number): void {
-  // All current rules use 60s windows, so entries older than 60s cannot be
-  // active for any rule; if a future rule used a longer window this sweep
-  // would need the per-rule length. Kept simple + bounded.
+  // Window-aware sweep: each entry carries its OWN rule window (all legacy
+  // rules are 60s; downloaderOneClick is 600s), so a longer-window rule's
+  // bucket is never evicted before its window actually expires.
   for (const [key, entry] of buckets) {
-    if (now - entry.windowStart >= 60_000) buckets.delete(key);
+    if (now - entry.windowStart >= entry.windowMs) buckets.delete(key);
   }
 }
 
@@ -214,7 +223,7 @@ export function checkRateLimit(bucket: RateLimitBucketName, identity: string, no
 
   const entry = buckets.get(key);
   if (!entry || now - entry.windowStart >= rule.windowMs) {
-    buckets.set(key, { count: 1, windowStart: now });
+    buckets.set(key, { count: 1, windowStart: now, windowMs: rule.windowMs });
     return { allowed: true, retryAfterSeconds: 0, remaining: rule.limit - 1 };
   }
 

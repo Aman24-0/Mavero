@@ -58,8 +58,8 @@ export function invalidatePublicDownloadConfig(): void {
  * admin-only metadata, no created_at/updated_at).
  *
  * The `type` column is normalized defensively: the DB CHECK guarantees
- * 'embed' | 'json', but the generated Row type is a plain string — anything
- * unexpected degrades to 'embed' (the original, safest behavior).
+ * 'embed' | 'json' | 'native', but the generated Row type is a plain string —
+ * anything unexpected degrades to 'embed' (the original, safest behavior).
  */
 function toPublic(row: Database['public']['Tables']['download_providers']['Row']): PublicDownloadProvider {
   return {
@@ -75,7 +75,7 @@ function toPublic(row: Database['public']['Tables']['download_providers']['Row']
     supportsTv: row.supports_tv,
     movieUrlTemplate: row.movie_url_template,
     tvUrlTemplate: row.tv_url_template,
-    type: row.type === 'json' ? 'json' : 'embed',
+    type: row.type === 'native' ? 'native' : row.type === 'json' ? 'json' : 'embed',
   };
 }
 

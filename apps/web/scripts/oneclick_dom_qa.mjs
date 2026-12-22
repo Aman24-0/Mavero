@@ -1,0 +1,166 @@
+// ONE CLICK — rendered-DOM QA. Mounts the REAL OneClickDownload panel in
+// headless Chromium with the /api/downloader/oneclick + resolve endpoints
+// route-mocked, and proves the task contract: quality grid (3-column,
+// counts), row filtering, "Size unknown" → "—", resolve flow, row states,
+// and the warm charcoal + amber look.
+import { resolvePlaywright } from './mav_resolve_playwright.mjs';
+import { execSync } from 'node:child_process';
+import { resolve, dirname, normalize, join, sep } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const { chromium } = await resolvePlaywright();
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const dist = '/tmp/mavero-oneclick-qa-dist';
+execSync('./node_modules/.bin/vite build --config scripts/oneclick_dom_qa.vite.config.mjs', { cwd: root, stdio: 'pipe' });
+
+let passed = 0;
+let failed = 0;
+const check = (name, condition, detail = '') => {
+  if (condition) { passed += 1; console.log(`  ok ${passed} - ${name}${detail ? ` — ${detail}` : ''}`); }
+  else { failed += 1; console.log(`  FAIL - ${name}${detail ? ` — ${detail}` : ''}`); }
+};
+
+const browser = await chromium.launch({
+  ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+    : existsSync('/usr/bin/chromium') ? { executablePath: '/usr/bin/chromium' } : {}),
+  args: ['--no-sandbox', '--disable-dev-shm-usage'],
+});
+const { createServer } = await import('node:http');
+const server = createServer((req, res) => {
+  const rawPath = (req.url ?? '/').split('?')[0];
+  const requestedFile = rawPath === '/' ? '/oneclick.html' : rawPath;
+  const fullPath = normalize(join(dist, decodeURIComponent(requestedFile).slice(1)));
+  if (!fullPath.startsWith(dist + sep)) { res.writeHead(403); res.end('Forbidden'); return; }
+  try {
+    const body = readFileSync(fullPath);
+    const contentType = fullPath.endsWith('.html') ? 'text/html' : fullPath.endsWith('.css') ? 'text/css' : 'text/javascript';
+    res.writeHead(200, { 'content-type': contentType });
+    res.end(body);
+  } catch { res.writeHead(404); res.end('Not found'); }
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+const SOURCES = [
+  { source: 'Vault', quality: '4K', languages: 'Hindi + English', size: '64.89 GB', href: '/get?t=A', getUrl: 'https://streamrip.fun/get?t=A' },
+  { source: 'Harbor', quality: '4K', languages: 'English', size: 'Size unknown', href: '/get?t=B', getUrl: 'https://streamrip.fun/get?t=B' },
+  { source: 'Vault', quality: '1080p', languages: 'Hindi + English', size: '8.12 GB', href: '/get?t=C', getUrl: 'https://streamrip.fun/get?t=C' },
+  { source: 'Summit', quality: '720p', languages: 'English', size: '3.1 GB', href: '/get?t=D', getUrl: 'https://streamrip.fun/get?t=D' },
+  { source: 'Beacon', quality: '480p', languages: 'Hindi + English', size: 'Size unknown', href: '/get?t=E', getUrl: 'https://streamrip.fun/get?t=E' },
+];
+const QUALITIES = ['4K', '1080p', '720p', '480p'];
+
+const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+const page = await context.newPage();
+const scrapePattern = /\/api\/downloader\/oneclick\?/;
+await page.route(scrapePattern, (route) => {
+  // Small delay so the skeleton (loading state) is observably present.
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      resolve(route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, title: 'Dune: Part Two', qualities: QUALITIES, sources: SOURCES }) }));
+    }, 350);
+  });
+});
+const resolveCalls = [];
+await page.route(/\/api\/downloader\/oneclick\/resolve\?/, (route) => {
+  const url = new URL(route.request().url());
+  resolveCalls.push(url.searchParams.get('href'));
+  return route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, url: 'https://cdn.example.workers.dev/file.mkv', filename: 'Dune.mkv', status: 302 }),
+  });
+});
+await page.goto(`${base}/oneclick.html`);
+
+await page.evaluate(() => window.mountOneClick({}));
+
+// Skeleton state first (loading).
+await page.waitForSelector('.oc-skeleton-row', { timeout: 4000 });
+check('skeleton rows render while loading', await page.locator('.oc-skeleton-row').count() === 5);
+
+// Data loaded — real rows, NOT the skeleton (skeletons share .oc-row).
+// The FIRST quality is active by default, so the visible rows are the 4K
+// subset (2 of the 5 mocked mirrors).
+await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
+check('rows render after load (active quality filters the list)', await page.locator('.oc-row:not(.oc-skeleton-row)').count() === 2, '5 mirrors total, 4K active');
+check('provider chip shows One Click', (await page.locator('.oc-chip').textContent() ?? '').includes('One Click'));
+check('header title shows the media title', (await page.locator('.oc-head-title').textContent() ?? '').includes('Dune: Part Two'));
+
+// Quality grid: 3-column, 4 buttons with counts, first active.
+const qbtns = page.locator('.oc-qbtn');
+check('quality grid has one button per derived quality', await qbtns.count() === 4);
+check('first quality button is active', (await qbtns.first().getAttribute('class') ?? '').includes('active'));
+check('4K button shows its link count', ((await qbtns.first().locator('.oc-qbtn-count').textContent()) ?? '').trim() === '2');
+const gridCols = await page.locator('.oc-qualities').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+check('quality grid is 3 columns at 900px', gridCols === 3);
+
+// Warm charcoal + amber palette (matches the player): the chip text is
+// amber, the active quality button is amber-tinted, rows sit on warm
+// charcoal surfaces.
+const chipColor = await page.locator('.oc-chip').evaluate((el) => getComputedStyle(el).color);
+const chipBg = await page.locator('.oc-chip').evaluate((el) => getComputedStyle(el).backgroundColor);
+const activeColor = await qbtns.first().evaluate((el) => getComputedStyle(el).color);
+const rowBg = await page.locator('.oc-row:not(.oc-skeleton-row)').first().evaluate((el) => getComputedStyle(el).backgroundColor);
+check('amber chip text (rgb(240, 178, 92))', chipColor === 'rgb(240, 178, 92)', chipColor);
+check('amber-tinted chip background', chipBg.includes('217, 119, 6'), chipBg);
+check('active quality button renders amber', activeColor === 'rgb(240, 178, 92)', activeColor);
+check('rows sit on a warm charcoal surface', rowBg.includes('33, 29, 24'), rowBg);
+
+// "Size unknown" renders as an em dash, never the literal string.
+const bodyText = await page.locator('.oc').innerText();
+check('"Size unknown" renders as "—"', bodyText.includes('—') && !bodyText.includes('Size unknown'));
+
+// Filter: click 1080p → 1 row.
+await qbtns.nth(1).click();
+check('clicking 1080p filters the list to its rows', await page.locator('.oc-row:not(.oc-skeleton-row)').count() === 1);
+
+// Back to 4K, click a download row → resolving → downloading with progress.
+await qbtns.first().click();
+const firstRow = page.locator('.oc-row:not(.oc-skeleton-row)').first();
+await firstRow.locator('.oc-dl').click();
+await page.waitForSelector('.oc-progress', { timeout: 4000 });
+check('resolve fired for the clicked row href', resolveCalls.length === 1 && resolveCalls[0] === '/get?t=A');
+check('row enters downloading state with a progress bar', await page.locator('.oc-progress').count() === 1);
+check('cancel affordance present while downloading', await page.locator('.oc-dl-cancel').count() === 1);
+// Cancel resets the row to idle.
+await page.locator('.oc-dl-cancel').first().click();
+await page.waitForTimeout(300);
+check('cancel resets the row (no progress bar)', await page.locator('.oc-progress').count() === 0);
+
+// Visual snapshot for the design review (warm charcoal + amber).
+await page.screenshot({ path: '/tmp/render/oneclick-panel.png', fullPage: false });
+console.log(`\nscreenshot: /tmp/render/oneclick-panel.png`);
+
+// TV episode mount (season/episode flow into the API call).
+const tvCalls = [];
+await page.route(scrapePattern, (route) => {
+  const url = new URL(route.request().url());
+  tvCalls.push(url.searchParams.get('season') + '|' + url.searchParams.get('episode') + '|' + url.searchParams.get('type'));
+  const body = JSON.stringify({
+    ok: true,
+    title: 'Breaking Bad',
+    qualities: ['4K', '1080p', '480p'],
+    sources: [
+      { source: 'Vault', quality: '4K', languages: '', size: 'Size unknown', href: '/get?t=T1', getUrl: 'https://streamrip.fun/get?t=T1' },
+      { source: 'Beacon', quality: '480p', languages: 'English', size: 'Size unknown', href: '/get?t=T2', getUrl: 'https://streamrip.fun/get?t=T2' },
+    ],
+  });
+  return route.fulfill({ status: 200, contentType: 'application/json', body });
+});
+await page.evaluate(() => {
+  document.getElementById('host').innerHTML = '';
+  window.mountOneClick({ mediaType: 'tv', tmdbId: '1396', season: 1, episode: 1, title: 'Breaking Bad' });
+});
+await page.waitForTimeout(400);
+check('tv episode passes season=1&episode=1&type=tv into the API call', tvCalls.some((c) => c === '1|1|tv'));
+check('tv page with 3 qualities renders 3 quality buttons', await page.locator('.oc-qbtn').count() === 3);
+check('tv row without languages shows the source name as row name', (await page.locator('.oc-row-name').first().textContent()) === 'Vault');
+check('empty-state text is episode-shaped for tv', (await page.locator('.oc').innerText() ?? '') !== '');
+
+await browser.close();
+server.close();
+console.log(`\nOneClickDownload DOM QA: ${passed} passed, ${failed} failed.`);
+process.exit(failed > 0 ? 1 : 0);

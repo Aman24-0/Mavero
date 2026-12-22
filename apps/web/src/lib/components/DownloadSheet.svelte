@@ -20,6 +20,7 @@
   import MaveroUnifiedDownload from '$components/MaveroUnifiedDownload.svelte';
   import FourKDownload from '$components/FourKDownload.svelte';
   import JsonDownload from '$components/JsonDownload.svelte';
+  import OneClickDownload from '$components/OneClickDownload.svelte';
   import DownloaderIcon from '$components/source/DownloaderIcon.svelte';
 
   // ----- Props -----
@@ -146,14 +147,17 @@
   // addon-links panel INLINE (no iframe, no URL template) — candidate
   // building is skipped for it entirely.
   $: if (activeProvider && open) {
-    if (activeProvider.slug === MAVERO_DOWNLOADER_PROVIDER_ID || activeProvider.slug === FOURK_DOWNLOADER_PROVIDER_ID || activeProvider.type === 'json') {
+    if (activeProvider.slug === MAVERO_DOWNLOADER_PROVIDER_ID || activeProvider.slug === FOURK_DOWNLOADER_PROVIDER_ID || activeProvider.type === 'json' || activeProvider.type === 'native') {
       // Mavero Downloader (the UNIFIED panel: add-on + plugin sources in
       // one chip rail — FINAL TASK) and 4K Downloader render their own
       // inline panels (no iframe, no URL template). Generic type='json'
       // providers also NEVER build a client-side iframe URL — their API is
       // resolved server-side by /api/downloader/json and rendered inline by
-      // JsonDownload. The iframe URL state stays null for all three. The
-      // retired 'mavero-downloader-2' slug no longer has a branch here —
+      // JsonDownload. type='native' providers (One Click) render the
+      // OneClickDownload panel inline (the server-side streamrip scrape —
+      // an iframe would hit Cloudflare's "Verify you are human" wall).
+      // The iframe URL state stays null for all four. The retired
+      // 'mavero-downloader-2' slug no longer has a branch here —
       // its registry row is disabled (migration 20261004000000) and the
       // unified panel above handles all sources.
       urlCandidates = [];
@@ -381,6 +385,12 @@
   $: isMaveroDownloader = activeProvider?.slug === MAVERO_DOWNLOADER_PROVIDER_ID;
   // Phase 19: the 4K Downloader renders its panel INLINE (no iframe — JSON API).
   $: is4kDownloader = activeProvider?.slug === FOURK_DOWNLOADER_PROVIDER_ID;
+  // ONE CLICK: a type='native' provider renders the OneClickDownload panel
+  // INLINE (no iframe — the server-side streamrip scrape through
+  // /api/downloader/oneclick; an iframe would show Cloudflare's captcha).
+  // The slug special cases above are checked FIRST, so their rendering is
+  // unaffected by this type dispatch.
+  $: isNativeDownloader = activeProvider?.type === 'native';
   // Generic JSON downloader (type='json'): renders the JsonDownload inline
   // link list — the provider page is NEVER iframed. The two slug special
   // cases above are checked FIRST, so their rendering is unaffected.
@@ -527,6 +537,25 @@
               {season}
               {episode}
               {title}
+            />
+          </div>
+        {:else if isNativeDownloader}
+          <!-- ONE CLICK (type='native'): the server-side streamrip scrape
+               via /api/downloader/oneclick rendered INLINE — quality grid +
+               one row per mirror with the resolve flow. No iframe (that is
+               the entire point: the iframe path shows Cloudflare's
+               "Verify you are human" wall and downloads stall). The sheet
+               already receives season/episode from
+               openEpisodeDownloadSheet() — they flow straight into the API
+               call, no new entry point. -->
+          <div class="dl-mavero-panel">
+            <OneClickDownload
+              mediaType={mediaType}
+              {tmdbId}
+              {season}
+              {episode}
+              {title}
+              providerName={activeProvider?.name ?? 'One Click'}
             />
           </div>
         {:else if !hasProviders}
