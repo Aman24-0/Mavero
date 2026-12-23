@@ -45,7 +45,7 @@ ok(/\{overviewExpanded \? 'Show Less' : 'Show More'\}/.test(detailPage), 'I1: th
 ok(/const hasLongOverview = \$derived\(item\.description\.length > 280\);/.test(detailPage), 'I1: the 280-char Show More threshold is unchanged');
 // The hero still renders EVERYTHING else required in the first viewport.
 for (const el of ['poster-card', 'detail-eyebrow', 'detail-title', 'meta-row', 'genre-chips', 'primary-actions', 'secondary-actions']) {
-  ok(detailPage.includes(`class="${el}"`) || detailPage.includes(`class="${el} `) || new RegExp(`class="${el}[ ]`).test(detailPage), `I1: hero keeps .${el}`);
+  ok(detailPage.includes(`class="${el}"`) || detailPage.includes(`class="${el} `) || new RegExp(`class="${el}[ "]`).test(detailPage), `I1: hero keeps .${el}`);
 }
 ok(/class="back-btn" type="button" onclick=\{goBack\} aria-label="Go back"/.test(detailPage), 'I1: back navigation preserved in the hero');
 // Document order: the Overview heading must NOT be pulled into the hero —
