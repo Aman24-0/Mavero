@@ -39,6 +39,7 @@
   import { formatLocalDateTimeWithZone } from '$lib/shared/datetime';
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
+  import { splitM3uIntoChunks } from '$lib/shared/livetv-m3u';
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import MavDropdown from '$lib/components/admin2/MavDropdown.svelte';
     import AdminStatusBadge from '$lib/components/admin/AdminStatusBadge.svelte';
@@ -57,36 +58,18 @@
   let previewing = $state(false);
 
   // Chunked "Fetch & Save" — large playlists (e.g. akindi ~648 channels) that
-  // exceed the server fetch timeout. The BROWSER downloads the playlist, splits
-  // it into ~20-channel chunks, and POSTs each to the ingest-chunk endpoint.
-  // 2026-10 round 12: chunk size reduced from 50 to 20 to prevent DB timeouts.
+  // exceed the server ingest timeout. The INITIAL DOWNLOAD happens SERVER-SIDE
+  // now (2026-12-23): /api/admin/livetv/sources/fetch-playlist reads the
+  // source's registry URL, downloads it through the bounded SSRF-guarded
+  // fetcher with a browser-shaped header set, and returns it already split
+  // into ~20-channel chunks. The browser can NEVER do that fetch itself —
+  // playlist hosts like premiumplugx.live 403 non-browser clients and ANY
+  // foreign Origin (which a cross-origin browser fetch always carries), which
+  // is exactly the "Failed to fetch" the owner saw. The chunk UPLOAD below is
+  // unchanged: POST each chunk to ingest-chunk, continue on per-chunk failure,
+  // surface the totals. 2026-10 round 12: chunk size 20 to prevent DB timeouts.
   let chunkNotice = $state<{ kind: 'ok' | 'error'; message: string } | null>(null);
   let chunkSaving = $state<{ id: string; done: number; total: number } | null>(null);
-
-  function splitM3uIntoChunks(text: string, perChunk = 20): string[] {
-    const lines = text.split(/\r?\n/);
-    const firstExtinf = lines.findIndex((line) => line.startsWith('#EXTINF'));
-    const headerLines = (firstExtinf > 0 ? lines.slice(0, firstExtinf) : lines).filter((line) => line.startsWith('#'));
-    const header = headerLines.length > 0 ? headerLines.join('\n') : '#EXTM3U';
-    const body = firstExtinf >= 0 ? lines.slice(firstExtinf) : [];
-    const entries: string[] = [];
-    let current: string[] = [];
-    for (const line of body) {
-      if (line.startsWith('#EXTINF')) {
-        if (current.length) entries.push(current.join('\n'));
-        current = [line];
-      } else if (current.length) {
-        current.push(line);
-      }
-    }
-    if (current.length) entries.push(current.join('\n'));
-    if (entries.length === 0) return [];
-    const chunks: string[] = [];
-    for (let i = 0; i < entries.length; i += perChunk) {
-      chunks.push(`${header}\n${entries.slice(i, i + perChunk).join('\n')}`);
-    }
-    return chunks;
-  }
 
   // 2026-10 round 8 — Task 1: detect uploaded-file sources (no URL).
   // A source whose playlistUrl is empty or 'uploaded_file' was created
@@ -114,10 +97,22 @@
     chunkNotice = null;
     chunkSaving = { id: source.id, done: 0, total: 0 };
     try {
-      const playlistResponse = await fetch(playlistUrl, { headers: { accept: 'text/plain,*/*' } });
-      if (!playlistResponse.ok) throw new Error(`Playlist fetch failed (${playlistResponse.status}).`);
-      const chunks = splitM3uIntoChunks(await playlistResponse.text(), 20);
-      if (chunks.length === 0) throw new Error('The playlist had no channels.');
+      // SERVER-SIDE download (see the block comment above): the endpoint
+      // reads the registry URL, fetches it browser-shaped, and returns the
+      // playlist already chunked. A failure here is ACTIONABLE — the message
+      // carries the HTTP status + the host (e.g. "This playlist refused the
+      // request (HTTP 403 from https://premiumplugx.live)…"), never the
+      // browser's opaque "Failed to fetch".
+      const downloadResponse = await fetch('/api/admin/livetv/sources/fetch-playlist', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sourceId: source.id })
+      });
+      const downloadResult = (await downloadResponse.json().catch(() => null)) as { ok?: boolean; chunks?: string[]; count?: number; error?: { message?: string } } | null;
+      if (!downloadResponse.ok || !downloadResult?.ok || !Array.isArray(downloadResult.chunks)) {
+        throw new Error(downloadResult?.error?.message ?? 'The playlist could not be downloaded.');
+      }
+      const chunks = downloadResult.chunks;
       chunkSaving = { id: source.id, done: 0, total: chunks.length };
       let parsed = 0;
       let entryWrites = 0;
@@ -1002,7 +997,6 @@
   .a2-row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--a2-space-3); flex-wrap: wrap; margin-bottom: var(--a2-space-2); }
   .a2-h3 { margin: var(--a2-space-4) 0 var(--a2-space-2); font-size: var(--a2-text-md); font-weight: 600; color: var(--a2-text); }
   .a2-muted { color: var(--a2-text-muted); font-size: var(--a2-text-sm); line-height: 1.55; margin: 0 0 var(--a2-space-2); }
-
   .a2-chip-row { display: flex; flex-wrap: wrap; gap: var(--a2-space-2); margin-top: var(--a2-space-2); }
   .a2-chip {
     display: inline-flex; align-items: center;

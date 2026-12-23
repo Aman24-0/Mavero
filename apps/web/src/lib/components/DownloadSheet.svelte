@@ -65,6 +65,20 @@
   // previous neutral look through the var() fallbacks below.
   export let paletteStyle: string = '';
 
+  // ONE CLICK poster background (task 4): the sheet context ALREADY carries
+  // the title's artwork — the DetailPage forwards the page's palette style
+  // string, and since 2026-12-23 that string includes
+  // `--dp-artwork-url: <url>` (the palette's own identity: the backdrop/
+  // poster URL the palette was derived from). Parsing it here (not a new
+  // fetch, not a new parent prop) lets the native One Click panel render the
+  // title artwork as the sheet's background layer. Empty when there is no
+  // palette / the neutral fallback → the panel keeps the plain surface
+  // (graceful fallback). Other providers (iframe panels) never receive it.
+  function artworkUrlFromPaletteStyle(style: string): string {
+    const match = /(?:^|;)\s*--dp-artwork-url:\s*([^;]+)/.exec(style);
+    return match ? match[1].trim() : '';
+  }
+
   // ----- Internal state -----
   // The currently-selected provider (object, not just id) — recomputed when
   // the parent's id prop or the providers list changes. We track this
@@ -401,6 +415,9 @@
   // otherwise tv maps to series.
   $: maveroMediaType = contentType || (mediaType === 'tv' ? 'series' : 'movie');
   $: maveroContentId = contentId || `${maveroMediaType}-${tmdbId}`;
+  // ONE CLICK poster background (task 4): the artwork carried by the
+  // palette context (see artworkUrlFromPaletteStyle above).
+  $: artworkUrl = artworkUrlFromPaletteStyle(paletteStyle);
 </script>
 
 <svelte:window onkeydown={handleKeydown} onclick={handleWindowClick} />
@@ -556,6 +573,7 @@
               {episode}
               {title}
               providerName={activeProvider?.name ?? 'One Click'}
+              posterUrl={artworkUrl}
             />
           </div>
         {:else if !hasProviders}

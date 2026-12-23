@@ -58,6 +58,20 @@ export const LIVETV_FETCH_TIMEOUT_MS = 18_000;
 export const LIVETV_FETCH_MAX_BYTES = 8 * 1024 * 1024; // 8 MiB
 export const LIVETV_FETCH_MAX_REDIRECTS = 3;
 
+/**
+ * Desktop Chrome identity for source-configuration fetches (2026-12-23).
+ *
+ * LIVE EVIDENCE (premiumplugx.live/jiotv/playlist.php, host "railway-hikari"):
+ * the host 403s any NON-BROWSER client — a headerless fetch gets an HTML
+ * "Welcome to PremiumPlugX" wall — while the SAME request with a desktop
+ * Chrome UA answers 200 with the 919 KB M3U. A FOREIGN Origin/Referer is
+ * blocked too (403), so this fetcher sends NO Origin and pins the Referer to
+ * the playlist's OWN origin. Server-side (undici) never sends Origin by
+ * default — keeping it that way is part of the contract here.
+ */
+export const LIVETV_FETCH_USER_AGENT =
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 export type LivetvSourceFetchErrorKind =
         | 'invalid_url'
         | 'blocked_url'
@@ -331,10 +345,20 @@ async function fetchSourceDocument(rawUrl: string, deps: LivetvFetchDeps, mode: 
 
                 let response: Response | undefined;
                 for (let redirectCount = 0; ; redirectCount += 1) {
+                        // Browser-shaped headers on EVERY hop (see
+                        // LIVETV_FETCH_USER_AGENT: playlist hosts 403 non-browser
+                        // clients). The Referer is the CURRENT hop's own origin —
+                        // a foreign Referer/Origin is exactly what these hosts
+                        // reject, and undici never adds one by default.
                         response = await fetcher(currentUrl.toString(), {
                                 redirect: 'manual',
                                 signal: controller.signal,
-                                headers: { accept: mode === 'json' ? 'application/json' : mode === 'binary' ? 'application/gzip, application/x-gzip, application/xml, text/xml, application/octet-stream, */*' : 'application/json, text/plain, */*' }
+                                headers: {
+                                        'user-agent': LIVETV_FETCH_USER_AGENT,
+                                        accept: mode === 'json' ? 'application/json' : mode === 'binary' ? 'application/gzip, application/x-gzip, application/xml, text/xml, application/octet-stream, */*' : 'application/json, text/plain, */*',
+                                        'accept-language': 'en-US,en;q=0.9',
+                                        referer: `${currentUrl.origin}/`
+                                }
                         });
                         if (response.status < 300 || response.status >= 400) break;
                         const location = response.headers.get('location');

@@ -37,6 +37,14 @@
   export let episode: number | undefined = undefined;
   export let title = '';
   export let providerName = 'One Click';
+  // SHEET POSTER BACKGROUND (task 4): the ACTIVE title's artwork URL — the
+  // DetailPage already holds the resolved hero artwork (backdrop, poster as
+  // the graceful fallback) and forwards it through the DownloadSheet. NO new
+  // fetch happens here: the URL arrives ready and the browser loads the
+  // image through the plain CSS background layer below. Empty string → the
+  // layer is not rendered at all and the panel keeps the exact previous
+  // gradient/surface look (graceful fallback).
+  export let posterUrl = '';
 
   type OneClickRow = {
     source: string;
@@ -192,10 +200,23 @@
 </script>
 
 <div class="oc" aria-busy={loading}>
+  {#if posterUrl}
+    <!-- TITLE POSTER BACKGROUND (task 4): the artwork as the sheet's
+         background layer. TWO stacked layers so the blur hits the IMAGE
+         ONLY, never the scrim: .oc-bg carries the cover image with a slight
+         blur (negative inset so the blur fringe bleeds past the panel edge
+         and is clipped, no bright halo), .oc-scrim carries the dark
+         readability gradient on top. STATIC — no animation on either layer,
+         so prefers-reduced-motion has nothing to change. All interactive
+         content sits in .oc-content above them. -->
+    <div class="oc-bg" aria-hidden="true" style={`background-image:url('${posterUrl}')`}></div>
+    <div class="oc-scrim" aria-hidden="true"></div>
+  {/if}
+  <div class="oc-content">
   <div class="oc-head">
     <span class="oc-chip"><Zap size={12} /> {providerName || 'One Click'}</span>
     <span class="oc-head-title">{title || pageTitle}</span>
-    <span class="oc-head-count" aria-hidden="true">{sources.length ? `${sources.length} link{sources.length === 1 ? '' : 's'}` : ''}</span>
+    <span class="oc-head-count" aria-hidden="true">{sources.length} {sources.length === 1 ? 'link' : 'links'}</span>
   </div>
 
   {#if loading}
@@ -222,8 +243,12 @@
     </div>
   {:else}
     {#if qualities.length > 0}
-      <!-- QUALITY: 3-column button row built from the API's qualities[].
-           Two qualities → two buttons; the grid wraps and never breaks. -->
+      <!-- QUALITY: ONE flex row, high → low (the API derives + sorts the
+           qualities from the rows: 2160/4K → 1080p → 720p → 480p). EVERY
+           quality sits in the SAME row regardless of count (2/3/4) — each
+           button flexes to an equal share of the width instead of wrapping.
+           Narrow screens shrink font/padding; they never wrap and never
+           scroll horizontally. -->
       <div class="oc-qualities" role="group" aria-label="Quality filter">
         {#each qualities as quality (quality)}
           <button
@@ -292,13 +317,15 @@
       {/each}
     </div>
   {/if}
+  </div>
 </div>
 
 <style>
   .oc {
+    position: relative;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 8px;
     min-height: 200px;
     /* Warm charcoal + amber — matches the player's warning-badge amber. */
     --oc-amber: #f0b25c;
@@ -312,6 +339,37 @@
     --oc-ink-faint: rgba(242, 236, 226, 0.4);
     --oc-line: rgba(240, 178, 92, 0.14);
     color: var(--oc-ink);
+  }
+
+  /* TITLE POSTER BACKGROUND (task 4). Two stacked ABSOLUTE layers behind
+     the content. The image layer is oversized (negative inset) so the blur
+     fringe bleeds past the panel edges and is clipped by .oc's overflow:
+     hidden — no washed-out halo inside the panel. The scrim is the exact
+     task gradient (55% → 92% dark by 60% height) so every surface above
+     keeps its current readability. Neither layer animates, ever. */
+  .oc-bg {
+    position: absolute;
+    inset: -16px;
+    background-size: cover;
+    background-position: center;
+    filter: blur(10px);
+    z-index: 0;
+  }
+  .oc-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(10, 9, 8, 0.55), rgba(10, 9, 8, 0.92) 60%);
+    z-index: 0;
+  }
+  /* All interactive content rides above the background layers. */
+  .oc-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    flex: 1 1 auto;
   }
 
   /* Header: title + provider chip. */
@@ -328,12 +386,16 @@
   }
   .oc-head-count { margin-left: auto; flex: 0 0 auto; font-size: 0.56rem; font-weight: 700; color: var(--oc-ink-faint); }
 
-  /* QUALITY: 3-column grid that wraps — 2 qualities → 2 buttons. */
+  /* QUALITY: ONE flex row (task 2) — every quality shares the width evenly,
+     regardless of count (2/3/4). flex: 1 1 0 + min-width: 0 make the
+     buttons equal partners; labels never wrap. The old 3-column grid (and
+     its 480px → 2-column override that dropped a 3rd quality to a second
+     row) is gone. */
   .oc-qualities {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+    display: flex; gap: 8px;
   }
-  @media (max-width: 480px) { .oc-qualities { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .oc-qbtn {
+    flex: 1 1 0; min-width: 0;
     display: flex; align-items: center; justify-content: center; gap: 6px;
     padding: 8px 6px; border: 1px solid var(--oc-line); border-radius: var(--radius-sm, 10px);
     background: var(--oc-charcoal); color: var(--oc-ink-dim);
@@ -344,12 +406,19 @@
   .oc-qbtn.active {
     border-color: var(--oc-amber-border); background: var(--oc-amber-soft); color: var(--oc-amber);
   }
-  .oc-qbtn-label { letter-spacing: 0.02em; }
+  .oc-qbtn-label { letter-spacing: 0.02em; white-space: nowrap; }
   .oc-qbtn-count {
     padding: 1px 5px; border-radius: 999px; background: rgba(0, 0, 0, 0.28);
     color: var(--oc-ink-faint); font-size: 0.56rem; font-weight: 700; font-variant-numeric: tabular-nums;
   }
   .oc-qbtn.active .oc-qbtn-count { background: rgba(0, 0, 0, 0.4); color: var(--oc-amber); }
+  /* Four qualities must still fit ONE row on a 360px phone: shrink the
+     label font + padding (never wrap, never scroll horizontally). */
+  @media (max-width: 480px) {
+    .oc-qbtn { padding: 7px 4px; gap: 4px; font-size: 0.6rem; }
+    .oc-qbtn-label { letter-spacing: 0; }
+    .oc-qbtn-count { padding: 1px 4px; font-size: 0.52rem; }
+  }
 
   /* Rows. */
   .oc-list { display: flex; flex-direction: column; gap: 5px; flex: 1 1 auto; overflow-y: auto; scrollbar-width: thin; min-height: 0; }

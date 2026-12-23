@@ -225,7 +225,15 @@ export function parseOneClickHtml(html: string): { title: string; sources: OneCl
     // A card without a quality badge or a source name is not a download card.
     if (!quality || !source) continue;
     const languages = fieldByClass(inner, 'line-clamp-2') ?? '';
-    const size = fieldByClass(inner, 'text-white\\/40') ?? '';
+    // Size: verbatim upstream text, except the literal "Size unknown" —
+    // upstream writes that EXACT string (class text-white/40) when it has
+    // no size (verified live 2026-12-23, raw card: <span class="mt-0.5
+    // block text-xs text-white/40">Size unknown</span>). Normalized to ''
+    // HERE so the API never emits the literal upstream string; the UI's
+    // sizeText() renders empty (and, belt-and-braces, the literal too) as
+    // "—". A size we cannot know is never invented.
+    const sizeRaw = (fieldByClass(inner, 'text-white\\/40') ?? '').trim();
+    const size = /^size unknown$/i.test(sizeRaw) ? '' : sizeRaw;
     seenHref.add(href);
     sources.push({
       source,
@@ -496,6 +504,48 @@ export async function isOneClickProviderEnabled(client: SupabaseClient<Database>
 }
 
 // ============================================================
+// Third-party host PAGE fallback (task 6)
+// ============================================================
+
+/**
+ * Some mirrors resolve to third-party FILE HOSTS whose API endpoints reject
+ * hotlinking (pixeldrain answers {"value":"hotlink_detected"} on
+ * /api/file/<id>) while their PAGE works fine for a normal visitor. For the
+ * known hosts the resolver hands back the PAGE URL instead of the API URL —
+ * exactly what a visitor would open in a tab. This is NOT a bypass: no
+ * header spoofing, no cookie relay, no protection circumvention — the page
+ * is served to anyone with a browser. Unknown hosts keep today's behaviour
+ * (the resolved URL is returned unchanged).
+ */
+const ONCLICK_PAGE_FALLBACK_HOSTS: ReadonlyArray<{ suffix: string; pattern: RegExp; pageUrl: (id: string) => string }> = [
+  // pixeldrain (both the .com origin and its alternate domain): /api/file/<id>
+  // is the JSON API and refuses hotlinks; /u/<id> is the public file page.
+  { suffix: 'pixeldrain.com', pattern: /^\/api\/file\/([A-Za-z0-9]+)\/?(?:[?#].*)?$/, pageUrl: (id) => `https://pixeldrain.com/u/${id}` },
+  { suffix: 'pixeldrain.dev', pattern: /^\/api\/file\/([A-Za-z0-9]+)\/?(?:[?#].*)?$/, pageUrl: (id) => `https://pixeldrain.com/u/${id}` },
+];
+
+/**
+ * If the resolved URL is a KNOWN host's hotlink-guarded API endpoint, return
+ * the public PAGE url a normal visitor would use. Otherwise return the input
+ * unchanged (unknown hosts keep today's behaviour).
+ */
+function pageFallbackForResolvedUrl(resolvedUrl: string): string {
+  try {
+    const parsed = new URL(resolvedUrl);
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    for (const mapped of ONCLICK_PAGE_FALLBACK_HOSTS) {
+      if (host !== mapped.suffix && !host.endsWith(`.${mapped.suffix}`)) continue;
+      const id = mapped.pattern.exec(parsed.pathname);
+      if (id) return mapped.pageUrl(id[1]);
+    }
+  } catch {
+    // Not a URL — keep the input (unreachable: resolveOneClickHref only
+    // passes validated absolute http(s) URLs).
+  }
+  return resolvedUrl;
+}
+
+// ============================================================
 // /get?t=… resolver (redirect-only — never proxies the file)
 // ============================================================
 
@@ -592,13 +642,17 @@ export async function resolveOneClickHref(href: string, deps: OneClickFetchDeps 
         return { ok: false, reason: 'no-redirect' };
       }
       if (!/^https?:\/\//i.test(resolved)) return { ok: false, reason: 'no-redirect' };
+      // Task 6 — hotlink-guarded file hosts: hand back the PAGE a normal
+      // visitor would open (e.g. pixeldrain /api/file/<id> → /u/<id>). The
+      // filename hint still comes from the ORIGINAL resolved URL.
+      const pageUrl = pageFallbackForResolvedUrl(resolved);
       const filename = filenameFromUrl(resolved);
       if (resolveCache.size >= ONECLICK_RESOLVE_CACHE_MAX) {
         const firstKey = resolveCache.keys().next().value;
         if (firstKey) resolveCache.delete(firstKey);
       }
-      resolveCache.set(key, { url: resolved, filename, storedAt: Date.now() });
-      return { ok: true, url: resolved, filename, status, cache: 'miss' };
+      resolveCache.set(key, { url: pageUrl, filename, storedAt: Date.now() });
+      return { ok: true, url: pageUrl, filename, status, cache: 'miss' };
     }
 
     if (status === 200) {

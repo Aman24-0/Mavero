@@ -254,7 +254,15 @@ export function buildPaletteStyle(palette: DetailPalette): string {
     // render INSIDE the page's palette scope but carry their own two-slot
     // accent system (the downloader sheet's add-on vs plugin tabs).
     `--dp-accent-2: ${palette.accent2}`,
-    `--dp-accent-2-soft: ${palette.accent2Soft}`
+    `--dp-accent-2-soft: ${palette.accent2Soft}`,
+    // ONE CLICK sheet background (2026-12-23): the palette's own identity IS
+    // the title artwork URL this palette was derived from (key = backdrop/
+    // poster URL). Emitting it as a custom property lets consumers INSIDE the
+    // palette scope (the DownloadSheet → OneClick panel) reuse the artwork as
+    // a background WITHOUT any new prop plumbing or fetch. Emitted only when
+    // a real artwork was sampled — the neutral fallback (key: '') keeps the
+    // plain surface.
+    ...(palette.key ? [`--dp-artwork-url: ${palette.key}`] : [])
   ].join('; ');
 }
 
