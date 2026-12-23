@@ -89,13 +89,13 @@ check('rows render after load (active quality filters the list)', await page.loc
 check('provider chip shows One Click', (await page.locator('.oc-chip').textContent() ?? '').includes('One Click'));
 check('header title shows the media title', (await page.locator('.oc-head-title').textContent() ?? '').includes('Dune: Part Two'));
 
-// Quality grid: 3-column, 4 buttons with counts, first active.
+// Quality row: one flex row, 4 buttons with counts, first active.
 const qbtns = page.locator('.oc-qbtn');
 check('quality grid has one button per derived quality', await qbtns.count() === 4);
 check('first quality button is active', (await qbtns.first().getAttribute('class') ?? '').includes('active'));
 check('4K button shows its link count', ((await qbtns.first().locator('.oc-qbtn-count').textContent()) ?? '').trim() === '2');
-const gridCols = await page.locator('.oc-qualities').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
-check('quality grid is 3 columns at 900px', gridCols === 3);
+const rowDisplay = await page.locator('.oc-qualities').evaluate((el) => getComputedStyle(el).display);
+check('quality row renders as a single flex row at 900px', rowDisplay === 'flex');
 
 // Warm charcoal + amber palette (matches the player): the chip text is
 // amber, the active quality button is amber-tinted, rows sit on warm
@@ -159,6 +159,90 @@ check('tv episode passes season=1&episode=1&type=tv into the API call', tvCalls.
 check('tv page with 3 qualities renders 3 quality buttons', await page.locator('.oc-qbtn').count() === 3);
 check('tv row without languages shows the source name as row name', (await page.locator('.oc-row-name').first().textContent()) === 'Vault');
 check('empty-state text is episode-shaped for tv', (await page.locator('.oc').innerText() ?? '') !== '');
+
+// ============================================================
+// UI POLISH QA (2026-12-23 task):
+//   1. header count reads "5 links" / "1 link" (never raw `link{…}` text)
+//   2. quality buttons: ONE flex row, high → low, at 900px AND 360px for
+//      the 2/3/4-quality cases (no wrap, no horizontal scroll)
+//   4. poster background layer + scrim when posterUrl is passed; clean
+//      fallback (no layers) without it
+// ============================================================
+
+const remount = async (props) => {
+  await page.evaluate(() => {
+    document.getElementById('host').innerHTML = '';
+  });
+  await page.evaluate((mountProps) => window.mountOneClick(mountProps), props ?? {});
+};
+
+const QUALITIES_FULL = ['4K', '1080p', '720p', '480p'];
+const FULL_PAYLOAD = { ok: true, title: 'Dune: Part Two', qualities: QUALITIES_FULL, sources: SOURCES };
+const mockScrape = (payload) => page.route(scrapePattern, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) }));
+
+const rowTops = () => page.locator('.oc-qbtn').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+
+// 1 — header count text: remount the FULL 5-source payload first (the tv
+// mount above left 2 sources in the header).
+await mockScrape(FULL_PAYLOAD);
+await remount({});
+await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
+check('header reads "5 links"', ((await page.locator('.oc-head-count').textContent()) ?? '').trim() === '5 links');
+const qrow = page.locator('.oc-qualities');
+check('quality row uses flex (not the wrapping grid)', (await qrow.evaluate((el) => getComputedStyle(el).display)) === 'flex');
+const qTops = await rowTops();
+check('4 quality buttons sit on ONE row at 900px', new Set(qTops).size === 1, `tops=${JSON.stringify(qTops)}`);
+const qLabels = await page.locator('.oc-qbtn-label').allTextContents();
+check('quality row is ordered high → low', JSON.stringify(qLabels) === JSON.stringify(QUALITIES_FULL), JSON.stringify(qLabels));
+const qWidths = await page.locator('.oc-qbtn').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
+check('quality buttons share the width evenly (±2px)', Math.max(...qWidths) - Math.min(...qWidths) <= 2, JSON.stringify(qWidths));
+check('count badge stays inside each button', await qbtns.first().locator('.oc-qbtn-count').count() === 1);
+
+// 2 — narrow phone: 4 / 3 / 2 qualities each on ONE row at 360px, no overflow.
+await page.setViewportSize({ width: 360, height: 700 });
+await page.waitForTimeout(150);
+const tops360four = await rowTops();
+check('4 qualities: ONE row at 360px', new Set(tops360four).size === 1, `tops=${JSON.stringify(tops360four)}`);
+const fit360 = await qrow.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+check('4 qualities: no horizontal overflow at 360px', fit360.scroll <= fit360.client, JSON.stringify(fit360));
+
+await mockScrape({ ok: true, title: 'Three-Quality Title', qualities: ['4K', '1080p', '480p'], sources: [SOURCES[0], SOURCES[2], SOURCES[4]] });
+await remount({});
+await page.waitForSelector('.oc-qbtn', { timeout: 5000 });
+const tops360three = await rowTops();
+check('3 qualities: ONE row at 360px', new Set(tops360three).size === 1, `tops=${JSON.stringify(tops360three)}`);
+
+await mockScrape({ ok: true, title: 'Two-Quality Title', qualities: ['1080p', '480p'], sources: [SOURCES[2], SOURCES[4]] });
+await remount({});
+await page.waitForSelector('.oc-qbtn', { timeout: 5000 });
+const tops360two = await rowTops();
+check('2 qualities: ONE row at 360px', new Set(tops360two).size === 1, `tops=${JSON.stringify(tops360two)}`);
+await page.setViewportSize({ width: 900, height: 700 });
+
+// 1 — singular: exactly one source → "1 link".
+await mockScrape({ ok: true, title: 'Single-Link Title', qualities: ['4K'], sources: [SOURCES[0]] });
+await remount({});
+await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
+check('header reads "1 link"', ((await page.locator('.oc-head-count').textContent()) ?? '').trim() === '1 link');
+
+// 4 — poster background: layers render with the artwork, scrim gradient on
+// top, content above; and the no-poster fallback keeps the plain surface.
+await mockScrape(FULL_PAYLOAD);
+await remount({ posterUrl: 'https://image.tmdb.org/t/p/w780/dune-poster.jpg' });
+await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
+check('poster layer renders with the artwork URL', ((await page.locator('.oc-bg').getAttribute('style')) ?? '').includes('dune-poster.jpg'));
+const bgStyle = await page.locator('.oc-bg').evaluate((el) => { const s = getComputedStyle(el); return { size: s.backgroundSize, pos: s.backgroundPosition, filter: s.filter }; });
+check('poster layer covers, centred, blurred', bgStyle.size === 'cover' && (bgStyle.pos.includes('center') || bgStyle.pos.includes('50%')) && bgStyle.filter.startsWith('blur('), JSON.stringify(bgStyle));
+const scrimImage = await page.locator('.oc-scrim').evaluate((el) => getComputedStyle(el).backgroundImage);
+check('scrim is the dark readability gradient (0.55 → 0.92)', scrimImage.includes('0.55') && scrimImage.includes('0.92'), scrimImage);
+const contentZ = await page.locator('.oc-content').evaluate((el) => getComputedStyle(el).zIndex);
+check('interactive content rides above the background layers', contentZ === '1' || contentZ === 'auto' && (await page.locator('.oc-content').evaluate((el) => el.getBoundingClientRect().width)) > 0, `z-index=${contentZ}`);
+check('poster layers are static (no animation)', (await page.locator('.oc-bg').evaluate((el) => getComputedStyle(el).animationName)) === 'none');
+
+// 4 — fallback: without posterUrl no background layers render at all.
+await remount({});
+await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
+check('no-poster fallback: no background layers', (await page.locator('.oc-bg').count()) === 0 && (await page.locator('.oc-scrim').count()) === 0);
 
 await browser.close();
 server.close();
