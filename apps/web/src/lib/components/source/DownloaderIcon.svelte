@@ -22,18 +22,32 @@
    * icon URLs. Most configs already do. If CSP is restrictive, the
    * `onerror` fallback ensures the UI still renders.
    */
-  import { Download } from 'lucide-svelte';
+  import { Download, MousePointerClick } from 'lucide-svelte';
   import { isValidIconUrl } from '$lib/shared/icon-url';
 
   let {
     icon = null as string | null,
+    slug = null as string | null,
     size = 20,
     alt = 'Provider icon',
   }: {
     icon?: string | null;
+    /** Provider slug — used ONLY to pick a better fallback icon when `icon` is
+     *  null/invalid. A stored icon URL always wins. */
+    slug?: string | null;
     size?: number;
     alt?: string;
   } = $props();
+
+  /**
+   * Slug → lucide fallback. Providers created without an icon URL used to all
+   * render the generic Download arrow; a provider whose identity is obvious
+   * gets a matching glyph instead. Never replaces a stored icon.
+   */
+  const SLUG_FALLBACKS: Record<string, typeof Download> = {
+    oneclick: MousePointerClick,
+  };
+
 
   // Track whether the image failed to load. If so, render the fallback.
   let failed = $state(false);
@@ -46,6 +60,7 @@
   });
 
   const isValid = $derived(isValidIconUrl(icon));
+  const FallbackIcon = $derived((slug ? SLUG_FALLBACKS[slug] : undefined) ?? Download);
 </script>
 
 {#if icon && isValid && !failed}
@@ -60,7 +75,7 @@
     onerror={() => { failed = true; }}
   />
 {:else}
-  <span class="downloader-icon-fallback"><Download {size} aria-hidden="true" /></span>
+  <span class="downloader-icon-fallback"><FallbackIcon {size} aria-hidden="true" /></span>
 {/if}
 
 <style>

@@ -42,7 +42,7 @@
         {#each data.providers as p (p.id)}
           <div class="a2-dl-row" data-enabled={p.enabled}>
             <div class="a2-dl-row-main">
-              <span class="a2-dl-row-icon"><DownloaderIcon icon={p.icon} size={20} /></span>
+              <span class="a2-dl-row-icon"><DownloaderIcon icon={p.icon} slug={p.slug} size={20} /></span>
               <div class="a2-dl-row-info">
                 <div class="a2-dl-row-name">{p.name} {#if p.is_default}<span class="a2-dl-default-badge">DEFAULT</span>{/if}</div>
                 <div class="a2-dl-row-meta">

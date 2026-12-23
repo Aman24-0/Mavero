@@ -433,6 +433,13 @@
       tabindex="-1"
       bind:this={sheetElement}
     >
+      <!-- 2026-12-23 — the title's own artwork now covers the WHOLE sheet
+           (header, quality row, list, footer), not just the native panel.
+           Static layers: the list scrolls over them. No poster → no layer. -->
+      {#if isNativeDownloader && artworkUrl}
+        <div class="dl-artwork" style="background-image: url('{artworkUrl}')" aria-hidden="true"></div>
+        <div class="dl-artwork-scrim" aria-hidden="true"></div>
+      {/if}
       <div class="dl-handle" aria-hidden="true"></div>
 
       <header class="dl-header">
@@ -452,7 +459,7 @@
                 aria-expanded={dropdownOpen}
               >
                 {#if activeProvider?.icon}
-                  <span class="dl-dropdown-icon"><DownloaderIcon icon={activeProvider.icon} size={14} /></span>
+                  <span class="dl-dropdown-icon"><DownloaderIcon icon={activeProvider.icon} slug={activeProvider.slug} size={14} /></span>
                 {/if}
                 <span class="dl-dropdown-label">{activeProvider?.name ?? 'Select'}</span>
                 <ChevronDown size={14} />
@@ -470,7 +477,7 @@
                         onclick={() => chooseProvider(provider)}
                       >
                         {#if provider.icon}
-                          <span class="dl-item-icon"><DownloaderIcon icon={provider.icon} size={14} /></span>
+                          <span class="dl-item-icon"><DownloaderIcon icon={provider.icon} slug={provider.slug} size={14} /></span>
                         {/if}
                         <span class="dl-item-name">{provider.name}</span>
                         {#if provider.isDefault}
@@ -573,7 +580,6 @@
               {episode}
               {title}
               providerName={activeProvider?.name ?? 'One Click'}
-              posterUrl={artworkUrl}
             />
           </div>
         {:else if !hasProviders}
@@ -783,6 +789,26 @@
     cursor: default;
     animation: dl-fade 200ms var(--ease-out, cubic-bezier(.22, 1, .36, 1));
   }
+  /* Sheet-wide artwork (native providers only). Negative inset hides the
+     blur's soft edge behind the sheet's overflow:hidden. */
+  .dl-artwork {
+    position: absolute;
+    inset: -16px;
+    background-size: cover;
+    background-position: center;
+    filter: blur(10px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .dl-artwork-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(10, 9, 8, 0.55), rgba(10, 9, 8, 0.92) 60%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .dl-sheet > :not(.dl-artwork):not(.dl-artwork-scrim) { position: relative; z-index: 1; }
+
   .dl-sheet {
     position: relative;
     width: min(100%, 980px);

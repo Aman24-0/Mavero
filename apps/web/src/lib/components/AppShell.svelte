@@ -22,10 +22,19 @@
   // mobile bottom nav. Fail-open: a fetch failure keeps the link visible
   // (the /live-tv SSR guard is the authoritative gate; the navbar hide is
   // defense-in-depth — never the sole enforcement).
-  let liveTvAvailable = $state(true);
+  //
+  // 2026-12-23 — NO OPTIMISTIC VISIBLE. Both flags used to start `true`, so the
+  // Live TV entry painted on the first frame and vanished once the availability
+  // fetch resolved ("1 second flash"), and stayed visible forever if that fetch
+  // hung. Now the state starts UNRESOLVED and the entry is simply not rendered
+  // until the request settles — it appears fully formed, or never.
+  let livetvResolved = $state(false);
+  let liveTvAvailable = $state(false);
   // Admin nav toggle (from /api/livetv/availability). FALSE hides Live TV from
   // guests/standard users; admins ALWAYS see it (isAdmin prop).
-  let livetvNavVisible = $state(true);
+  let livetvNavVisible = $state(false);
+  /** Render the Live TV entry only once the probe has settled. */
+  const livetvNavShown = $derived(livetvResolved && liveTvAvailable && (isAdmin || livetvNavVisible));
   $effect(() => {
     if (typeof window === 'undefined') return;
     let cancelled = false;
@@ -42,13 +51,17 @@
             }
             if (body && typeof body === 'object' && 'navVisible' in body && typeof (body as { navVisible: unknown }).navVisible === 'boolean') {
               if (!cancelled) livetvNavVisible = (body as { navVisible: boolean }).navVisible;
+              if (!cancelled) livetvResolved = true;
             }
           }
         } finally {
           clearTimeout(timer);
         }
       } catch {
-        // Fail-open: keep the link visible (the route guard is the authority).
+        // Fail-open — but only AFTER the request settles (never optimistically):
+        // a failed/timed-out probe keeps the link visible; the /live-tv route
+        // guard remains the authority.
+        if (!cancelled) { liveTvAvailable = true; livetvNavVisible = true; livetvResolved = true; }
       }
     })();
     return () => { cancelled = true; };
@@ -104,7 +117,7 @@
    */
   const primaryLinks = $derived([
     { label: 'Upcoming', href: '/upcoming', key: '/upcoming', icon: CalendarClock },
-    ...((liveTvAvailable && (isAdmin || livetvNavVisible)) ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : []),
+    ...(livetvNavShown ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : []),
     { label: 'Discover', href: '/discover', key: '/discover', icon: Compass },
     { label: 'Search', href: '/search', key: '/search', icon: Search }
   ]);
@@ -125,7 +138,7 @@
     { label: 'Movies', href: '/movies', key: '/movies', icon: Film },
     { label: 'TV Shows', href: '/tv-shows', key: '/tv-shows', icon: Tv },
     { label: 'Anime', href: '/anime', key: '/anime', icon: Sparkles },
-    ...((liveTvAvailable && (isAdmin || livetvNavVisible)) ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : [])
+    ...(livetvNavShown ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : [])
   ]);
   const accountLinks = [
     { label: 'Library', href: '/library', key: '/library', icon: Bookmark },

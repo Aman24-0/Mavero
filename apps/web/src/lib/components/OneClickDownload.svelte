@@ -44,7 +44,6 @@
   // image through the plain CSS background layer below. Empty string → the
   // layer is not rendered at all and the panel keeps the exact previous
   // gradient/surface look (graceful fallback).
-  export let posterUrl = '';
 
   type OneClickRow = {
     source: string;
@@ -200,18 +199,6 @@
 </script>
 
 <div class="oc" aria-busy={loading}>
-  {#if posterUrl}
-    <!-- TITLE POSTER BACKGROUND (task 4): the artwork as the sheet's
-         background layer. TWO stacked layers so the blur hits the IMAGE
-         ONLY, never the scrim: .oc-bg carries the cover image with a slight
-         blur (negative inset so the blur fringe bleeds past the panel edge
-         and is clipped, no bright halo), .oc-scrim carries the dark
-         readability gradient on top. STATIC — no animation on either layer,
-         so prefers-reduced-motion has nothing to change. All interactive
-         content sits in .oc-content above them. -->
-    <div class="oc-bg" aria-hidden="true" style={`background-image:url('${posterUrl}')`}></div>
-    <div class="oc-scrim" aria-hidden="true"></div>
-  {/if}
   <div class="oc-content">
   <div class="oc-head">
     <span class="oc-chip"><Zap size={12} /> {providerName || 'One Click'}</span>
@@ -328,16 +315,19 @@
     flex-direction: column;
     min-height: 200px;
     /* Warm charcoal + amber — matches the player's warning-badge amber. */
-    --oc-amber: #f0b25c;
-    --oc-amber-strong: #d97706;
-    --oc-amber-soft: rgba(217, 119, 6, 0.16);
-    --oc-amber-border: rgba(240, 178, 92, 0.32);
+    /* Title palette first (--dp-* come from the detail page's artwork palette,
+       applied by DownloadSheet on .dl-layer). The amber values are only the
+       fallback for a title with no palette. */
+    --oc-amber: var(--dp-accent, #f0b25c);
+    --oc-amber-strong: var(--dp-accent, #d97706);
+    --oc-amber-soft: var(--dp-accent-soft, rgba(217, 119, 6, 0.16));
+    --oc-amber-border: var(--dp-accent-border, rgba(240, 178, 92, 0.32));
     --oc-charcoal: rgba(33, 29, 24, 0.6);
     --oc-charcoal-deep: rgba(24, 21, 17, 0.72);
     --oc-ink: #f2ece2;
     --oc-ink-dim: rgba(242, 236, 226, 0.62);
     --oc-ink-faint: rgba(242, 236, 226, 0.4);
-    --oc-line: rgba(240, 178, 92, 0.14);
+    --oc-line: var(--dp-accent-border, rgba(240, 178, 92, 0.14));
     color: var(--oc-ink);
   }
 
@@ -347,20 +337,6 @@
      hidden — no washed-out halo inside the panel. The scrim is the exact
      task gradient (55% → 92% dark by 60% height) so every surface above
      keeps its current readability. Neither layer animates, ever. */
-  .oc-bg {
-    position: absolute;
-    inset: -16px;
-    background-size: cover;
-    background-position: center;
-    filter: blur(10px);
-    z-index: 0;
-  }
-  .oc-scrim {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgba(10, 9, 8, 0.55), rgba(10, 9, 8, 0.92) 60%);
-    z-index: 0;
-  }
   /* All interactive content rides above the background layers. */
   .oc-content {
     position: relative;
