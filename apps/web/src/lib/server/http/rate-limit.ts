@@ -135,6 +135,12 @@ export const RATE_LIMIT_RULES = {
   // Dry-run preview: one bounded upstream fetch, zero writes. Slightly
   // looser than refresh (it is the adapter validation surface) but bounded.
   livetvAdminPreview: { limit: 12, windowMs: 60_000 },
+  // Admin server-side playlist download ("Fetch & Save" front half,
+  // 2026-12-23): one bounded upstream fetch per call, zero writes — the
+  // client then uploads the returned chunks through livetvIngestChunk.
+  // Same budget class as preview (slightly tighter than refresh since a
+  // retry storm against a hostile playlist host must stay bounded).
+  livetvAdminFetchPlaylist: { limit: 10, windowMs: 60_000 },
   // Unified Live TV Phase 3 — admin EPG guide refresh. A guide refresh
   // fetches a (potentially large, gzip) XMLTV document and writes bounded
   // programme batches — a heavier upstream+DB budget than a playlist
