@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { X, ExternalLink, ChevronDown, AlertTriangle, Loader2, CalendarClock, Info, ArrowLeftRight, RotateCw } from 'lucide-svelte';
   import {
     filterProvidersByMediaType,
@@ -90,6 +90,14 @@
   let sheetElement: HTMLDivElement | null = null;
   let previouslyFocused: HTMLElement | null = null;
   let dropdownOpen = false;
+  // 2026-12-23 PAINT-ORDER FIX — the menu is a PORTAL (a direct child of
+  // .dl-layer, sibling of .dl-sheet). Its viewport-fixed position is computed
+  // from the trigger's bounding rect; see positionDropdown() + the
+  // .dl-dropdown-menu rule for the full stacking-context rationale.
+  let dropdownTriggerEl: HTMLButtonElement | null = null;
+  let dropdownMenuEl: HTMLUListElement | null = null;
+  let dropdownStyle = '';
+  let dropdownPositioned = false;
 
   // Cineverse alternate-URL state. When the active provider has a
   // year-suffixed alternate URL candidate, we surface a "Try with year"
@@ -259,6 +267,8 @@
       restoreBodyScroll();
       restoreFocus();
       dropdownOpen = false;
+      dropdownPositioned = false;
+      dropdownStyle = '';
       // Phase F §5 — reset the embedded-overlay state on CLOSE. The
       // reactive iframe block (above) handles iframe-state reset, but
       // the embedded overlay is only mutated by user-triggered
@@ -287,7 +297,7 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       if (dropdownOpen) {
-        dropdownOpen = false;
+        closeDropdown(true);
         return;
       }
       onClose();
@@ -348,13 +358,95 @@
   }
 
   // ----- Provider dropdown -----
-  function toggleDropdown() {
-    dropdownOpen = !dropdownOpen;
+  // 2026-12-23 PAINT-ORDER FIX. The menu used to live inside .dl-header.
+  // Both .dl-header and .dl-body are `position: relative; z-index: 1`
+  // (pinned by the `.dl-sheet > :not(.dl-artwork):not(.dl-artwork-scrim)`
+  // rule — specificity 0-3-0, which BEATS any z-index declared on
+  // .dl-header itself), and .dl-body is a LATER sibling. With equal
+  // stacking levels the whole body subtree paints ON TOP of the whole
+  // header subtree, and no z-index on the menu (40) could escape the
+  // header's stacking context. Measured with headless Chromium: the open
+  // menu painted BEHIND the quality buttons and link rows, and taps on
+  // menu items were intercepted by body content (the owner's phone repro).
+  //
+  // Fix: the menu renders as a PORTAL — a direct child of .dl-layer (the
+  // sheet's top layer), `position: fixed`, coordinates measured from the
+  // trigger's bounding rect. There it sits above the sheet body AND
+  // outside the sheet's overflow: hidden clipping entirely.
+  const DROPDOWN_EDGE = 8; // px kept clear of the viewport edges
+  const DROPDOWN_GAP = 6;  // px between the trigger and the menu
+
+  function positionDropdown(): void {
+    if (!dropdownOpen) return;
+    const trigger = dropdownTriggerEl;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const menuW = dropdownMenuEl?.offsetWidth ?? 220;
+    const menuH = dropdownMenuEl?.offsetHeight ?? 0;
+
+    // Horizontal: right-align to the trigger, clamped into the viewport.
+    // On a 360px phone the clamp pulls the menu off the right edge instead
+    // of overflowing (left-aligned within the 8px margins).
+    let left = rect.right - menuW;
+    const maxLeft = vw - DROPDOWN_EDGE - menuW;
+    if (left > maxLeft) left = maxLeft;
+    if (left < DROPDOWN_EDGE) left = DROPDOWN_EDGE;
+
+    // Vertical: prefer below the trigger; flip above when the menu would
+    // overflow the viewport bottom (clamped as a last resort).
+    let top = rect.bottom + DROPDOWN_GAP;
+    if (menuH > 0 && top + menuH > vh - DROPDOWN_EDGE) {
+      const above = rect.top - DROPDOWN_GAP - menuH;
+      top = above >= DROPDOWN_EDGE ? above : Math.max(DROPDOWN_EDGE, vh - DROPDOWN_EDGE - menuH);
+    }
+
+    dropdownStyle = `top: ${Math.round(top)}px; left: ${Math.round(left)}px;`;
+  }
+
+  async function openDropdown(): Promise<void> {
+    dropdownOpen = true;
+    dropdownPositioned = false;
+    // Wait for the menu to mount so its real box is measurable, then place
+    // it. It stays visibility:hidden until positioned (no first-frame jump).
+    await tick();
+    positionDropdown();
+    dropdownPositioned = true;
+    // Fonts/layout can still settle right after the first paint.
+    requestAnimationFrame(positionDropdown);
+  }
+
+  function closeDropdown(refocusTrigger: boolean): void {
+    if (!dropdownOpen) return;
+    dropdownOpen = false;
+    dropdownPositioned = false;
+    if (refocusTrigger) dropdownTriggerEl?.focus();
+  }
+
+  function toggleDropdown(): void {
+    if (dropdownOpen) closeDropdown(false);
+    else void openDropdown();
+  }
+
+  // Keep the menu anchored while it is open: viewport resizes, device
+  // rotation, and ANY scroll (capture-phase, so the body panel's scroller
+  // is covered too) re-measure the trigger and re-place the menu.
+  $: if (typeof window !== 'undefined') {
+    if (dropdownOpen) {
+      window.addEventListener('resize', positionDropdown);
+      window.addEventListener('orientationchange', positionDropdown);
+      window.addEventListener('scroll', positionDropdown, { capture: true, passive: true });
+    } else {
+      window.removeEventListener('resize', positionDropdown);
+      window.removeEventListener('orientationchange', positionDropdown);
+      window.removeEventListener('scroll', positionDropdown, { capture: true });
+    }
   }
   function chooseProvider(provider: PublicDownloadProvider) {
     activeProvider = provider;
     selectedProviderId = provider.id;
-    dropdownOpen = false;
+    closeDropdown(true);
     // The reactive $: if (activeProvider && open) block above will
     // recompute urlCandidates, alternateUrl, useAlternate (reset to
     // false), and iframeUrl. We don't need to set iframeUrl manually
@@ -376,12 +468,15 @@
   }
 
   // Close the dropdown on any outside click. We listen at the window level
-  // because the dropdown is positioned absolutely inside the sheet.
+  // because the portal menu is positioned against the viewport, not the
+  // trigger's wrapper.
   function handleWindowClick(event: MouseEvent) {
     if (!dropdownOpen) return;
     const target = event.target as HTMLElement | null;
-    if (target && !target.closest('.dl-dropdown') && !target.closest('.dl-dropdown-trigger')) {
-      dropdownOpen = false;
+    // The portal menu carries .dl-dropdown-menu — clicks inside it (items,
+    // padding) must NOT count as "outside".
+    if (target && !target.closest('.dl-dropdown') && !target.closest('.dl-dropdown-menu')) {
+      closeDropdown(false);
     }
   }
 
@@ -454,9 +549,11 @@
               <button
                 type="button"
                 class="dl-dropdown-trigger"
+                bind:this={dropdownTriggerEl}
                 onclick={toggleDropdown}
                 aria-haspopup="listbox"
                 aria-expanded={dropdownOpen}
+                aria-controls={dropdownOpen ? 'dl-provider-menu' : undefined}
               >
                 {#if activeProvider?.icon}
                   <span class="dl-dropdown-icon"><DownloaderIcon icon={activeProvider.icon} slug={activeProvider.slug} size={14} /></span>
@@ -464,30 +561,11 @@
                 <span class="dl-dropdown-label">{activeProvider?.name ?? 'Select'}</span>
                 <ChevronDown size={14} />
               </button>
-              {#if dropdownOpen}
-                <ul class="dl-dropdown-menu" role="listbox" aria-label="Download providers">
-                  {#each filteredProviders as provider}
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={provider.id === activeProvider?.id}
-                        class="dl-dropdown-item"
-                        class:active={provider.id === activeProvider?.id}
-                        onclick={() => chooseProvider(provider)}
-                      >
-                        {#if provider.icon}
-                          <span class="dl-item-icon"><DownloaderIcon icon={provider.icon} slug={provider.slug} size={14} /></span>
-                        {/if}
-                        <span class="dl-item-name">{provider.name}</span>
-                        {#if provider.isDefault}
-                          <span class="dl-item-badge">Default</span>
-                        {/if}
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
+              <!-- 2026-12-23 PAINT-ORDER FIX: the menu is NOT rendered here
+                   anymore. It is a PORTAL — a direct child of .dl-layer
+                   (sibling of .dl-sheet, at the bottom of this file) — so it
+                   paints above the sheet body instead of behind it, and
+                   escapes the sheet's overflow: hidden clipping. -->
             </div>
           {/if}
 
@@ -754,6 +832,50 @@
         </button>
       {/if}
     </div>
+
+    {#if dropdownOpen && hasProviders}
+      <!-- 2026-12-23 PAINT-ORDER FIX — PROVIDER DROPDOWN PORTAL.
+           The menu renders as a DIRECT CHILD of .dl-layer (sibling of
+           .dl-sheet), NOT inside .dl-header. Measured with headless
+           Chromium: .dl-header and .dl-body both compute z-index: 1 (the
+           `.dl-sheet > :not(...)` rule out-specifies any z-index on the
+           header), the body is the later sibling, so the body subtree
+           painted OVER the header subtree — the open menu ended up behind
+           the quality buttons / link rows and its items were intercepted.
+           As a top-layer child with position: fixed (coordinates from the
+           trigger's rect, kept inside the viewport by positionDropdown())
+           the menu paints above the entire sheet and is never clipped by
+           the sheet's overflow: hidden. -->
+      <ul
+        id="dl-provider-menu"
+        class="dl-dropdown-menu"
+        role="listbox"
+        aria-label="Download providers"
+        style={dropdownPositioned ? dropdownStyle : `${dropdownStyle} visibility: hidden;`}
+        bind:this={dropdownMenuEl}
+      >
+        {#each filteredProviders as provider}
+          <li>
+            <button
+              type="button"
+              role="option"
+              aria-selected={provider.id === activeProvider?.id}
+              class="dl-dropdown-item"
+              class:active={provider.id === activeProvider?.id}
+              onclick={() => chooseProvider(provider)}
+            >
+              {#if provider.icon}
+                <span class="dl-item-icon"><DownloaderIcon icon={provider.icon} slug={provider.slug} size={14} /></span>
+              {/if}
+              <span class="dl-item-name">{provider.name}</span>
+              {#if provider.isDefault}
+                <span class="dl-item-badge">Default</span>
+              {/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </div>
 {/if}
 
@@ -808,9 +930,12 @@
     z-index: 0;
   }
   .dl-sheet > :not(.dl-artwork):not(.dl-artwork-scrim) { position: relative; z-index: 1; }
-  /* The header holds the provider dropdown and must outrank the scrolling body.
-     This selector has the SAME specificity (0,2,0) as the rule above and comes
-     after it, so it wins — a plain `.dl-header { z-index }` (0,1,0) does not. */
+  /* 2026-12-23 (upstream attempt): ".dl-sheet > .dl-header" is (0,2,0) which
+     LOSES to the blanket rule above — (0,3,0), because :not() adds its
+     argument's specificity. Measured: .dl-header still computes z-index: 1,
+     so this rule never takes effect (harmless dead code, kept from main).
+     The provider dropdown no longer relies on any header stacking at all:
+     the menu renders as a portal in .dl-layer (see .dl-dropdown-menu). */
   .dl-sheet > .dl-header { position: relative; z-index: 5; }
 
   .dl-sheet {
@@ -846,6 +971,12 @@
     justify-content: space-between;
     gap: 16px;
     padding: 12px 18px 12px;
+    /* NOTE: a z-index here is DEAD CODE. The `.dl-sheet > :not(...)` rule
+       above is MORE SPECIFIC (0-3-0 vs 0-1-0) and pins every direct child
+       to `position: relative; z-index: 1` — header and body sit at the SAME
+       stacking level and the later body paints above the header subtree.
+       The provider dropdown therefore no longer lives in the header at all:
+       the menu renders as a portal in .dl-layer (see .dl-dropdown-menu). */
     border-bottom: 1px solid var(--dp-accent-border, rgba(255, 255, 255, 0.08));
     flex: 0 0 auto;
   }
@@ -905,19 +1036,34 @@
     opacity: 0.9;
   }
   .dl-dropdown-menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    /* Above the sheet body and the artwork layers (they sit at 0/1). */
-    z-index: 40;
+    /* 2026-12-23 PAINT-ORDER FIX — the menu is a PORTAL: a direct child of
+       .dl-layer (sibling of .dl-sheet), NOT a descendant of .dl-header.
+       position: fixed coordinates are computed in positionDropdown() from
+       the trigger's bounding rect and re-measured on open / scroll /
+       resize / rotation.
+
+       Why a portal: .dl-header and .dl-body both compute `z-index: 1`
+       (pinned by the `.dl-sheet > :not(...)` rule) and the body is the
+       later sibling, so the body subtree paints OVER the whole header
+       subtree — no z-index inside the header could escape that stacking
+       context (the z-index: 40 attempt below was measured NOT to work).
+       As a positive-z child of .dl-layer the menu paints above the sheet
+       body AND outside the sheet's overflow: hidden clipping. */
+    position: fixed;
+    z-index: 60;
     min-width: 220px;
-    max-width: 320px;
+    max-width: min(320px, calc(100vw - 16px));
     margin: 0;
     padding: 6px;
     list-style: none;
     border: 1px solid var(--dp-accent-border, rgba(255, 255, 255, 0.12));
     border-radius: 12px;
-    background: var(--dp-deep-alt, #141414);
+    /* OPAQUE surface: a solid warm-charcoal BASE with the palette deep-alt
+       tint layered ON TOP via background-image. Even if a --dp-* token ever
+       carries alpha, the composite can never be see-through (the owner's
+       "washed out" menu items). */
+    background-color: #14110e;
+    background-image: linear-gradient(var(--dp-deep-alt, rgba(20, 17, 14, 0)), var(--dp-deep-alt, rgba(20, 17, 14, 0)));
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
     animation: dl-fade 140ms ease;
   }
