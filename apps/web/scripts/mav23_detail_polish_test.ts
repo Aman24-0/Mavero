@@ -250,8 +250,8 @@ for (const id of ['afterlight', 'emberline', 'nocturne-city']) {
   const block = contentData.slice(contentData.indexOf(`id: '${id}'`), contentData.indexOf(`id: '${id}'`) + 1400);
   ok(/trailerKey:\s*'/.test(block), `FX: ${id} carries a REAL YouTube trailerKey (exercises the inline trailer in fixture environments)`);
 }
-ok(!/trailerKey:\s*'[\\w-]*'(?![\\s\\S]*youtube)/.test('') , 'FX: placeholder');
-const trailerKeys = [...contentData.matchAll(/trailerKey:\s*'([\\w-]+)'/g)].map((m) => m[1]);
+ok(!/trailerKey:\s*'[\w-]*'(?![\s\S]*youtube)/.test('') , 'FX: placeholder');
+const trailerKeys = [...contentData.matchAll(/trailerKey:\s*'([\w-]+)'/g)].map((m) => m[1]);
 ok(trailerKeys.every((k) => k.length >= 8), 'FX: trailer keys look like real YouTube ids (>= 8 chars)');
 ok(new Set(trailerKeys).size === trailerKeys.length, 'FX: distinct trailer keys per title');
 const providerBlocks = [...contentData.matchAll(/streamingProviders:\s*\[([\s\S]{0,400}?)\]/g)];
