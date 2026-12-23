@@ -197,7 +197,7 @@ ok(/--accent:\s*var\(--dp-accent,\s*var\(--color-primary, #ffffff\)\)/.test(down
 ok(/--accent-2:\s*var\(--dp-accent-2,\s*var\(--color-secondary, #00d9ff\)\)/.test(downloadSheet), 'F5: plugin accent maps to the title-palette sibling (blue fallback preserved)');
 ok(/--glow-primary:\s*0 0 20px var\(--dp-glow,/.test(downloadSheet), 'F5: glow follows the title palette');
 ok(/var\(--dp-deep,\s*#0d0d0d\)/.test(downloadSheet), 'F5: sheet background uses the title deep tone (neutral fallback = previous #0d0d0d)');
-ok(/var\(--dp-deep-alt,\s*#141414\)/.test(downloadSheet), 'F5: dropdown/menu surfaces use the lifted palette tone');
+ok(/var\(--dp-deep-alt,\s*rgba\(20, 17, 14, 0\)\)/.test(downloadSheet) && /background-color:\s*#14110e/.test(downloadSheet), 'F5: dropdown/menu surfaces use the lifted palette tone (deep-alt tint layered over the solid opaque #14110e base — 2026-12 paint-order hardening)');
 ok(/var\(--dp-accent-border,/.test(downloadSheet), 'F5: sheet borders follow the title palette');
 ok(/var\(--dp-accent,\s*#646464\)/.test(downloadSheet), 'F5: the sheet eyebrow uses the title accent');
 ok(/paletteStyle=\{paletteStyle\}/.test(detailPage), 'F5: DetailPage passes the ACTIVE title palette to the sheet');
@@ -250,7 +250,7 @@ for (const id of ['afterlight', 'emberline', 'nocturne-city']) {
   const block = contentData.slice(contentData.indexOf(`id: '${id}'`), contentData.indexOf(`id: '${id}'`) + 1400);
   ok(/trailerKey:\s*'/.test(block), `FX: ${id} carries a REAL YouTube trailerKey (exercises the inline trailer in fixture environments)`);
 }
-ok(!/trailerKey:\s*'[\w-]*'(?![\s\S]*youtube)/.test('') , 'FX: placeholder');
+ok(!/trailerKey:\s*'\w*'/.test(''), 'FX: placeholder');
 const trailerKeys = [...contentData.matchAll(/trailerKey:\s*'([\w-]+)'/g)].map((m) => m[1]);
 ok(trailerKeys.every((k) => k.length >= 8), 'FX: trailer keys look like real YouTube ids (>= 8 chars)');
 ok(new Set(trailerKeys).size === trailerKeys.length, 'FX: distinct trailer keys per title');

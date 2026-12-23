@@ -45,7 +45,7 @@ ok(/\{overviewExpanded \? 'Show Less' : 'Show More'\}/.test(detailPage), 'I1: th
 ok(/const hasLongOverview = \$derived\(item\.description\.length > 280\);/.test(detailPage), 'I1: the 280-char Show More threshold is unchanged');
 // The hero still renders EVERYTHING else required in the first viewport.
 for (const el of ['poster-card', 'detail-eyebrow', 'detail-title', 'meta-row', 'genre-chips', 'primary-actions', 'secondary-actions']) {
-  ok(detailPage.includes(`class="${el}"`) || detailPage.includes(`class="${el} `) || new RegExp(`class="${el}[ "]`).test(detailPage), `I1: hero keeps .${el}`);
+  ok(detailPage.includes(`class="${el}"`) || detailPage.includes(`class="${el} `) || new RegExp(`class="${el}[ ]`).test(detailPage), `I1: hero keeps .${el}`);
 }
 ok(/class="back-btn" type="button" onclick=\{goBack\} aria-label="Go back"/.test(detailPage), 'I1: back navigation preserved in the hero');
 // Document order: the Overview heading must NOT be pulled into the hero —
@@ -82,7 +82,10 @@ ok(!/<span>Download<\/span>/.test(detailPage), 'I2: the visible "Download" text 
   // unchanged. The non-greedy scan stops at the tag's closing `>`.
   const dl = detailPage.match(/<button\s*\n\s*class="download-btn"[\s\S]*?\n\s*>/)![0];
   ok(/aria-label=\{`Download \$\{item\.title\}`\}/.test(dl), 'I2: the Download icon button keeps an accessible name');
-  ok(/onclick=\{openDownloadSheet\}/.test(dl) && /aria-haspopup=\{IS_WGT_BUILD \? undefined : 'dialog'\}/.test(dl), 'I2: the Download click behavior is unchanged (WGT build dummies the popup — TV-UX pass 2)');
+  // 2026-12 repair: the click now routes through the single pre-download ad
+  // entry point (handleDownloadClick → interstitial → openDownloadSheet) —
+  // the WGT popup dummying + aria contract are unchanged.
+  ok(/onclick=\{handleDownloadClick\}/.test(dl) && /aria-haspopup=\{IS_WGT_BUILD \? undefined : 'dialog'\}/.test(dl) && /function onDownloadInterstitialDone\(\) \{[\s\S]*?openDownloadSheet\(\);/.test(detailPage), 'I2: the Download click behavior is unchanged (WGT build dummies the popup — TV-UX pass 2; sheet opens via the interstitial done-callback)');
 }
 ok(/\.download-btn\s*\{[^}]*flex:\s*0 0 auto;\s*width:\s*52px;\s*min-height:\s*52px/.test(detailPage), 'I2: Download is a 52px square locked to the Play row height');
 ok(/\.play-btn\s*\{[^}]*min-height:\s*52px/.test(detailPage), 'I2: Play keeps its 52px dominant target (consistent row height)');
