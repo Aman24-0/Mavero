@@ -32,89 +32,63 @@
  *   * Only the fixed HTTPS origin https://streamrip.fun is ever fetched —
  *     never derived from user input (SSRF-safe by construction).
  *   * Path parameters are validated (tmdbId digits; season/episode positive
- *     safe ints).
- *   * redirect:'manual' with a bounded loop; EVERY redirect hop is
- *     re-validated to stay on the fixed trusted origin before being followed.
- *   * Response size is capped WHILE STREAMING (2 MiB); timeout 8s.
- *   * The media files themselves are NEVER fetched or proxied server-side —
- *     /api/downloader/oneclick/resolve returns the direct URL and the
- *     browser downloads it.
- *   * Failures return an empty list + a typed reason — this module NEVER
- *     throws into the page.
+ *     integers) before any URL is built.
+ *   * Redirects are followed manually and every hop must stay on the fixed
+ *     origin (a redirect off-origin is refused WITHOUT being fetched).
+ *   * Bounded: timeout + streamed byte cap + redirect cap.
+ *   * The /get resolver is redirect-only (Range: bytes=0-0): the FILE IS
+ *     NEVER PROXIED through Mavero — the resolved CDN URL is returned and
+ *     the browser downloads it directly.
  */
 
-import type { DownloadMediaType } from '$lib/shared/downloader';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from '$lib/server/supabase/database.types';
+import type { Database } from '$lib/types/database';
 
-/** The fixed streamrip origin (hardcoded — never derived from user input). */
+/** The ONE trusted upstream origin (fixed — never user-derived). */
 export const ONECLICK_ORIGIN = 'https://streamrip.fun';
 
-/** Per-request timeout for the page fetch (task contract: 8s). */
-export const ONECLICK_TIMEOUT_MS = 8_000;
-
-/** Maximum response body size (2 MiB — the HTML pages are ~100 KB). */
-export const ONECLICK_MAX_BYTES = 2_097_152;
-
-/** Phase-1 hardening convention: bounded redirect hops, each re-validated. */
-export const ONECLICK_MAX_REDIRECTS = 3;
-
-/** Hard cap on parsed rows (task contract). */
+/** Max download cards parsed per page (task contract: bounded rows). */
 export const ONECLICK_MAX_ROWS = 40;
 
-/** Fresh cache TTL for the PARSED result (task contract: 30 minutes). */
+/** Per-scrape deadline (mirrors the 4K downloader budget). */
+export const ONECLICK_TIMEOUT_MS = 12_000;
+
+/** Hard response-byte cap (streamrip pages are ~200-500 KB). */
+export const ONECLICK_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Redirect budget for the page fetch. */
+export const ONECLICK_MAX_REDIRECTS = 3;
+
+/** Parsed-result cache: fresh 30 min, stale-serve ceiling 2 h, negative 5 min. */
 export const ONECLICK_CACHE_FRESH_MS = 30 * 60_000;
-
-/** Stale-while-revalidate ceiling (task contract: serve stale up to 2h). */
 export const ONECLICK_CACHE_STALE_MS = 2 * 60 * 60_000;
-
-/**
- * A failed (empty) scrape is cached briefly so a broken/unreleased title
- * does not hammer the upstream on every request (negative cache, mirrors
- * the nxsha negative-cache convention).
- */
 export const ONECLICK_CACHE_NEGATIVE_MS = 5 * 60_000;
+export const ONECLICK_CACHE_MAX_ENTRIES = 200;
 
-/** Bounded in-process cache (mirrors the vod scraper caches). */
-const ONECLICK_CACHE_MAX_ENTRIES = 200;
-
-/** One parsed download card. */
-export type OneClickSource = {
-  /** Upstream mirror name (e.g. "Vault", "Harbor", "Summit", "Beacon"). */
-  source: string;
-  /** Quality label verbatim from the badge (e.g. "4K", "1080p", "480p"). */
-  quality: string;
-  /** Languages line (e.g. "Hindi + English") — empty string when the card has none. */
-  languages: string;
-  /** Size text verbatim ("64.89 GB") — "Size unknown" when upstream says so. */
-  size: string;
-  /** The card's relative href ("/get?t=…") — the resolve API input. */
-  href: string;
-  /** The absolute URL of the same href (https://streamrip.fun/get?t=…). */
-  getUrl: string;
-};
-
-/** A successful (possibly empty) scrape. */
-export type OneClickScrapeResult = {
-  /** The media title scraped from the page's <h1> image alt ("Dune: Part Two"). */
-  title: string;
-  /** Parsed, deduped, capped rows. Empty on failure/no links. */
-  sources: OneClickSource[];
-  /** Quality labels DERIVED from the rows, sorted 4K → 1080p → 720p → 480p. */
-  qualities: string[];
-  /** Typed failure reason — present only when the scrape failed. */
-  reason?: 'timeout' | 'upstream-error' | 'blocked' | 'no-cards';
-};
-
-/** The request shape accepted by the scraper. */
 export type OneClickRequest = {
-  mediaType: DownloadMediaType;
   tmdbId: string;
+  mediaType: 'movie' | 'tv';
   season?: number;
   episode?: number;
 };
 
-/** Injectable dependencies so tests never hit the network. */
+export type OneClickSource = {
+  source: string;
+  quality: string;
+  languages: string;
+  size: string;
+  href: string;
+  getUrl: string;
+};
+
+export type OneClickScrapeResult = {
+  title: string;
+  sources: OneClickSource[];
+  qualities: string[];
+  /** Typed reason when sources are empty ('blocked' | 'timeout' | 'no-cards' | 'upstream-error'). */
+  reason?: 'blocked' | 'timeout' | 'no-cards' | 'upstream-error';
+};
+
 export type OneClickFetchDeps = {
   fetcher?: typeof fetch;
   timeoutMs?: number;
@@ -225,7 +199,15 @@ export function parseOneClickHtml(html: string): { title: string; sources: OneCl
     // A card without a quality badge or a source name is not a download card.
     if (!quality || !source) continue;
     const languages = fieldByClass(inner, 'line-clamp-2') ?? '';
-    const size = fieldByClass(inner, 'text-white\\/40') ?? '';
+    // Size: verbatim upstream text, except the literal "Size unknown" —
+    // upstream writes that EXACT string (class text-white/40) when it has
+    // no size (verified live 2026-12-23, raw card: <span class="mt-0.5
+    // block text-xs text-white/40">Size unknown</span>). Normalized to ''
+    // HERE so the API never emits the literal upstream string; the UI's
+    // sizeText() renders empty (and, belt-and-braces, the literal too) as
+    // "—". A size we cannot know is never invented.
+    const sizeRaw = (fieldByClass(inner, 'text-white\\/40') ?? '').trim();
+    const size = /^size unknown$/i.test(sizeRaw) ? '' : sizeRaw;
     seenHref.add(href);
     sources.push({
       source,
@@ -496,6 +478,48 @@ export async function isOneClickProviderEnabled(client: SupabaseClient<Database>
 }
 
 // ============================================================
+// Third-party host PAGE fallback (task 6)
+// ============================================================
+
+/**
+ * Some mirrors resolve to third-party FILE HOSTS whose API endpoints reject
+ * hotlinking (pixeldrain answers {"value":"hotlink_detected"} on
+ * /api/file/<id>) while their PAGE works fine for a normal visitor. For the
+ * known hosts the resolver hands back the PAGE URL instead of the API URL —
+ * exactly what a visitor would open in a tab. This is NOT a bypass: no
+ * header spoofing, no cookie relay, no protection circumvention — the page
+ * is served to anyone with a browser. Unknown hosts keep today's behaviour
+ * (the resolved URL is returned unchanged).
+ */
+const ONCLICK_PAGE_FALLBACK_HOSTS: ReadonlyArray<{ suffix: string; pattern: RegExp; pageUrl: (id: string) => string }> = [
+  // pixeldrain (both the .com origin and its alternate domain): /api/file/<id>
+  // is the JSON API and refuses hotlinks; /u/<id> is the public file page.
+  { suffix: 'pixeldrain.com', pattern: /^\/api\/file\/([A-Za-z0-9]+)\/?(?:[?#].*)?$/, pageUrl: (id) => `https://pixeldrain.com/u/${id}` },
+  { suffix: 'pixeldrain.dev', pattern: /^\/api\/file\/([A-Za-z0-9]+)\/?(?:[?#].*)?$/, pageUrl: (id) => `https://pixeldrain.com/u/${id}` },
+];
+
+/**
+ * If the resolved URL is a KNOWN host's hotlink-guarded API endpoint, return
+ * the public PAGE url a normal visitor would use. Otherwise return the input
+ * unchanged (unknown hosts keep today's behaviour).
+ */
+function pageFallbackForResolvedUrl(resolvedUrl: string): string {
+  try {
+    const parsed = new URL(resolvedUrl);
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    for (const mapped of ONCLICK_PAGE_FALLBACK_HOSTS) {
+      if (host !== mapped.suffix && !host.endsWith(`.${mapped.suffix}`)) continue;
+      const id = mapped.pattern.exec(parsed.pathname);
+      if (id) return mapped.pageUrl(id[1]);
+    }
+  } catch {
+    // Not a URL — keep the input (unreachable: resolveOneClickHref only
+    // passes validated absolute http(s) URLs).
+  }
+  return resolvedUrl;
+}
+
+// ============================================================
 // /get?t=… resolver (redirect-only — never proxies the file)
 // ============================================================
 
@@ -592,13 +616,17 @@ export async function resolveOneClickHref(href: string, deps: OneClickFetchDeps 
         return { ok: false, reason: 'no-redirect' };
       }
       if (!/^https?:\/\//i.test(resolved)) return { ok: false, reason: 'no-redirect' };
+      // Task 6 — hotlink-guarded file hosts: hand back the PAGE a normal
+      // visitor would open (e.g. pixeldrain /api/file/<id> → /u/<id>). The
+      // filename hint still comes from the ORIGINAL resolved URL.
+      const pageUrl = pageFallbackForResolvedUrl(resolved);
       const filename = filenameFromUrl(resolved);
       if (resolveCache.size >= ONECLICK_RESOLVE_CACHE_MAX) {
         const firstKey = resolveCache.keys().next().value;
         if (firstKey) resolveCache.delete(firstKey);
       }
-      resolveCache.set(key, { url: resolved, filename, storedAt: Date.now() });
-      return { ok: true, url: resolved, filename, status, cache: 'miss' };
+      resolveCache.set(key, { url: pageUrl, filename, storedAt: Date.now() });
+      return { ok: true, url: pageUrl, filename, status, cache: 'miss' };
     }
 
     if (status === 200) {
