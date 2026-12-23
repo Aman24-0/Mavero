@@ -114,7 +114,7 @@ export function hslToRgb(h: number, s: number, l: number): { r: number; g: numbe
     if (tn > 1) tn -= 1;
     if (tn < 1 / 6) return p + (q - p) * 6 * tn;
     if (tn < 1 / 2) return q;
-    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn);
+    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6;
     return p;
   };
   return {
