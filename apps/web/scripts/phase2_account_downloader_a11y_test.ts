@@ -83,7 +83,7 @@ ok(/showDownloadButton = \$derived\(isMovieLike\)/.test(detail), '2K-1b (Phase E
 
 // retryDownloadProviders function is still defined + wired to the sheet's Retry button.
 ok(/function retryDownloadProviders\(\)/.test(detail), '2K-2a. retryDownloadProviders function defined');
-ok(/onRetryProviders=\{retryDownloadProviders\}/.test(detail), '2K-2b. retryDownloadProviders is wired to the sheet via onRetryProviders prop (the Retry button is INSIDE the sheet)');
+ok(/onRetryProviders={retryDownloadProviders}/.test(detail), '2K-2b. retryDownloadProviders is wired to the sheet via onRetryProviders prop (the Retry button is INSIDE the sheet)');
 
 // The retry actually re-attempts the prefetch (not a fake action).
 ok(/retryDownloadProviders\(\) \{[\s\S]*?loadDownloadProviders\(\)/.test(detail), '2K-3a. retryDownloadProviders calls loadDownloadProviders (re-attempts the prefetch)');
