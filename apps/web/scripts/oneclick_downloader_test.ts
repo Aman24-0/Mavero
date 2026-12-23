@@ -104,8 +104,22 @@ const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8' };
   assert.equal(parsed.sources.length, 3);
   // TV cards with NO languages span parse to '' (optional line).
   assert.equal(parsed.sources[0].languages, '', 'missing languages span → empty string');
+  // Upstream writes the literal "Size unknown" INSIDE the text-white/40 span
+  // (verified live 2026-12-23 on tv/1396/1/1: every card). The parser
+  // normalizes it to '' so the API never emits the literal string; the UI's
+  // sizeText() renders empty as "—".
+  assert.equal(parsed.sources[0].size, '', 'literal "Size unknown" → normalized to empty (never emitted)');
   assert.deepEqual(parsed.qualities, ['4K', '1080p', '480p']);
   ok(true, '§1 tv fixture parses: optional languages, no 720p → 3 quality buttons, grid derives from real data');
+}
+
+{
+  // A real size string passes through VERBATIM (no normalization side effects).
+  const sizedParsed = parseOneClickHtml(
+    `<h1><img alt="S" /></h1>${card({ href: '/get?t=S1', quality: '4K', source: 'Vault', size: '64.89 GB' })}`
+  );
+  assert.equal(sizedParsed.sources[0].size, '64.89 GB', 'real size strings stay verbatim');
+  ok(true, '§1 size normalization leaves real sizes untouched');
 }
 
 {
@@ -280,6 +294,29 @@ const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8' };
     assert.equal(result.filename, 'movie.mkv');
   }
   ok(true, '§3 resolve: 200 → direct serve with Content-Disposition filename');
+}
+
+{
+  // Task 6 — hotlink-guarded third-party hosts: the resolver hands back the
+  // PAGE a normal visitor would open instead of the rejected API URL.
+  // pixeldrain answers {"value":"hotlink_detected"} on /api/file/<id>; its
+  // public page is /u/<id>.
+  const pixeldrainCases: Array<{ location: string; expectedUrl: string; note: string }> = [
+    { location: 'https://pixeldrain.dev/api/file/AbCdE123', expectedUrl: 'https://pixeldrain.com/u/AbCdE123', note: 'pixeldrain.dev API → pixeldrain.com page' },
+    { location: 'https://pixeldrain.com/api/file/xyz789?download', expectedUrl: 'https://pixeldrain.com/u/xyz789', note: 'pixeldrain.com API → page' },
+    { location: 'https://media.pixeldrain.dev/api/file/q9r', expectedUrl: 'https://pixeldrain.com/u/q9r', note: 'subdomain matches the suffix map' },
+    { location: 'https://pixeldrain.dev/u/AbCdE123', expectedUrl: 'https://pixeldrain.dev/u/AbCdE123', note: 'already-page URLs pass through unchanged' },
+    { location: 'https://cdn.example.workers.dev/file.mkv', expectedUrl: 'https://cdn.example.workers.dev/file.mkv', note: "unknown hosts keep today's behaviour" },
+  ];
+  for (const [index, testCase] of pixeldrainCases.entries()) {
+    const result = await resolveOneClickHref(`/get?t=PD${index}`, {
+      fetcher: (async (_url: string | URL, _init?: RequestInit) =>
+        new Response('', { status: 302, headers: { location: testCase.location } })) as unknown as typeof fetch,
+    });
+    assert.ok(result.ok, `case ${index} resolves`);
+    if (result.ok) assert.equal(result.url, testCase.expectedUrl, testCase.note);
+  }
+  ok(true, '§3 resolve: mapped hotlink-guarded hosts open the visitor PAGE, unknown hosts unchanged');
 }
 
 {
