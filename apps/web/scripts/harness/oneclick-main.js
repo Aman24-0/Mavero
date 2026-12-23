@@ -17,3 +17,41 @@ window.mountOneClick = (props) => {
     },
   });
 };
+
+// 2026-12-23 — sheet-wide poster background QA: mounts the REAL DownloadSheet
+// (native One Click provider active) so the SHEET-level artwork layers
+// (.dl-artwork + .dl-artwork-scrim) can be asserted — the panel itself no
+// longer carries background layers.
+import DownloadSheet from '$lib/components/DownloadSheet.svelte';
+
+const SHEET_PROVIDERS = [
+  {
+    id: 'p-oneclick', name: 'One Click', slug: 'oneclick', enabled: true, isDefault: true, ordering: 0,
+    icon: null, description: null, supportsMovie: true, supportsTv: true,
+    movieUrlTemplate: null, tvUrlTemplate: null, type: 'native',
+  },
+];
+
+window.mountSheet = (props) => {
+  const host = document.getElementById('host');
+  return mount(DownloadSheet, {
+    target: host,
+    props: {
+      open: true,
+      title: 'Dune: Part Two',
+      providers: SHEET_PROVIDERS,
+      providersLoading: false,
+      providersFailed: false,
+      onRetryProviders: () => {},
+      selectedProviderId: null,
+      mediaType: 'movie',
+      tmdbId: '693134',
+      contentId: 'movie-693134',
+      contentType: 'movie',
+      releaseYear: 2024,
+      onClose: () => {},
+      paletteStyle: '',
+      ...props,
+    },
+  });
+};
