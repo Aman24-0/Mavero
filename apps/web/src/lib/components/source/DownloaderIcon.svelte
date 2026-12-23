@@ -22,7 +22,7 @@
    * icon URLs. Most configs already do. If CSP is restrictive, the
    * `onerror` fallback ensures the UI still renders.
    */
-  import { Download, MousePointerClick } from 'lucide-svelte';
+  import { Download, MousePointerClick, Sparkles } from 'lucide-svelte';
   import { isValidIconUrl } from '$lib/shared/icon-url';
 
   let {
@@ -46,6 +46,10 @@
    */
   const SLUG_FALLBACKS: Record<string, typeof Download> = {
     oneclick: MousePointerClick,
+    // Neon's artwork in streaming_sources is a base64 data: URL, which the
+    // download_providers CHECK (and isValidIconUrl) reject — so the downloader
+    // row carries icon = NULL and gets this glyph instead of the generic arrow.
+    neon: Sparkles,
   };
 
 
