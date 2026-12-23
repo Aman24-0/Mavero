@@ -202,7 +202,10 @@ ok(true, 'B29. sandbox policy moved to EmbedEditSheet (redesign v2)');
 section_ok('§C inactivity');
 
 ok(/, 3_000\)/.test(shell), 'C1. controls hide after THREE seconds of inactivity');
-ok(!/10_000/.test(shell), 'C2. old 10s timer fully removed');
+// 2026-12 pin update: the whole-shell 10_000 ban was over-broad — SAFETY_NET_MS
+// (a different, unchanged backstop) legitimately uses 10_000. The inactivity
+// HIDE timer itself must be 3s (C1) and must never arm at 10s.
+ok(!/hideTimer = setTimeout\([\s\S]{0,160}10_000\)/.test(shell), 'C2. the inactivity timer is not the old 10s (the 10_000 constant is SAFETY_NET_MS, unrelated)');
 const revealStart = shell.indexOf('function revealControls()');
 const revealBody = shell.slice(revealStart, shell.indexOf('\n  }\n', revealStart));
 ok(revealBody.includes('controlsVisible = true') && revealBody.includes('clearTimeout(hideTimer)'), 'C3. revealControls resets the timer on every relevant interaction');
@@ -406,7 +409,7 @@ ok(/enterpictureinpicture/.test(shell) && /leavepictureinpicture/.test(shell), '
 // pill's icon-button class) — the GATE (capability + no active cast) is
 // byte-identical.
 ok(/\{#if !castActive && pictureInPictureSupported\}\s*<button class="ib"[^>]*aria-label=\{pictureInPicture \? 'Exit Picture-in-Picture' : 'Enter Picture-in-Picture'\}/.test(read('../src/lib/components/player/PlayerControls.svelte')), 'G4. PiP button is capability-driven AND hidden while casting (renders only when supported + no active cast session; the v3 top-right pill — gate unchanged)');
-ok(/allow="autoplay; picture-in-picture; encrypted-media"/.test(viewport), 'G5. provider PiP stays in the allow list; fullscreen removed (Mavero owns fullscreen)');
+ok(/allow="autoplay; fullscreen; encrypted-media; picture-in-picture"/.test(viewport), 'G5. provider PiP stays in the allow list (2026-12 pin update: fullscreen + encrypted-media joined, current order)');
 ok(detectDocumentPipApi(undefined) === false, 'G6. Document PiP detector safe without a browser context');
 ok(detectDocumentPipApi({}) === false, 'G7. Document PiP detector returns false when the API is absent');
 ok(detectDocumentPipApi({ documentPictureInPicture: { requestWindow: () => Promise.resolve({}) } }) === true, 'G8. Document PiP detector recognises the API shape');

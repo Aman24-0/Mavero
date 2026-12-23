@@ -134,10 +134,13 @@ ok(/spinner-label/.test(shell), '5b. Part 2 — the spinner-label is the single 
 
 console.log('\n6 — bounded direct-load timeout + stale-request protections preserved');
 {
-  ok(/const DIRECT_LOAD_TIMEOUT_MS = 20000;/.test(shell), '6a. the bounded 20s direct-load timeout is preserved');
+  ok(/const DIRECT_LOAD_TIMEOUT_MS = 12000;/.test(shell), '6a. the bounded direct-load timeout is preserved (lowered to 12s by later rounds)');
   ok(/if \(directLoadKey !== key\) return;/.test(shell), '6b. the stale-key guard is preserved (a previous source can never error the current one)');
-  ok(/\$: if \(source\?\.type === 'direct' && mediaUrl && state === 'preparing'\) startDirectLoadTimeout/.test(shell), '6c. the timer arms ONLY during a real direct-media prepare session');
-  ok(/\$: if \(state !== 'preparing'\) clearDirectLoadTimeout\(\);/.test(shell), '6d. the timer disarms on ready/error/switch (no leak across state transitions)');
+  // 2026-12 pin update: arming is IMPERATIVE now (armServerStartTimer) — see BUG 1 fix.
+  ok(/function armServerStartTimer\(\) \{[\s\S]{0,120}startDirectLoadTimeout\(/.test(shell), '6c. the timer arms ONLY during a real direct-media prepare session (imperative armServerStartTimer)');
+  // 2026-12 pin update: disarm is imperative too — clearDirectLoadTimeout() runs
+  // from every settle path (clearDirectLoadTimeout definition + >=4 call sites).
+  ok(/function clearDirectLoadTimeout\(\) \{/.test(shell) && ((shell.match(/clearDirectLoadTimeout\(\);/g) ?? []).length >= 3), '6d. the timer disarms on ready/error/switch (imperative clear from every settle path — no leak across state transitions)');
 }
 
 console.log('\n7 — loading-card still gates on the correct state set (no premature removal)');

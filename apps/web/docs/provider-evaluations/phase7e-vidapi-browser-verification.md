@@ -17,7 +17,7 @@ The Sources drawer displayed both experimental template sources:
 - `VidAPI.tw Embed` — experimental · template · sandbox: required
 - `VidAPI.qzz.io Embed` — experimental · template · sandbox: required
 
-The existing Vidsrc, VidLink, Peachify, RiveStream, Nxsha, NHDAPI, Mapple, CineSrc, VidPhantom, and YapGrid sources remained present and unchanged.
+The existing Vidsrc, VidLink, Peachify, RiveStream, NHDAPI, Mapple, CineSrc, VidPhantom, and YapGrid sources remained present and unchanged.
 
 ## VidAPI.tw movie checkpoint
 

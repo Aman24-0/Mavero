@@ -142,8 +142,10 @@ function rawRegionCode(source: string, startMarker: string, endMarker: string): 
 
   // 1.4 The watch route forwards the presentation signals (embed-only by construction).
   ok(/event\.type === 'play' \|\| event\.type === 'pause' \|\| event\.type === 'ended' \|\| event\.type === 'timeupdate' \|\| event\.type === 'ready'/.test(watchRouteCode), '1.4a the route forwards timeupdate/ready into the shell event sink');
-  ok(watchRouteCode.includes("{ type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready'; _seq: number; sourceId?: string }"), '1.4b the sink type carries the presentation signals');
-  ok(shellCode.includes("{ type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready'; _seq?: number; sourceId?: string }"), '1.4c the shell prop type carries the presentation signals');
+  // 2026-12 pin update: the sink event union gained 'error' (+ code) — the
+  // presentation signals (_seq, sourceId) are unchanged.
+  ok(watchRouteCode.includes("{ type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready' | 'error'; _seq: number; sourceId?: string; code?: string }"), '1.4b the sink type carries the presentation signals (+ the error/code extension)');
+  ok(shellCode.includes("{ type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready' | 'error'; _seq?: number; sourceId?: string }"), '1.4c the shell prop type carries the presentation signals (+ the error extension)');
 
   // 1.5 The veil: one coherent loading→player transition, below the cards.
   ok(/embedVeilActive = Boolean\(/.test(shellCode), '1.5a the veil activity is a derived contract');
@@ -180,7 +182,9 @@ function rawRegionCode(source: string, startMarker: string, endMarker: string): 
   // 1.9 The iframe still mounts eagerly (no delayed creation/navigation).
   ok(/loading="eager"/.test(viewport), '1.9a the provider iframe keeps loading="eager"');
   ok(viewport.includes("on:load={() => { markPlayerMilestone('mavero:iframe-load'); dispatch('embedload'); }}"), '1.9b the viewport load event contract is unchanged');
-  ok(/EMBED_LOAD_TIMEOUT_MS = 18000/.test(shellCode), '1.9c the 18s embed load timeout is unchanged');
+  // 2026-12 pin update: the embed load ceiling was lowered to 8s by later player
+  // rounds (the server walk + silence watchdog cover recovery).
+  ok(/const EMBED_LOAD_TIMEOUT_MS = 8000;/.test(shellCode), '1.9c the embed load timeout is 8s (lowered from the original 18s by later player rounds)');
 }
 
 // ---------------------------------------------------------------------------

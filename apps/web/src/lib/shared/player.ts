@@ -99,7 +99,7 @@ export type PlayerServerOption = {
   language?: string;
   qualities?: Array<{ label: string; url: string }>;
   /**
-   * Round 42 — the entry's playback protocol. 'dash' for VidFlix rows
+   * Round 42 — the entry's playback protocol. 'dash' for DASH rows
    * (one DASH .mpd per audio language — the VOD DASH engine); absent
    * means 'hls' (every pre-existing group — hls.js engine).
    * Round 50 — 'mp4' for VidMovies rows (direct MP4 files — the NATIVE

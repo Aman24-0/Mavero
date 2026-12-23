@@ -5968,7 +5968,7 @@ and honest per-row reasons on every remaining source.
 Scope (the FINAL TASK spec, surgical — NOT a new phase system; the Permanent
 Adapter Plan stays COMPLETE): ONE user-facing Mavero Downloader carrying BOTH
 source kinds, ONE global ordering namespace spanning add-ons + plugins, admin
-position controls for extensions, the Nxsha/VidVault dropdown-alignment fix,
+position controls for extensions, the VidVault dropdown-alignment fix,
 and retirement of the user-facing `mavero-downloader-2` entry.
 
 ## Startup audit (verified, not assumed)
@@ -6045,7 +6045,7 @@ and retirement of the user-facing `mavero-downloader-2` entry.
    pages + MaveroCloudStreamDownload + MaveroAddonDownload components are
    PRESERVED as reusable code — nothing deleted). PART J fix: the shared
    `.dl-dropdown-item` layout drops `justify-content: space-between`
-   (the Nxsha Space / VidVault / Cineverse right-push bug);
+   (the VidVault / Cineverse right-push bug);
    `.dl-item-name` takes `flex:1 1 auto; min-width:0` (truncation intact);
    `.dl-item-badge` pins via `margin-left:auto` — icon-bearing AND non-icon
    providers share ONE correct layout.

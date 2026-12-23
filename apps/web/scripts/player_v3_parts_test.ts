@@ -81,7 +81,10 @@ console.log('\n§5 — episode sheet: image cards');
   ok(/episode\.airDate \? ` · \$\{formatAirDate/.test(shell), '5d. the meta row joins runtime · air date');
   // Phase 4a: the episode overview no longer has a 2-line clamp — it flows
   // fully so the row sizes itself to its own content (no clipping, no overlap).
-  ok(/episode-overview/.test(shell) && !/-webkit-line-clamp: 2/.test(shell), '5e. Phase 4a: the overview flows fully (no 2-line clamp — content-driven row height)');
+// 2026-12 pin update: the BUG 3 fix reintroduced the 2-line clamp on the
+// EPISODE ROW overview (it must never push into the next row) — superseding
+// the Phase 4a no-clamp contract for that surface.
+ok(/episode-overview/.test(shell) && /-webkit-line-clamp: 2/.test(shell), '5e. the episode-row overview is clamped to 2 lines (BUG 3 fix — it can never push into the next row)');
   ok(/episode-row.*active.*opacity: 1/.test(shell) && /episode-row.*opacity: 0\.7/.test(shell), '5f. Fix 1 — the active episode is full opacity; the rest are dimmed at 0.7 (readable on light glass — never dark-on-dark)');
 }
 

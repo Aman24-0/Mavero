@@ -428,7 +428,6 @@ Prioritize:
 - FilmU
 - Peachify
 - RiveStream
-- Nxsha
 - NHDAPI
 - Mapple
 - CineSrc
@@ -1346,7 +1345,6 @@ Maintain this table during implementation.
 | FilmU | ? | ? | ? | ? | ? | ? | ? | ? | ? | Audit | Audit |
 | Peachify | ? | ? | ? | ? | ? | ? | ? | ? | ? | Audit | Audit |
 | RiveStream | ? | ? | ? | ? | ? | ? | ? | ? | ? | Audit | Audit |
-| Nxsha | ? | ? | ? | ? | ? | ? | ? | ? | ? | Audit | Audit |
 | NHDAPI | ? | ? | ? | ? | ? | ? | ? | ? | ? | Audit | Audit |
 | Mapple | ? | ? | ? | ? | ? | ? | ? | ? | ? | Audit | Audit |
 | CineSrc | ? | ? | ? | ? | ? | ? | ? | ? | ? | Audit | Audit |
@@ -1535,7 +1533,6 @@ End-to-end flow that runs **today** (every step is the actual implementation, no
 | 2 | VidLink | `vidlink` | `vidlink-source` | 95 | embed | tmdb_id | `https://vidlink.pro/movie/{tmdb_id}` | `https://vidlink.pro/tv/{tmdb_id}/{season}/{episode}` | `https://vidlink.pro` |
 | 3 | Peachify | `peachify` | `peachify-source` | 100 | template | tmdb_id | `https://peachify.top/embed/movie/{tmdb_id}?accent=b1a1ff` | `https://peachify.top/embed/tv/{tmdb_id}/{season}/{episode}?accent=b1a1ff` | `https://peachify.top` |
 | 4 | RiveStream | `rivestream` | `rivestream-source` | 110 | template | tmdb_id | `https://www.rivestream.app/embed?type=movie&id={tmdb_id}` | `https://www.rivestream.app/embed?type=tv&id={tmdb_id}&season={season}&episode={episode}` | `https://www.rivestream.app` |
-| 5 | Nxsha | `nxsha` | `nxsha-source` | 120 | template | tmdb_id | `https://nxsha.space/embed/movie/{tmdb_id}` | `https://nxsha.space/embed/tv/{tmdb_id}/{season}/{episode}` | `https://nxsha.space` |
 | 6 | NHDAPI | `nhdapi` | `nhdapi-source` | 130 | template | tmdb_id | `https://nhdapi.com/movie/{tmdb_id}` | `https://nhdapi.com/tv/{tmdb_id}/{season}/{episode}` | `https://nhdapi.com` |
 | 7 | Mapple | `mapple` | `mapple-source` | 140 | template | tmdb_id | `https://mapple.uk/watch/movie/{tmdb_id}` | `https://mapple.uk/watch/tv/{tmdb_id}-{season}-{episode}` | `https://mapple.uk` |
 | 8 | CineSrc | `cinesrc` | `cinesrc-source` | 150 | template | tmdb_id | `https://cinesrc.st/embed/movie/{tmdb_id}` | `https://cinesrc.st/embed/tv/{tmdb_id}?s={season}&e={episode}` | `https://cinesrc.st` |
@@ -1581,7 +1578,6 @@ Categories:
 | FilmU | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | embed.filmu.in is a JS-only SPA — empty body to non-JS fetches; no GitHub docs found | Audited |
 | Peachify | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | peachify.top returns Cloudflare-403 on all paths | Audited |
 | RiveStream | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | rivestream.app is a consumer streaming site; /docs /api /developers all 404 | Audited |
-| Nxsha | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | nxsha.space is a consumer indexing site; /docs /api /developers all 404 | Audited |
 | NHDAPI | U | U | U | U | U | U | U | V | V | ? | V | V | nhdapi.com/docs — explicit "There is currently no postMessage API"; built-in next-episode auto-play, in-player CC, /api/subtitles endpoint | Audited |
 | Mapple | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? | mapple.uk is a JS-rendered SPA; /docs /api /developers /embed all 404 | Audited |
 | CineSrc | V | V | V | V | V | V | V | V | V | V | ? | V | cinesrc.st/docs — full bidirectional API: 16 events (cinesrc:ready/play/pause/timeupdate/seeking/seeked/ended/volumechange/ratechange/loadedmetadata/nextepisode/skipintro/sourceused/close/error/response); JSON-RPC commands `{type:"cinesrc:command", command, args}`; methods play/pause/seek/setVolume/setMuted/setPlaybackRate/getCurrentTime/getDuration/getPaused; ?t=; ?quality=; autonext= | Audited |
@@ -1599,7 +1595,7 @@ Categories:
 2. One-way event emitters (player→parent only): VidSrc, VidLink, VidY, Viduki, VidAPI.qzz.io, VidPhantom (partial), CinemaOS — 7 providers. They post progress/play/pause/ended events to the parent but document no parent→player commands. They support `startAt` (except Viduki, VidPhantom, CinemaOS) and next-episode, but seek-as-a-command is not available.
 3. Explicit "no postMessage" providers: NHDAPI (docs plainly state no postMessage API, no progress events, no forcing query params) and SuperEmbed (JSON link API only, no iframe event contract) — 2 providers.
 4. No accessible docs (Cloudflare/offline/SPA): VixSrc, Cineverse, Peachify, SLast, FilmU, MultiEmbed — 6 providers. All capabilities UNKNOWN.
-5. Consumer sites with no developer docs: RiveStream, Nxsha, Mapple, VidAPI.tw (vaplayer.ru = "PlayBox" UGC host) — 4 providers. All capabilities UNKNOWN.
+5. Consumer sites with no developer docs: RiveStream, Mapple, VidAPI.tw (vaplayer.ru = "PlayBox" UGC host). All capabilities UNKNOWN.
 6. Documented embed parameters but no postMessage API: YapGrid — 1 provider. Subtitles/Quality/Fullscreen/PiP/Next-Ep are VERIFIED (via `sub_url`/`sub_lang`/`sub_label`, in-player quality selector, `allow="picture-in-picture"`, TV-URL season/episode path), but postMessage/Progress/CurrentTime/Duration/Seek/Play/Pause are UNKNOWN and `startAt` is explicitly UNSUPPORTED.
 7. **Mavero currently listens to ZERO of the documented event streams** (except the single Viduki `viduki:all-servers-failed` signal). VidSrc, VidLink, VidY, CineSrc, VidAPI.qzz.io all emit progress/currentTime/duration events that Mavero discards.
 
@@ -1608,7 +1604,7 @@ Categories:
 - VERIFIED postMessage (V partial): 1 provider — VidPhantom (origin 522; only play/pause events confirmed via search snippet).
 - VERIFIED postMessage total (V + V partial): 8 providers.
 - UNSUPPORTED postMessage (U): 2 providers — NHDAPI, SuperEmbed (seapi).
-- UNKNOWN postMessage (?): 11 providers — VixSrc, Cineverse, SLast, FilmU, Peachify, RiveStream, Nxsha, Mapple, YapGrid, VidAPI.tw, MultiEmbed.
+- UNKNOWN postMessage (?): VixSrc, Cineverse, SLast, FilmU, Peachify, RiveStream, Mapple, YapGrid, VidAPI.tw, MultiEmbed.
 - VERIFIED startAt: 5 providers — VidSrc, VidLink, VidY, VidAPI.qzz.io, CineSrc.
 - UNSUPPORTED startAt: 2 providers — NHDAPI (no forcing query params), YapGrid (no `t=`/`start=` param).
 - Total matrix rows: 21 (Viduki V1/V2 collapsed into one row; SuperEmbed Advanced — `superembed-advanced` provider that points to the same-origin `/api/playback/superembed` redirect route — is omitted from the matrix because it has no separate public docs target; it is still registered in the DB and counted in the 22 providers above).
@@ -1620,7 +1616,7 @@ Categories:
 - **Playback architecture (gap §0.10.1):** No central PlaybackManager — logic is split between `watch/[type]/[id]/+page.svelte` (source selection, resolver invocation, progress writer lifecycle, postMessage listener) and `PlayerShell.svelte` (direct-video state machine, fullscreen/PiP/orientation, UI). HIGH complexity/risk — heavily intertwined with route lifecycle and Svelte reactivity; refactor must preserve race-condition guards.
 - **Default provider (gap §0.10.2):** First source by admin `ordering` column. No "default provider" concept, no curated shortlist, no `is_default` flag. LOW complexity — `ordering` already provides priority.
 - **Automatic fallback (gap §0.10.3):** Server-side only on initial resolution; manual source switches disable fallback; no client-side fallback when an embed player fails internally. MEDIUM complexity — needs per-provider postMessage adapters.
-- **Provider adapters (gap §0.10.4):** Server-side has 2 custom adapters + generic template adapter. Client-side has NO per-provider adapter — only the Viduki listener is hardcoded. MEDIUM-HIGH complexity — CineSrc is the reference implementation (full bidirectional API); 7 providers are one-way event emitters (VidSrc, VidLink, VidY, VidAPI.qzz.io, Viduki, VidPhantom partial, CinemaOS); 11 providers have UNKNOWN postMessage capabilities (VixSrc, Cineverse, SLast, FilmU, Peachify, RiveStream, Nxsha, Mapple, YapGrid, VidAPI.tw, MultiEmbed) and cannot be adapted without further documentation; 2 providers explicitly UNSUPPORT postMessage (NHDAPI, SuperEmbed).
+- **Provider adapters (gap §0.10.4):** Server-side has 2 custom adapters + generic template adapter. Client-side has NO per-provider adapter — only the Viduki listener is hardcoded. MEDIUM-HIGH complexity — CineSrc is the reference implementation (full bidirectional API); 7 providers are one-way event emitters (VidSrc, VidLink, VidY, VidAPI.qzz.io, Viduki, VidPhantom partial, CinemaOS); Several providers have UNKNOWN postMessage capabilities (VixSrc, Cineverse, SLast, FilmU, Peachify, RiveStream, Mapple, YapGrid, VidAPI.tw, MultiEmbed) and cannot be adapted without further documentation; 2 providers explicitly UNSUPPORT postMessage (NHDAPI, SuperEmbed).
 - **Provider capabilities (gap §0.10.5):** Capabilities JSONB has no fields for `postMessage`, `progress_events`, `seek_command`, `startAt_param`, `pip`, `fullscreen`. LOW-MEDIUM complexity — additive schema, backwards-compatible.
 - **Progress / resume (gap §0.10.6):** Direct-only. Embed sources never report progress. `selectedSourceId` is stored but never consulted. `startAt` URL params are never appended to embed URLs (even for VidSrc/VidLink/VidY/VidAPI.qzz.io/CineSrc which officially support them). HIGH complexity — depends on provider adapters.
 - **Provider continuity (gap §0.10.7):** Cross-source resume: direct preserves `pendingSeek`, embed does not preserve position. MEDIUM complexity — only works for the 5 providers with VERIFIED `startAt` support.
@@ -1637,7 +1633,7 @@ Categories:
 **Verification:**
 - `pnpm install --prefer-offline` → PASS (all deps resolved; `esbuild` build scripts ignored per pnpm policy)
 - `pnpm run check` → PASS (svelte-kit sync + svelte-check: 0 errors, 20 pre-existing warnings in `search/+page.svelte` and `upcoming/+page.svelte` — all unrelated to playback)
-- `pnpm test` → PASS (all 30+ tsx test scripts pass — discover_gallery, discover_collection, discover_ranking, search_discover_navigation, my_list_persistence, trailer_cast_flow, signout_reliability, upcoming, phase7e_peachify, phase7e_rivestream, phase7e_nxsha, phase7e_nhdapi, phase7e_mapple, phase7e_cinesrc, phase7e_vidphantom, phase7e_yapgrid, phase7e_vidapi_tw, phase7e_vidapi_qzz, phase7e_cineverse, phase7e_vixsrc, phase7e_vidy, phase7e_viduki, phase7e_slast, phase7e_cinemaos, phase7e_filmu, phase7e_remediation, phase7f_health, phase7g_ranking, landscape_player_contract, universal_resolver, release_audit, account_deletion)
+- `pnpm test` → PASS (all 30+ tsx test scripts pass — discover_gallery, discover_collection, discover_ranking, search_discover_navigation, my_list_persistence, trailer_cast_flow, signout_reliability, upcoming, phase7e_peachify, phase7e_rivestream, phase7e_nhdapi, phase7e_mapple, phase7e_cinesrc, phase7e_vidphantom, phase7e_yapgrid, phase7e_vidapi_tw, phase7e_vidapi_qzz, phase7e_cineverse, phase7e_vixsrc, phase7e_vidy, phase7e_viduki, phase7e_slast, phase7e_cinemaos, phase7e_filmu, phase7e_remediation, phase7f_health, phase7g_ranking, landscape_player_contract, universal_resolver, release_audit, account_deletion)
 - `pnpm run build` → PASS (vite build + Netlify adapter, ~18 s, no TypeScript errors, no new warnings)
 - Note: The `./node_modules/.bin/vinxi build` mentioned in the Phase 0 task brief is **not the correct build command for this repo** — there is no `vinxi` dependency. The correct command is `pnpm run build` (which runs `vite build`).
 
@@ -2090,7 +2086,7 @@ The `PlayerAdapterRegistry` now registers 10 adapters in priority order:
 | Generic embed | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | VERIFIED | Generic fallback |
 | NHDAPI | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | VERIFIED | VERIFIED | Uses generic embed (explicit "no postMessage") |
 | SuperEmbed | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | Uses generic embed (JSON link API only) |
-| VixSrc/Cineverse/SLast/FilmU/Peachify/RiveStream/Nxsha/Mapple/YapGrid/VidAPI.tw/MultiEmbed | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | Uses generic embed (no public docs) |
+| VixSrc/Cineverse/SLast/FilmU/Peachify/RiveStream/Mapple/YapGrid/VidAPI.tw/MultiEmbed | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN | Uses generic embed (no public docs) |
 
 ### Event normalization
 
@@ -2172,7 +2168,7 @@ All 20 tests pass. Full test suite (34 scripts) also passes — no regressions.
 
 4. **Viduki V1→V2 fallback listener remains in the watch route.** Phase 3 adds a VidukiPlayerAdapter that normalizes `viduki:all-servers-failed` into a `provider-error` event. However, the existing V1→V2 source-switch listener (in `watch/[type]/[id]/+page.svelte` lines 146-166) remains active to preserve exact Phase 1 behavior. Both the watch route listener AND the adapter receive the message — the watch route handles the source switch, and the adapter emits a normalized event. A future phase may consolidate these once the manager can trigger source switches from `provider-error` events.
 
-5. **11 providers with UNKNOWN capabilities use generic embed.** VixSrc, Cineverse, SLast, FilmU, Peachify, RiveStream, Nxsha, Mapple, YapGrid, VidAPI.tw, MultiEmbed — no public developer documentation found. These providers fall through to the generic `EmbedPlayerAdapter` (black-box behavior). No provider-specific adapters are registered for them.
+5. **Providers with UNKNOWN capabilities use generic embed.** VixSrc, Cineverse, SLast, FilmU, Peachify, RiveStream, Mapple, YapGrid, VidAPI.tw, MultiEmbed — no public developer documentation found. These providers fall through to the generic `EmbedPlayerAdapter` (black-box behavior). No provider-specific adapters are registered for them.
 
 6. **2 providers explicitly UNSUPPORT postMessage.** NHDAPI (docs say "no postMessage API") and SuperEmbed (JSON link API only). These also use the generic `EmbedPlayerAdapter`.
 

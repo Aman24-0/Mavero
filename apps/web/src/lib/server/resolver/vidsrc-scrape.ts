@@ -52,7 +52,6 @@ import { ResolverError } from './errors';
  * route reads this snapshot and appends the three slowest adapters to the alert.
  */
 export let lastAdapterTimings: Record<string, number> = {};
-import { nxshaAdapter } from './nxsha';
 import { validatePlaybackUrl } from './safe-url';
 import { preflightUrl } from './preflight';
 import { sendAlert } from '$lib/server/alerts/telegram';
@@ -70,31 +69,18 @@ import { scrapeVidsrc, ScraperError, DEFAULT_SCRAPER_CONFIG } from '$lib/server/
 // JS challenge and returns 403 server-side; the adapter + merge are purged.
 // Round 45 — VidPlay (ThugTV, api.thugtv.online) REMOVED again, this time
 // PERMANENTLY: the API is behind a Cloudflare challenge it never clears.
-// Round 40 — the Rivestream + VidVelvet resolves run CONCURRENTLY
+// Round 40 — the Rivestream resolve runs CONCURRENTLY with the Vidsrc scrape
 // (Promise.allSettled): a slow or failing retry no longer adds its
 // full backoff+attempt time to every resolve (observed 8.2s end-to-end).
-// Round 41 — VidVelvet (ThugTV media API): the vidvelvet adapter joins the
-// SAME concurrent merge. Merge order is the FIXED sequence Vidstream
-// first, then VidVelvet. VidVelvet exposes a single multi-quality /
-// multi-audio HLS master (one server entry, no qualities/language — hls.js
-// reads the levels from the manifest) and contributes no subtitles.
-// merge (three adapters now), appended LAST. Round 45 display-rename
-// DASH (.mpd) manifest with its own audio — one server row per audio
-// language (protocol 'dash', no qualities — the VOD DASH engine reads
-// the MPD's real levels), plus .srt subtitles converted to VTT through
-import { rivestreamAdapter } from './rivestream';
-import { vidvelvetAdapter } from './vidvelvet';
 // Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as the
-// FIFTH member, appended LAST. Each row is a direct MP4 file (protocol 'mp4')
+// THIRD member, appended LAST. Each row is a direct MP4 file (protocol 'mp4')
 // for one audio language; playback takes the NATIVE path (no hls.js, no VOD DASH engine).
 // Gated by direct_stream_vidmovies_enabled in app_config (default true).
+// 2026-12-24 — the three dead providers REMOVED (confirmed dead in production:
+// Netlify logs): their adapters, toggles, budgets and merge blocks are purged.
+// The concurrent fan-out is EXACTLY vidsrc + vidstream (rivestream) + vidmovies.
+import { rivestreamAdapter } from './rivestream';
 import { vidmoviesAdapter } from './vidmovies';
-// Round 51 — VidFlix (Moonflix API, direct HLS) joins the SAME concurrent merge
-// as the SIXTH member, appended LAST. One HLS master playlist per title → one
-// server row (server 'VidFlix', protocol 'hls'); audio + quality come from the
-// manifest via hls.js. Internal key is 'moonflix'. Gated by
-// direct_stream_moonflix_enabled in app_config.
-import { moonflixAdapter } from './moonflix';
 
 export const VIDSRC_SCRAPE_ADAPTER_ID = 'vidsrc-scrape' as const;
 
@@ -225,17 +211,10 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // Round 36 — per-source toggles + default server. Read from app_config.
     let vidsrcEnabled = true;
     let vidstreamEnabled = true;
-    // Round 41 — VidVelvet (ThugTV media) toggle + 'vidvelvet' default server.
-    let vidvelvetEnabled = true;
     // Round 50 — VidMovies (ski245raja MP4) toggle + 'vidmovies' default server.
     // Each row is a direct MP4 file (protocol 'mp4'); playback takes the native
     // path. Gated by direct_stream_vidmovies_enabled (default true).
     let vidmoviesEnabled = true;
-    // Round 51 — VidFlix (Moonflix API, direct HLS) toggle + 'moonflix' default
-    // server. One HLS master per title → one server row (protocol 'hls'); audio
-    // + quality come from the manifest. Internal key 'moonflix'. Gated by
-    // direct_stream_moonflix_enabled (default true).
-    let moonflixEnabled = true;
     // Phase 4b: the default-server preference was removed — the default-source concept is gone.
     // The resolver fires all adapters in parallel; the player plays the first that
     // resolves. No server preference is read from app_config.
@@ -250,9 +229,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       if (cfgAny) {
         if (typeof cfgAny.direct_stream_vidsrc_enabled === 'boolean') vidsrcEnabled = cfgAny.direct_stream_vidsrc_enabled;
         if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
-        if (typeof cfgAny.direct_stream_vidvelvet_enabled === 'boolean') vidvelvetEnabled = cfgAny.direct_stream_vidvelvet_enabled;
         if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
-        if (typeof cfgAny.direct_stream_moonflix_enabled === 'boolean') moonflixEnabled = cfgAny.direct_stream_moonflix_enabled;
         // Phase 4b: the default-server column was dropped — not read.
       }
     } catch {
@@ -285,7 +262,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const servers: Array<{ url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' | 'mp4' }> = [];
 
     // Round 56 (H3) — the Vidsrc scrape runs INSIDE the same Promise.allSettled
-    // as the adapter groups, so ALL FIVE resolves run CONCURRENTLY. The old
+    // as the adapter groups, so ALL THREE resolves run CONCURRENTLY. The old
     // form awaited the 2–4s scrape first and only then started the adapters
     // (scrape + adapters serially — every DirectStream resolve paid both
     // waits end to end); a title where Vidsrc is fast now starts ~2–3s
@@ -295,17 +272,14 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     //   * a rejected scrape maps to the SAME typed error exactly when it did
     //     before (Vidstream disabled → mapScraperError; otherwise the
     //     failure stays non-blocking);
-    //   * the server append order stays Vidsrc → Vidstream → VidVelvet →
+    //   * the server append order stays Vidsrc → Vidstream → VidMovies
     //     under the 28 cap;
     //   * the subtitles concat and the diagnostic line
     //     are unchanged. The adapters themselves are untouched.
     let rivestreamSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
     // Round 50 — VidMovies (ski245raja MP4) joins the SAME concurrent merge as
-    // the FIFTH member, appended LAST. Each row is a direct MP4 file (protocol
+    // the THIRD member, appended LAST. Each row is a direct MP4 file (protocol
     // 'mp4'); the merge is non-blocking (a failure logs one warn line).
-    // Round 51 — VidFlix (Moonflix API, direct HLS) joins as the SIXTH member,
-    // appended LAST. One HLS master per title → one server row (protocol 'hls');
-    // the merge is non-blocking. Internal key 'moonflix'.
     // ── 2026-12-02 — PER-ADAPTER BUDGET (root cause of the slow resolves) ──
     // The fan-out is concurrent, but Promise.allSettled waits for the SLOWEST
     // member. One sluggish source therefore ate the entire 7s resolver budget
@@ -323,13 +297,8 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     const ADAPTER_BUDGET_MS = 2_500;
     // 2026-12-04 — Part 5: 3.5s -> 2.5s. Same rationale: the shared cache +
     // negative cache remove the wasted calls that needed the extra budget.
-    // nxsha: 4.5s — nxsha fetches a 30-entry server list through the worker
-    // and then fans out to 8 scrapers, which measures 3-4s in production;
-    // 2.5s discarded every result, so the player showed no Nxsha servers.
-    // 4.5s still fits inside the 5.5s fast-path deadline.
-    const ADAPTER_BUDGET_BY_LABEL: Record<string, number> = { nxsha: 4_500 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
-      const budget = ADAPTER_BUDGET_BY_LABEL[label] ?? ADAPTER_BUDGET_MS;
+      const budget = ADAPTER_BUDGET_MS;
       return Promise.race([
         work,
         new Promise<T>((_resolve, reject) =>
@@ -350,7 +319,8 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       });
     };
 
-    const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, nxOut] = await Promise.allSettled([
+    // 2026-12-24 — the fan-out is EXACTLY: vidsrc, vidstream, vidmovies.
+    const [vidsrcOut, rivOut, vmvOut] = await Promise.allSettled([
       vidsrcEnabled
         ? timed('vidsrc', withBudget(scrapeVidsrc(
             tmdbId,
@@ -361,12 +331,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
           ), 'vidsrc'))
         : Promise.resolve(null),
       vidstreamEnabled ? timed('vidstream', withBudget(rivestreamAdapter.resolve(context), 'vidstream')) : Promise.resolve(null),
-      vidvelvetEnabled ? timed('vidvelvet', withBudget(vidvelvetAdapter.resolve(context), 'vidvelvet')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
-      moonflixEnabled ? timed('vidflix', withBudget(moonflixAdapter.resolve(context), 'vidflix')) : Promise.resolve(null),
-      // 2026-12-03 — Nxsha (multi-scraper API). Own adapter file; dark without
-      // NXSHA_KEY, and every scraper becomes its own server group (mapping B).
-      timed('nxsha', withBudget(nxshaAdapter.resolve(context), 'nxsha')).catch(() => null),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
@@ -421,12 +386,10 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
-    // Round 40/41/42/56 — PARALLEL FETCH: the Rivestream, VidVelvet (ThugTV
-    // media) resolves run CONCURRENTLY with
-    // the Vidsrc scrape (round 56 H3 — one shared Promise.allSettled, the
-    // five-settle above). A rejected promise logs the same warn line as
-    // before and never blocks the other groups. Entries are still appended
-    // in the FIXED order Vidstream first, then VidVelvet.
+    // Round 40/42/56 — PARALLEL FETCH: the Rivestream resolve runs
+    // CONCURRENTLY with the Vidsrc scrape (round 56 H3 — one shared
+    // Promise.allSettled, the three-settle above). A rejected promise logs
+    // the same warn line as before and never blocks the other groups.
 
     // Vidstream (Rivestream) first — same merge as round 36. If
     // Rivestream failed, omit its entries entirely (never block Vidsrc).
@@ -460,29 +423,6 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // VidPlay (api.thugtv.online) removed in round 45 — permanently behind
     // a Cloudflare challenge. (Its merge block used to sit here.)
 
-    // VidVelvet (ThugTV media) second — round 41. If VidVelvet failed, omit
-    // its entry entirely (never block Vidsrc/Vidstream). The entry
-    // carries NO qualities/language: the single HLS master already carries
-    // the quality variants + audio renditions, and hls.js builds the
-    // Quality/Audio menus from the manifest.
-    const vidvelvetResult = vidOut.status === 'fulfilled' ? vidOut.value : null;
-    if (vidvelvetResult?.metadata?.servers) {
-      for (const srv of vidvelvetResult.metadata.servers) {
-        if (servers.length >= 28) break;
-        servers.push({
-          url: srv.url,
-          label: srv.label,
-          server: srv.server,
-        });
-      }
-    }
-    if (vidOut.status === 'rejected') {
-      // VidVelvet failure is non-blocking, but log it so any pre-fetch
-      // throw is visible in the Netlify log instead of being silently
-      // swallowed.
-      console.warn('[direct-stream] vidvelvet merge failed —', vidOut.reason instanceof Error ? vidOut.reason.message : String(vidOut.reason));
-    }
-
     // VidMovies (ski245raja MP4) — round 50. If VidMovies failed (or was
     // disabled → resolved to null), omit its rows entirely (never block the
     // other groups). Each row is a direct MP4 file (protocol 'mp4') for one
@@ -511,55 +451,15 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
-    // VidFlix (Moonflix API, direct HLS) — round 51. If VidFlix failed (or was
-    // disabled → resolved to null), omit its row entirely (never block the
-    // other groups). One HLS master playlist per title → one server row
-    // (protocol 'hls'); audio + quality come from the manifest via hls.js. A
-    // SOURCE_DISABLED rejection (the toggle is off) is treated as "group
-    // absent" — the warn line is intentionally suppressed (not a real error).
-    // Internal key 'moonflix'.
-    const moonflixResult = mnxOut.status === 'fulfilled' ? mnxOut.value : null;
-    if (moonflixResult?.metadata?.servers) {
-      for (const srv of moonflixResult.metadata.servers) {
-        if (servers.length >= 28) break;
-        servers.push({
-          url: srv.url,
-          label: srv.label,
-          server: srv.server,
-          protocol: srv.protocol,
-        });
-      }
-    }
-    if (mnxOut.status === 'rejected') {
-      const reason = mnxOut.reason;
-      // SOURCE_DISABLED is the toggle-off path — not a real failure, do not
-      // warn. Every other rejection is a real failure and logs one warn line.
-      if (!(reason instanceof ResolverError && reason.code === 'SOURCE_DISABLED')) {
-        console.warn('[direct-stream] moonflix merge failed —', reason instanceof Error ? reason.message : String(reason));
-      }
-    }
-
-
-    // 2026-12-03 — Nxsha rows: one server group per scraper (VidNitro, VidCast…).
-    const nxshaResult = nxOut.status === 'fulfilled' ? nxOut.value : null;
-    if (nxshaResult?.metadata?.servers) {
-      for (const srv of nxshaResult.metadata.servers) {
-        if (servers.length >= 48) break;
-        const srvAny = srv as any;
-        servers.push({ url: srv.url, label: srv.label, server: srv.server, protocol: srv.protocol, ...(srvAny.qualities ? { qualities: srvAny.qualities } : {}) });
-      }
-    }
 
     // Round 36 A4 / Round 41/42/45/50/51 — temporary diagnostic: log the server
-    // count + group breakdown (six groups after round 51 — Vidsrc, Vidstream,
-    // VidVelvet, VidMovies, VidFlix — the filter matches the RENAMED
-    // server tags).
+    // count + group breakdown (three groups — Vidsrc, Vidstream, VidMovies —
+    // after the 2026-12-24 dead-provider removal; the filter matches the
+    // RENAMED server tags).
     const vidsrcCount = servers.filter((s) => (s.server || 'Vidsrc') === 'Vidsrc').length;
     const vidstreamCount = servers.filter((s) => s.server === 'Vidstream').length;
-    const vidvelvetCount = servers.filter((s) => s.server === 'VidVelvet').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
-    const moonflixCount = servers.filter((s) => s.server === 'VidFlix').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidVelvet:', vidvelvetCount, 'VidMovies:', vidmoviesCount, 'VidFlix:', moonflixCount, ')');
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, ')');
 
     // Item 3 — PER-PLAY TELEGRAM SUMMARY (owner request). One short info
     // alert per successful DirectStream resolve, fired from the SAME place
@@ -572,13 +472,12 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // dedupe key carries the contentId; 30 min window), the MAX_PER_MINUTE
     // flood guard applies as always, and NO URLs or tokens — counts and
     // names only. Fire-and-forget: alerting can never break the resolve.
-    const nxshaCount = nxshaResult?.metadata?.servers?.length ?? 0;
     void sendAlert(
       `play-ok:${context.request.contentId}`,
       `Play OK — ${context.content.title}`,
       [
         `Source: ${context.config.source.name} · ${servers[0]?.server ?? 'primary'}`,
-        `DirectStream resolved: ${servers.length} server(s) (Vidsrc:${vidsrcCount} Vidstream:${vidstreamCount} VidVelvet:${vidvelvetCount} VidMovies:${vidmoviesCount} VidFlix:${moonflixCount} Nxsha:${nxshaCount})`,
+        `DirectStream resolved: ${servers.length} server(s) (Vidsrc:${vidsrcCount} Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount})`,
         `Resolve: ${Date.now() - resolveStartedAt} ms`,
       ].join('\n'),
       'info',

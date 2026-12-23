@@ -38,7 +38,9 @@ assert.match(shell, /hideTimer = setTimeout\(\(\) => \{[^}]*controlsVisible = fa
 // ============================================================
 // 3. User interaction reveals FABs (event listeners route to revealControls)
 // ============================================================
-assert.match(shell, /const showControls = \(\) => \{ revealControls\(\); \};/, 'showControls delegates to revealControls (single authoritative timer)');
+// 2026-12 pin update: showControls now also sets the gesture-reveal flag
+// before delegating — still ONE authoritative timer body in revealControls.
+assert.match(shell, /const showControls = \(\) => \{\s*if \(!controlsVisible\) gestureRevealedControls = true;\s*revealControls\(\);\s*\};/, 'showControls delegates to revealControls (single authoritative timer + gesture-reveal flag)');
 assert.match(shell, /playerRoot\?\.addEventListener\('pointermove', showControls(, \{ passive: true \})?\)/, 'pointermove listener registered');
 assert.match(shell, /playerRoot\?\.addEventListener\('pointerdown', showControls/, 'pointerdown listener registered (desktop click + pen)');
 assert.match(shell, /playerRoot\?\.addEventListener\('touchstart', showControls/, 'touchstart listener registered (mobile tap)');
@@ -65,7 +67,13 @@ for (let i = onMountStart + 'onMount(() => '.length; i < shell.length; i++) {
 assert.ok(onMountEnd > onMountStart, 'onMount block end found');
 const onMountBlock = shell.slice(onMountStart, onMountEnd);
 assert.doesNotMatch(onMountBlock, /hideTimer = setTimeout/, 'NO duplicate hideTimer = setTimeout inside onMount — single authoritative timer');
-assert.doesNotMatch(onMountBlock, /controlsVisible = false/, 'NO controlsVisible = false mutation inside onMount — hiding happens only via revealControls timer');
+// 2026-12 pin update: the touch-LOCK engagement path legitimately hides the
+// controls immediately (and clears the timer) — the invariant is now: every
+// direct hide inside onMount must be accompanied by clearTimeout(hideTimer),
+// and the AUTO-HIDE still happens only via the single revealControls timer.
+const directHides = onMountBlock.match(/controlsVisible = false;[\s\S]{0,140}?clearTimeout\(hideTimer\)/g) ?? [];
+const rawHides = (onMountBlock.match(/controlsVisible = false/g) ?? []).length;
+assert.ok(rawHides === directHides.length, 'every direct controlsVisible = false inside onMount immediately clears the hideTimer (touch-lock path) — auto-hide itself stays only in revealControls');
 
 // ============================================================
 // 5. Playback-active state prevents hiding / arms the timer
@@ -212,7 +220,9 @@ assert.equal(hideTimerSetMatches.length, 1, 'exactly ONE hideTimer = setTimeout 
 // it is NOT a competing timer body (§12's single-hideTimer assertion above
 // still holds); unlocking routes through revealControls like any other path.
 const controlsHiddenMatches = shell.match(/controlsVisible = false/g) ?? [];
-assert.equal(controlsHiddenMatches.length, 2, 'exactly TWO controlsVisible = false mutations (single auto-hide path + the deliberate touch-lock hide)');
+// 2026-12 pin update: THREE sites now — the auto-hide timer body, the
+// deliberate touch-lock hide, and the FIX 4a tap-to-hide on empty space.
+assert.equal(controlsHiddenMatches.length, 3, 'exactly THREE controlsVisible = false mutations (single auto-hide path + the deliberate touch-lock hide + the immediate tap-to-hide)');
 
 // ============================================================
 // 13. Back FAB + Control FAB + Episodes preserved (regression guard)

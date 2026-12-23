@@ -232,9 +232,12 @@ ok(read('src/lib/components/player/ServerSheet.svelte').includes('Source default
   // (The CSS rule for .empty-orb is also removed; only documentation references remain.)
   ok(!/<span class="empty-orb"><\/span>/.test(viewport) && !/class="empty-orb"/.test(viewport), '3z11f. the empty-orb markup is retired in PlayerViewport (the loading-card is the single coherent loading indicator)');
   ok(!/.empty-orb\s*{/.test(viewport), '3z11g. the dead .empty-orb CSS rule is removed (no orphan styles)');
-  ok(/const DIRECT_LOAD_TIMEOUT_MS = 20000;/.test(shell), '3z12. a bounded direct-load timeout exists (the embed path\u2019s contract, now for direct too)');
-  ok(/if \(directLoadKey !== key\) return;[\s\S]{0,240}if \(state !== 'preparing'\) return;/.test(shell), '3z13. the timeout carries the captured-key stale guard (a previous source can never error the current one)');
-  ok(/\$: if \(source\?\.type === 'direct' && mediaUrl && state === 'preparing'\) startDirectLoadTimeout/.test(shell) && /\$: if \(state !== 'preparing'\) clearDirectLoadTimeout\(\);/.test(shell), '3z14. the timer arms ONLY during a real prepare session and disarms on ready/error/switch');
+  ok(/const DIRECT_LOAD_TIMEOUT_MS = 12000;/.test(shell), '3z12. a bounded direct-load timeout exists (the embed path\u2019s contract, now for direct too — lowered to 12s by later rounds)');
+  ok(/if \(directLoadKey !== key\) return;[\s\S]{0,400}if \(state !== 'preparing'\) return;/.test(shell), '3z13. the timeout carries the captured-key stale guard (a previous source can never error the current one — window widened for the captured-sourceId guard)');
+// 2026-12 pin update: arming moved from reactive ($:) to IMPERATIVE —
+// armServerStartTimer() is called from the prepare/switch/ready paths and
+// startDirectLoadTimeout clears any pending timer first (BUG 1 fix).
+  ok(/function armServerStartTimer\(\) \{[\s\S]{0,120}startDirectLoadTimeout\(/.test(shell) && /function startDirectLoadTimeout\(key: string\) \{\s*clearDirectLoadTimeout\(\);/.test(shell), '3z14. the timer arms ONLY during a real prepare session (imperative armServerStartTimer) and startDirectLoadTimeout clears the pending timer first');
   ok(/clearDirectLoadTimeout\(\);/.test(shell.replace(/[\s\S]*?onMount/, '').split('});')[0] ?? '') || (shell.match(/clearDirectLoadTimeout\(\);/g) ?? []).length >= 3, '3z15. the timer is cleared on destroy (no leak)');
   // 2026-12 v3 port pin update: the viewport's buffering corner label is
   // retired — the shell's v3 buffering card (concept's smaller ring) owns

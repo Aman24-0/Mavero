@@ -2,7 +2,7 @@
 
 ## Scope
 
-This task implements only Mapple as the next experimental MAVERO provider. Existing Vidsrc, VidLink, Peachify, RiveStream, Nxsha, and NHDAPI integrations remain unchanged. No Phase 7F work, download, API-key integration, proxying, cross-origin manipulation, or provider-security bypass is included.
+This task implements only Mapple as the next experimental MAVERO provider. Existing Vidsrc, VidLink, Peachify, RiveStream, and NHDAPI integrations remain unchanged. No Phase 7F work, download, API-key integration, proxying, cross-origin manipulation, or provider-security bypass is included.
 
 ## Verified public endpoints
 

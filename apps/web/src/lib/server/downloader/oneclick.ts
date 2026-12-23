@@ -71,7 +71,7 @@ export const ONECLICK_CACHE_STALE_MS = 2 * 60 * 60_000;
 /**
  * A failed (empty) scrape is cached briefly so a broken/unreleased title
  * does not hammer the upstream on every request (negative cache, mirrors
- * the nxsha negative-cache convention).
+ * the shared scraper negative-cache convention).
  */
 export const ONECLICK_CACHE_NEGATIVE_MS = 5 * 60_000;
 
@@ -390,7 +390,7 @@ export async function scrapeOneClick(
 //
 // The cache stores the PARSED JSON — never the raw HTML (task contract).
 // Fresh entries serve directly; entries between 30 min and 2 h serve STALE
-// (still a cache hit — no rate-limit slot consumed, mirroring the nxsha
+// (still a cache hit — no rate-limit slot consumed, mirroring the shared
 // reserve→refund convention where stale hits refund the slot) while a
 // single background refresh is fired; entries older than 2 h are gone.
 

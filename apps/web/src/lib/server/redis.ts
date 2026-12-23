@@ -63,7 +63,7 @@ export async function incrWithTtl(key: string, windowSeconds: number): Promise<n
   return value;
 }
 
-/** DECR a counter (refund path for the nxsha reserve/refund limiter).
+/** DECR a counter (refund path for the reserve/refund rate limiters).
  * Returns the new value; can go negative transiently — callers tolerate it. */
 export async function decrCounter(key: string): Promise<number | null> {
   return command<number>(['DECR', key]);

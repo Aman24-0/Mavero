@@ -398,8 +398,8 @@
     onSourceChange(next.id);
     return true;
   }
-  // Round 58 (J1) — the non-blocking SERVER-FALLBACK NOTICE ("VidVelvet
-  // unavailable — switched to Vidstream"): a small inline pill under the top
+  // Round 58 (J1) — the non-blocking SERVER-FALLBACK NOTICE ("<server>
+  // unavailable — switched to <server>"): a small inline pill under the top
   // chrome that lingers ~3.6 s then fades out over ~400 ms. It never blocks
   // the pointer, never joins the focus order, and is cleared on source change
   // and teardown.
@@ -2497,7 +2497,7 @@
     // Round 58 (J1) — the SERVER WALK runs FIRST for EVERY failure (a fatal
     // engine error, STREAM_NOT_FOUND / expired-token manifests, a failed
     // resolve of the active entry): while untried entries remain in `servers`
-    // order (Vidsrc → Vidstream → VidVelvet as merged), playback
+    // order (Vidsrc → Vidstream → VidMovies as merged), playback
     // moves to the next one and NO terminal error renders — this now covers
     // pre-establishment failures too (round 45 previously went straight to
     // the error card there, dead-ending a player whose other groups were
@@ -2630,7 +2630,7 @@
   // for EVERY embed after iframe load) is DELETED: a cross-origin iframe that
   // renders a working player is indistinguishable from a crashed one, so
   // silence must never mark a source RED or trigger a fallback. Most
-  // providers (VidRift, Nxsha/Neon, Plutonium, …) never postMessage — the old
+  // providers (VidRift, Neon, Plutonium, …) never postMessage — the old
   // watchdog flagged perfectly working embeds and tryEmbedFallback() switched
   // the user away (the Dec-21 owner report: "Neon played fine, then switched
   // itself to Plutonium saying not responding").

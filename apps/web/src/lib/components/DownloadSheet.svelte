@@ -1070,7 +1070,7 @@
   .dl-dropdown-item {
     display: flex;
     align-items: center;
-    /* PART J fix (Nxsha Space / VidVault / Cineverse): the provider name
+    /* PART J fix (VidVault / Cineverse): the provider name
        must start immediately after the icon with the normal flex gap —
        NOT pushed to the right edge. space-between distributed the 2-child
        case (icon + name, no badge) to opposite edges, which looked broken

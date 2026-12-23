@@ -75,63 +75,29 @@
 // the same four Rivestream hosts. aapanel.devcorp.me serves the movie's non-English VTTs.
 // 2026-11 round 45 — api.thugtv.online REMOVED from the allowlist: the VidPlay API is
 // permanently behind a Cloudflare challenge (the adapter is deleted); aapanel.devcorp.me
-// and media.thugtv.st stay (the VidVelvet media/subtitle hosts).
-// 2026-11 round 40 — VidStart (ThugTV media API): media.thugtv.st serves both the JSON source
-// endpoint and the single multi-quality / multi-audio HLS master. The manifest rewriter already
-// handles master playlists (EXT-X-STREAM-INF + EXT-X-MEDIA URIs).
+// stays (the subtitle host).
+// 2026-12-24 — the ThugTV media host is REMOVED from the allowlist together with
+// the adapter that used it (dead in production); every per-scraper CDN host of
+// the 2026-12 multi-scraper API is removed for the same reason.
 // 2026-11 round 50 — VidMovies (ski245raja MP4): the page is on ski245raja.bar
 // and the MP4 files are served from video.ski245raja.site. Both must be in the
 // allowlist so the Worker can fetch the page (server-side scrape) and proxy the
 // MP4 playback (Range-passthrough for files 1 GB+).
-// 2026-11 round 51 — VidFlix (Moonflix API, direct HLS): the HLS masters +
-// segments are served from rousav.tech (img.rousav.tech for movies,
+// 2026-11 round 51 — the rousav.tech CDN hosts the HLS masters +
+// segments (img.rousav.tech for movies,
 // gzip.rousav.tech for TV). The suffix covers both. The *.onrender.com API
 // hosts are NOT added — the API is fetched server-side by the app, never by the
 // Worker.
-// 2026-11 round 52 — proxy.vidbolt.xyz joins the allowlist: the Moonflix API
-// serves SOME titles (observed on TV) from this path-based playlist proxy
+// 2026-11 round 52 — proxy.vidbolt.xyz joins the allowlist: some titles
+// (observed on TV) are served from this path-based playlist proxy
 // instead of the rousav.tech CDNs. The tokenised path carries the playlist and
 // the HLS signal rides the query (`?f=.m3u8`), so the host must be proxied for
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
-// 2026-12-22 — NXSHA v8 CIPHER (WASM). The provider's binary is committed as
-// an asset and instantiated ONCE per isolate at module scope, BEFORE any
-// request is served (top-level await). wireNxshaCipher never rejects: a
-// failure is recorded and the /nxsha routes answer 503 while every other
-// route (media proxy, /ingest) keeps working.
-import cipherWasm from './k7v2m9qx.wasm';
-import { handleNxsha, wireNxshaCipher } from './nxsha-v8';
-await wireNxshaCipher(cipherWasm);
 
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'media.thugtv.st', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
-        // 2026-12-03 — Nxsha streams (per-scraper Cloudflare Workers).
-        'alessiorizzo0127.workers.dev', 'workers.dev',
-        // 2026-12-03 — every Nxsha scraper's CDN (read off the resolver's host log).
-        // Without these the Worker answered URL_NOT_ALLOWED and the source died
-        // right after 'loading'. Only VidCat/VidFly/VidVix worked because they live
-        // on *.workers.dev, which was already listed.
-        'itsnitrox.tech', 'hakunaymatata.com', 'contentpublishing.site',
-        'lizer123.site', 'quske451vub.com', 'finepulfe.xyz', 'kvp1202.com',
-        // 2026-12-04 — remaining Nxsha scraper CDNs (from the resolver host log).
-        's1q2105.com', 'phim1280.tv', 'kkphimplayer7.com', 'dramahot.top', 'futuretravelroute.space', 'homechefrecipes.sbs'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
-        // 2026-12-03 — Nxsha CDN expects the Nxsha origin as referer.
-        { suffix: 'workers.dev', referer: 'https://nxsha.space/' },
-        // Same identity for the Nxsha CDNs that are not on workers.dev.
-        { suffix: 'itsnitrox.tech', referer: 'https://nxsha.space/' },
-        { suffix: 'hakunaymatata.com', referer: 'https://nxsha.space/' },
-        { suffix: 'contentpublishing.site', referer: 'https://nxsha.space/' },
-        { suffix: 'lizer123.site', referer: 'https://nxsha.space/' },
-        { suffix: 'quske451vub.com', referer: 'https://nxsha.space/' },
-        { suffix: 'finepulfe.xyz', referer: 'https://nxsha.space/' },
-        { suffix: 'kvp1202.com', referer: 'https://nxsha.space/' },
-        { suffix: 's1q2105.com', referer: 'https://nxsha.space/' },
-        { suffix: 'phim1280.tv', referer: 'https://nxsha.space/' },
-        { suffix: 'kkphimplayer7.com', referer: 'https://nxsha.space/' },
-        { suffix: 'dramahot.top', referer: 'https://nxsha.space/' },
-        { suffix: 'futuretravelroute.space', referer: 'https://nxsha.space/' },
-        { suffix: 'homechefrecipes.sbs', referer: 'https://nxsha.space/' },
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
         { suffix: 'hotstar.com', referer: 'https://www.hotstar.com/' },
         // 2026-11 round 34 — the OFFICIAL provider site's Referer (with the
@@ -186,7 +152,7 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
         // `&r=` — forced identity guarantees the right headers are sent on
         // every Range request (seeking for files 1 GB+).
         { suffix: 'ski245raja.site', referer: 'https://ski245raja.bar/', origin: 'https://ski245raja.bar' },
-        // 2026-11 round 51 — VidFlix (Moonflix API, direct HLS): the CDN
+        // 2026-11 round 51 — the rousav.tech CDN
         // (img.rousav.tech / gzip.rousav.tech) sits behind the same WAF as
         // the API and 403s any request whose Referer/Origin is not
         // https://embed.filmu.in/. Forced identity guarantees the right
@@ -370,7 +336,7 @@ function guessContentType(pathname: string): string {
 
 /**
  * 2026-11 round 53 — True when the target carries a legitimate HLS signal in
- * the QUERY or HASH instead of the pathname — e.g. the Moonflix/VidFlix
+ * the QUERY or HASH instead of the pathname — e.g. the path-based
  * playlist proxy shape `https://proxy.vidbolt.xyz/m/<token>?f=.m3u8`. Some
  * CDNs never put the extension in the path, and path-only detection both
  * mislabels the request (document headers → WAF 403) and skips the manifest
@@ -583,18 +549,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 if (tokenArmed && request.method !== 'OPTIONS') {
                         const params = new URL(request.url).searchParams;
                         const mediaUrl = params.get('u') ?? decodeBase64Url(params.get('e') ?? '');
-                        // 2026-12-22 — /nxsha/* is a JSON API, not the media proxy:
-                        // it carries NO ?u=/e= media URL but DOES carry the same
-                        // session token the app mints (mintWorkerToken('nxsha')).
-                        // The session token signs the expiry only, so verification
-                        // needs no URL. Without this branch Boolean(mediaUrl) 401'd
-                        // EVERY nxsha call once STREAM_TOKEN_SECRET was armed —
-                        // nxsha could never answer through the live Worker.
-                        const requestPath = new URL(request.url).pathname;
-                        const isNxshaRoute = requestPath === '/nxsha' || requestPath.startsWith('/nxsha/');
-                        tokenOk = isNxshaRoute
-                                ? await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret)
-                                : Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
+                        tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
                         if (!tokenOk) {
                                 tokenFailureCount += 1;
                                 if (tokenFailureCount === 50) {
@@ -631,7 +586,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // 2026-12-03 — declared BEFORE the /ingest/ branch. It used to sit
                 // after it, so every request hit the temporal dead zone:
                 //   ReferenceError: Cannot access 'url' before initialization
-                // That 502'd Vidsrc, Vidstream and VidVelvet (all proxied here).
+                // That 502'd Vidsrc, Vidstream and VidMovies (all proxied here).
                 const url = new URL(request.url);
                 if (url.pathname.startsWith('/ingest/')) {
                         const upstreamPath = url.pathname.slice('/ingest'.length);
@@ -652,18 +607,6 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         } catch {
                                 return new Response(null, { status: 204, headers: corsHeaders() });
                         }
-                }
-
-                // ── 2026-12-22 — NXSHA v8 ROUTES ─────────────────────────────
-                // /nxsha/servers (GET) + /nxsha/sources (POST): WASM-cipher
-                // encrypted upstream calls + Cache API (decrypted results, 2h
-                // fresh / SWR / 5-min negative). Sits BEFORE the GET/HEAD gate
-                // because /nxsha/sources is a POST. The token gate above
-                // already applied: with STREAM_TOKEN_SECRET armed, /nxsha
-                // requires the same valid &t= as the media proxy.
-                if (url.pathname === '/nxsha' || url.pathname.startsWith('/nxsha/')) {
-                        const nxshaResponse = await handleNxsha(request, env, ctx, url.pathname);
-                        return nxshaResponse ?? jsonError(404, 'NOT_FOUND', 'Unknown nxsha route.');
                 }
 
                 if (request.method !== 'GET' && request.method !== 'HEAD') {

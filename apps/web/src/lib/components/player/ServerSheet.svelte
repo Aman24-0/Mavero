@@ -5,15 +5,13 @@
   //   ┌ SERVER ─────┬ SOURCE ──────┬ QUALITY ─────┐
   //   │ Vidsrc   ●  │ Auto         │ Auto (1080p) │
   //   │ Vidstream ● │ English      │ 1080p        │
-  //   │ VidCat   ●  │ Hindi        │ 720p …       │
-  //   │ VidFlix  ●  │ Korean       │              │
+  //   │ VidMovies ● │ Hindi        │ 720p …       │
   //   └─────────────┴──────────────┴──────────────┘
   //
   //   * SERVER  — the actual ADAPTERS that produced URLs for this title, flat
   //     (NO group headers, NEVER "DirectStream" — that is the native player's
   //     name, not a source). Derived from `servers[].server` (Vidsrc,
-  //     Vidstream, VidVelvet, VidMovies, VidFlix + every Nxsha adapter:
-  //     VidCat, VidFly, VidPure, VidBlue, VidTV, VidAni, Vid4K, VidMate).
+  //     Vidstream, VidMovies — the resolver's merged groups).
   //     The field already exists on the resolver result — no hardcoded list,
   //     no resolver change needed. Choosing an adapter switches playback to
   //     that adapter's first URL (the shell's EXISTING setServer — no

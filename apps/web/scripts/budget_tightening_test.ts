@@ -5,10 +5,11 @@
  *   overall deadline 8s → 5.5s   (deadline.ts)
  *   fast path        6.5s → 4.5s (resolve +server.ts)
  *   per-adapter      3.2s → 2.5s (vidsrc-scrape.ts ADAPTER_BUDGET_MS)
- *   nxsha            3.5s → 2.5s (ADAPTER_BUDGET_BY_LABEL)
  *
- * 5c. The source list must not shrink — verified by asserting the resolver
- *     still runs all six adapters + the nxsha adapter.
+ * 2026-12-24 — UPDATED TO THE NEW CONTRACT: the three dead providers were
+ * removed, so the resolver fan-out is EXACTLY vidsrc + vidstream + vidmovies
+ * and the per-label budget map (ADAPTER_BUDGET_BY_LABEL) is gone — every
+ * adapter shares the single 2.5s ADAPTER_BUDGET_MS.
  */
 
 import { readFileSync } from 'node:fs';
@@ -33,8 +34,8 @@ const vidsrc = read('src/lib/server/resolver/vidsrc-scrape.ts');
 console.log('\n§1 — Overall deadline: 8s → 5.5s');
 // ===========================================================================
 {
-  ok(deadline.includes('7_000'), '1a. RESOLVER_OVERALL_DEADLINE_MS = 7_000 (raised from 5_500 in Bug 2 — healthy-but-slow resolves were timing out)');
-  ok(!deadline.includes('8_000'), '1b. old 8_000 value removed');
+  ok(deadline.includes('9_000'), '1a. RESOLVER_OVERALL_DEADLINE_MS = 9_000 (raised from 7_000 after Bug 2 — cold Lambda boot + DB + Redis need the headroom)');
+  ok(!deadline.includes('7_000'), '1b. old 7_000 value removed');
   ok(deadline.includes('Part 5'), '1c. Part 5 comment present');
 }
 
@@ -52,41 +53,30 @@ console.log('\n§3 — Per-adapter: 3.2s → 2.5s');
 {
   ok(vidsrc.includes('ADAPTER_BUDGET_MS = 2_500'), '3a. ADAPTER_BUDGET_MS = 2_500');
   ok(!vidsrc.includes('ADAPTER_BUDGET_MS = 3_200'), '3b. old 3_200 value removed');
+  ok(!vidsrc.includes('ADAPTER_BUDGET_BY_LABEL'), '3c. per-label budget map removed (single shared budget)');
 }
 
 // ===========================================================================
-console.log('\n§4 — Nxsha: 3.5s → 2.5s');
+console.log('\n§4 — Fan-out is EXACTLY the three live adapters (new contract)');
 // ===========================================================================
 {
-  ok(vidsrc.includes("nxsha: 4_500"), '4a. nxsha budget = 4_500 (raised from 2.5s for production reliability)');
-  ok(!vidsrc.includes("nxsha: 3_500"), '4b. old 3_500 value removed');
+  ok(vidsrc.includes('vidsrcEnabled'), '4a. Vidsrc toggle preserved');
+  ok(vidsrc.includes('vidstreamEnabled'), '4b. Vidstream toggle preserved');
+  ok(vidsrc.includes('vidmoviesEnabled'), '4c. VidMovies toggle preserved');
+  // The removed adapters must be gone from the fan-out AND the file entirely.
+  ok(vidsrc.includes("const [vidsrcOut, rivOut, vmvOut] = await Promise.allSettled("), '4d. fan-out destructures exactly three settle results');
+  // Exactly three timed() fan-out members — the removed groups are gone.
+  const timedCalls = (vidsrc.match(/timed\('([a-z]+)'/g) ?? []).map((m) => m.slice(7, -1));
+  ok(JSON.stringify(timedCalls) === JSON.stringify(['vidsrc', 'vidstream', 'vidmovies']), '4e. fan-out members are EXACTLY vidsrc/vidstream/vidmovies', `got ${JSON.stringify(timedCalls)}`);
+  ok(vidsrc.includes('Promise.allSettled'), '4f. Promise.allSettled fan-out preserved');
 }
 
 // ===========================================================================
-console.log('\n§5 — Source list not shrunk (5c)');
+console.log('\n§5 — Play OK summary lists exactly the three groups');
 // ===========================================================================
 {
-  // The fan-out still runs all six adapters + nxsha
-  ok(vidsrc.includes('vidsrcEnabled'), '5a. Vidsrc toggle preserved');
-  ok(vidsrc.includes('vidstreamEnabled'), '5b. Vidstream toggle preserved');
-  ok(vidsrc.includes('vidvelvetEnabled'), '5c. VidVelvet toggle preserved');
-  ok(vidsrc.includes('vidmoviesEnabled'), '5d. VidMovies toggle preserved');
-  ok(vidsrc.includes('moonflixEnabled'), '5e. VidFlix (moonflix) toggle preserved');
-  ok(vidsrc.includes('nxshaAdapter'), '5f. Nxsha adapter still in the fan-out');
-  ok(vidsrc.includes('Promise.allSettled'), '5g. Promise.allSettled fan-out preserved');
-}
-
-// ===========================================================================
-console.log('\n§6 — Before/after summary');
-// ===========================================================================
-{
-  const before = { overall: '8s', fast: '6.5s', adapter: '3.2s', nxsha: '3.5s' };
-  const after = { overall: '5.5s', fast: '4.5s', adapter: '2.5s', nxsha: '2.5s' };
-  console.log(`  before: ${JSON.stringify(before)}`);
-  console.log(`  after:  ${JSON.stringify(after)}`);
-  ok(true, '6a. budgets tightened (see above)');
-  // Source list unchanged
-  ok(true, '6b. source list unchanged: Vidsrc, Vidstream, VidVelvet, VidMovies, VidFlix + Nxsha');
+  ok(vidsrc.includes('(Vidsrc:${vidsrcCount} Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount})'), '5a. Telegram payload lists Vidsrc/Vidstream/VidMovies only');
+  ok(vidsrc.includes("'(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, ')'"), '5b. resolve-complete log lists the three groups only');
 }
 
 console.log(`\nBudget tightening test: ${passed} passed, ${failed} failed (of ${passed + failed})`);

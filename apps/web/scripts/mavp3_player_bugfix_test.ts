@@ -108,8 +108,13 @@ ok(!existsSync(new URL('../src/lib/client/player/landscape-first.ts', import.met
 // a separate, user-initiated MAV-24 feature) is unrelated playback-entry
 // behavior and is intentionally preserved; the assertions below scope the
 // contract to the PLAY paths.
-const playHandlerRe = /<a class="play-btn"[^>]*onclick=\{\(\) => \{ markPlayerMilestone\('mavero:play'\); \}\}/;
-ok(playHandlerRe.test(detailPage), '1.2a the detail-page Play click handler makes NO presentation request (milestone only)');
+// 2026-12 pin update: the handler moved from an inline onclick to the named
+// handlePlayClick() (it adds the ad-interstitial open) — the contract is
+// unchanged: milestone + interstitial only, NO presentation request.
+const playHandlerRe = /<a class="play-btn"[^>]*onclick=\{handlePlayClick\}/;
+ok(playHandlerRe.test(detailPage), '1.2a the detail-page Play button wires the named handlePlayClick handler');
+const handlePlayClickBody = detailPage.slice(detailPage.indexOf('function handlePlayClick'), detailPage.indexOf('function onPlayInterstitialDone'));
+ok(/markPlayerMilestone\('mavero:play'\)/.test(handlePlayClickBody) && !/requestFullscreen|requestLandscape|presentation/.test(handlePlayClickBody), '1.2a-bis handlePlayClick fires the milestone and makes NO presentation request');
 ok(!/requestLandscapeFirstPresentation|landscapeFirstEligible|consumeLandscapeFirstIntent/.test(detailCode + cardCode + spotlightCode + episodesCode), '1.2b no playback entry imports or calls the removed landscape-first helper');
 for (const [name, code] of [['content card', cardCode], ['spotlight hero', spotlightCode], ['episode link', episodesCode]] as const) {
   ok(!/requestFullscreen/.test(code), `1.3 ${name} entry never requests fullscreen`);
@@ -190,7 +195,8 @@ ok((revealBody.match(/setTimeout/g) ?? []).length === 1 && revealBody.includes('
 // `controlsVisible = false` at lock time. It is not a competing timer body
 // (2.5b's single-5s-timer assertion is untouched); the auto-hide path itself
 // remains the single authoritative timer-driven hide.
-ok((shellCode.match(/controlsVisible = false/g) ?? []).length === 2, '2.5c exactly TWO hide mutations (single authoritative auto-hide path + the deliberate touch-lock hide)');
+// 2026-12 pin update: THREE hide mutations now (auto-hide timer body + touch-lock + the FIX 4a immediate tap-to-hide).
+ok((shellCode.match(/controlsVisible = false/g) ?? []).length === 3, '2.5c exactly THREE hide mutations (auto-hide path + touch-lock hide + immediate tap-to-hide)');
 
 // 2.6 Source switching while hidden: the new session resets the embed
 //     playback state and re-reveals via embed load / play events.

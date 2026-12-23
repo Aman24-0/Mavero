@@ -368,7 +368,9 @@ ok(shell.includes('castController.toggleRemotePlay()') && shell.includes('castCo
 ok(/castConnected && castController/.test(shell), '5c-detail. the remote routing is gated on castConnected');
 ok(/if \(!evaluation\.eligible && castConnected\) castController\?\.stopCasting\(\)/.test(shell), '5d. an ineligible source switch ends the cast session');
 ok(/castSwitchKey !== switchKey[\s\S]{0,120}castController\.stopCasting\(\)/.test(shell), '5d. a source/episode switch while casting ends the session');
-ok(/!castConnected/.test(shell.match(/\{#if activeSkipSegment[\s\S]*?\}/)?.[0] ?? ''), '5e. Skip Intro is hidden while casting (seek targets local media only)');
+// 2026-12 pin update: the button is the unified skipAction render gate now —
+// castConnected suppression + touch-lock + sheet gates live on one line.
+ok(/skipAction && !touchLocked && !castConnected/.test(shell), '5e. the unified Skip action is hidden while casting (seek targets local media only)');
 // 2026-12 v3 port pin update: the Cast button is the v3 top-right pill's "ib" icon button (the cast-button class retired with the utility-zone chips) — the aria-pressed toggle + distinct labels contract is byte-identical.
 ok(/class="ib"[^>]*aria-label=\{castActive \? 'Disconnect cast session' : 'Cast to a device'\}[\s\S]*?aria-pressed=\{castActive\}/.test(controls), '5f. the Cast button is an aria-pressed toggle with distinct connect/disconnect labels');
 ok(/'Disconnect cast session'/.test(controls) && /'Cast to a device'/.test(controls), '5f. both cast actions have explicit accessible names');

@@ -118,7 +118,7 @@ export type SafeSourceMetadata = {
    * Round 36 — extended server entry. Backward-compatible: the old shape
    * { url, label } still works; the new optional fields add server name,
    * language, and per-quality URLs for the Vidstream grouped server list.
-   * Round 42 — optional `protocol` ('hls' | 'dash'): VidFlix rows are DASH
+   * Round 42 — optional `protocol` ('hls' | 'dash'): DASH rows are DASH
    * (.mpd) manifests; absent means 'hls' (every pre-existing group).
    * Round 50 — `protocol` extended with 'mp4': VidMovies rows are direct MP4
    * files and take the NATIVE playback path (no hls.js, no VOD DASH engine).
@@ -191,10 +191,8 @@ export type ResolverContext = {
   content: NormalizedMediaItem;
   identifiers: ContentIdentifiers;
   config: TrustedResolutionConfig;
-  /** Part C — per-request Febbox cookie (from the user's DB row or the x-febbox-cookie header). */
-  febboxCookie?: string;
-  /** Part D — rate-limit identity for the Nxsha per-user upstream budget
-   * (`u:<id>` / `ip:<x>`); undefined on admin/benchmark paths (fail open). */
+  /** Part D — rate-limit identity of the caller (`u:<id>` / `ip:<x>`);
+   * undefined on admin/benchmark paths (fail open). */
   requester?: string;
 };
 
@@ -234,9 +232,9 @@ export type ResolverDependencies = {
    * Part D (2026-12-22): the rate-limit identity of the caller — `u:<user id>`
    * for authenticated users or `ip:<address>` for guests, produced by
    * `clientIdentity()` in the resolve route. Threaded into the
-   * `ResolverContext` so the Nxsha per-user upstream budget (10 calls / 10 min
-   * + the 60/min global guard) keys on the REAL caller. Admin/benchmark paths
-   * that do not set it fail open (documented in nxsha/rate-limit.ts).
+   * `ResolverContext` so the per-user upstream rate limiting keys on the
+   * REAL caller. Admin/benchmark paths that do not set it fail open
+   * (documented in the resolve limiter).
    */
   requesterIdentity?: string;
   /**

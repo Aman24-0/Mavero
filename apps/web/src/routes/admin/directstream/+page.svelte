@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * DirectStream — native adapters + Nxsha scrapers + config (redesign v2).
+   * DirectStream — native adapters + config (redesign v2).
    * ALL DirectStream config lives here and ONLY here.
    */
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
@@ -13,13 +13,10 @@
   const nativeAdapters = $derived([
     { name: 'Vidsrc', key: 'vidsrcEnabled', enabled: data.dsConfig.vidsrcEnabled, meta: 'Direct adapter · HLS' },
     { name: 'Vidstream', key: 'vidstreamEnabled', enabled: data.dsConfig.vidstreamEnabled, meta: 'Direct adapter · per-language URLs' },
-    { name: 'VidVelvet', key: 'vidvelvetEnabled', enabled: data.dsConfig.vidvelvetEnabled, meta: 'Direct adapter · HLS' },
     { name: 'VidMovies', key: 'vidmoviesEnabled', enabled: data.dsConfig.vidmoviesEnabled, meta: 'Direct adapter · MP4' },
-    { name: 'VidFlix', key: 'moonflixEnabled', enabled: data.dsConfig.moonflixEnabled, meta: 'Direct adapter · HLS' },
   ]);
 
   const enabledAdapters = $derived(nativeAdapters.filter(a => a.enabled).length);
-  const enabledScrapers = $derived((data.nxshaScrapers ?? []).filter((s: Record<string, unknown>) => s.enabled).length);
 
   // ── Tabs: Sources (existing config) | Benchmark (new) ─────────────────
   let tab = $state<'sources' | 'benchmark'>('sources');
@@ -113,13 +110,9 @@
 
   // BUG 4 FIX: optimistic toggles via shared helper
   const adapterToggle = createOptimisticToggle();
-  const scraperToggle = createOptimisticToggle();
 
   $effect(() => {
     for (const a of nativeAdapters) adapterToggle.init(a.key, a.enabled);
-    for (const s of (data.nxshaScrapers ?? []) as Array<Record<string, unknown>>) {
-      scraperToggle.init(String(s.scraper_id), Boolean(s.enabled));
-    }
   });
 
   async function toggleAdapter(key: string) {
@@ -128,21 +121,8 @@
       const form = new FormData();
       form.set('ds_vidsrc_enabled', String(adapterToggle.states.vidsrcEnabled ?? data.dsConfig.vidsrcEnabled));
       form.set('ds_vidstream_enabled', String(adapterToggle.states.vidstreamEnabled ?? data.dsConfig.vidstreamEnabled));
-      form.set('ds_vidvelvet_enabled', String(adapterToggle.states.vidvelvetEnabled ?? data.dsConfig.vidvelvetEnabled));
       form.set('ds_vidmovies_enabled', String(adapterToggle.states.vidmoviesEnabled ?? data.dsConfig.vidmoviesEnabled));
-      form.set('ds_moonflix_enabled', String(adapterToggle.states.moonflixEnabled ?? data.dsConfig.moonflixEnabled));
-      form.set('ds_nxsha_enabled', String(data.dsConfig.nxshaEnabled));
       const res = await fetch('?/saveConfig', { method: 'POST', body: form });
-      return unwrapAction(res);
-    });
-  }
-
-  async function toggleScraper(scraperId: string, currentEnabled: boolean) {
-    await scraperToggle.run(scraperId, currentEnabled, async () => {
-      const form = new FormData();
-      form.set('scraper_id', scraperId);
-      form.set('enabled', String(!currentEnabled));
-      const res = await fetch('?/toggleScraper', { method: 'POST', body: form });
       return unwrapAction(res);
     });
   }
@@ -152,7 +132,7 @@
 
 <AdminAppShell active="directstream">
   <div class="mav-page-bar">
-    <p class="mav-lead">Mavero's native player: adapters, Nxsha scrapers and their config.</p>
+    <p class="mav-lead">Mavero's native player: adapters and their config.</p>
   </div>
 
   <!-- Tabs: Sources (config) | Benchmark (live measurement) -->
@@ -190,38 +170,6 @@
           </div>
         </div>
       {/each}
-    </div>
-  </div>
-
-  <!-- Nxsha scrapers -->
-  <div class="mav-card">
-    <div class="mav-card-h"><h2>Nxsha scrapers</h2><span class="mav-sub">{enabledScrapers} enabled</span></div>
-    <div class="mav-rows">
-      {#each data.nxshaScrapers as scraper (scraper.scraper_id)}
-        <div class="mav-row">
-          <span class="mav-row-ic">◆</span>
-          <div class="mav-row-main">
-            <div class="mav-row-name">
-              {scraper.scraper_id}
-              {#if scraperToggle.states[String(scraper.scraper_id)] ?? scraper.enabled}<span class="mav-chip ok">ACTIVE</span>{:else}<span class="mav-chip mute">OFF</span>{/if}
-            </div>
-            <div class="mav-row-meta">{scraper.scraper_id}</div>
-          </div>
-          <div class="mav-row-actions">
-            <button
-              class="mav-tg"
-              class:on={scraperToggle.states[String(scraper.scraper_id)] ?? scraper.enabled}
-              onclick={() => toggleScraper(scraper.scraper_id, scraperToggle.states[String(scraper.scraper_id)] ?? scraper.enabled)}
-              disabled={scraperToggle.inFlight[String(scraper.scraper_id)]}
-              aria-label="Toggle {scraper.scraper_id}"
-            ></button>
-            {#if scraperToggle.errors[String(scraper.scraper_id)]}<span class="mav-toggle-err">{scraperToggle.errors[String(scraper.scraper_id)]}</span>{/if}
-          </div>
-        </div>
-      {/each}
-      {#if (data.nxshaScrapers?.length ?? 0) === 0}
-        <div class="mav-empty">No Nxsha scrapers configured.</div>
-      {/if}
     </div>
   </div>
   {:else}

@@ -84,33 +84,23 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   // Round 36 C / Round 41/42/45/50/53 — read DirectStream per-source settings from
   // app_config. (Round 60 — the VidBox group was removed entirely; its
   // `direct_stream_vidbox_enabled` column is dropped by migration.)
-  // round 53). Round 50 — VidMovies (ski245raja MP4) toggle + base domain +
-  // language list join the same read; 'vidmovies' is the new default-server
-  // option. Round 53 — VidVelvet (ThugTV media) internal key renamed vidstart
-  // → vidvelvet. The dead
-  // VidPlay columns were dropped in round 53.
+  // Round 50 — VidMovies (ski245raja MP4) toggle + base domain +
+  // language list join the same read; 'vidmovies' is a default-server
+  // option. The dead VidPlay columns were dropped in round 53.
+  // 2026-12-24 — the three dead-provider entries were removed from this
+  // read (their toggles/columns are retired with the adapters).
   const dsConfig: {
     vidsrcEnabled: boolean;
     vidstreamEnabled: boolean;
-    vidvelvetEnabled: boolean;
     vidmoviesEnabled: boolean;
     vidmoviesBaseDomain: string;
     vidmoviesLanguages: string;
-    moonflixEnabled: boolean;
-    moonflixApiDomain: string;
-    moonflixBackupApiDomain: string;
-    nxshaEnabled: boolean;
   } = {
     vidsrcEnabled: true,
     vidstreamEnabled: true,
-    vidvelvetEnabled: true,
     vidmoviesEnabled: true,
     vidmoviesBaseDomain: 'https://ski245raja.bar',
     vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
-    moonflixEnabled: true,
-    moonflixApiDomain: 'https://vidb-02at.onrender.com',
-    moonflixBackupApiDomain: 'https://vidzy-0aej.onrender.com',
-    nxshaEnabled: true,
   };
   try {
     const { data: cfg } = await locals.supabase.from('app_config').select('*').eq('id', 1).single();
@@ -118,7 +108,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     if (cfgAny) {
       if (typeof cfgAny.direct_stream_vidsrc_enabled === 'boolean') dsConfig.vidsrcEnabled = cfgAny.direct_stream_vidsrc_enabled;
       if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') dsConfig.vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
-      if (typeof cfgAny.direct_stream_vidvelvet_enabled === 'boolean') dsConfig.vidvelvetEnabled = cfgAny.direct_stream_vidvelvet_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') dsConfig.vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_base_domain === 'string' && cfgAny.direct_stream_vidmovies_base_domain.trim()) {
         dsConfig.vidmoviesBaseDomain = cfgAny.direct_stream_vidmovies_base_domain.trim();
@@ -126,26 +115,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       if (typeof cfgAny.direct_stream_vidmovies_languages === 'string' && cfgAny.direct_stream_vidmovies_languages.trim()) {
         dsConfig.vidmoviesLanguages = cfgAny.direct_stream_vidmovies_languages.trim();
       }
-      if (typeof cfgAny.direct_stream_moonflix_enabled === 'boolean') dsConfig.moonflixEnabled = cfgAny.direct_stream_moonflix_enabled;
-      if (typeof cfgAny.direct_stream_moonflix_api_domain === 'string' && cfgAny.direct_stream_moonflix_api_domain.trim()) {
-        dsConfig.moonflixApiDomain = cfgAny.direct_stream_moonflix_api_domain.trim();
-      }
-      if (typeof cfgAny.direct_stream_moonflix_backup_api_domain === 'string' && cfgAny.direct_stream_moonflix_backup_api_domain.trim()) {
-        dsConfig.moonflixBackupApiDomain = cfgAny.direct_stream_moonflix_backup_api_domain.trim();
-      }
       // Phase 4b: the default-server column was dropped (the default-source
       // concept is removed). No read here.
-      if (typeof cfgAny.direct_stream_nxsha_enabled === 'boolean') dsConfig.nxshaEnabled = cfgAny.direct_stream_nxsha_enabled;
     }
   } catch { /* columns may not exist yet */ }
 
-  // Part B — read Nxsha scraper toggles from the admin table.
-  let nxshaScrapers: Array<{ scraper_id: string; enabled: boolean; sort_order: number }> = [];
-  try {
-    const adminClient = createSupabaseAdminClient();
-    const { data: scrapers } = await adminClient.from('nxsha_scrapers').select('*').order('sort_order');
-    nxshaScrapers = (scrapers ?? []) as Array<{ scraper_id: string; enabled: boolean; sort_order: number }>;
-  } catch { /* table may not exist yet */ }
   return {
     initialTab: tab,
     providers,
@@ -157,7 +131,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     categories,
     sourceCategories,
     dsConfig,
-    nxshaScrapers,
     notice: url.searchParams.get('notice'),
   };
 };
@@ -310,24 +283,18 @@ export const actions: Actions = {
       // (a hidden input) ONLY when the DirectStream settings section is
       // rendered (source slug starts with 'direct-stream'). Checkbox
       // present = true, absent = false (HTML forms don't submit unchecked
-      // checkboxes). Round 41 — added the VidVelvet (ThugTV media) toggle;
-      // Round 42 — added the VidBox (stream.hls.lol DASH; display-renamed
-      // from VidFlix in round 45) toggle; validate default_server ∈
-      // {vidsrc, vidstream, vidvelvet, vidmovies, moonflix} (the vidplay and
-      // vidbox options were removed
-      // with the adapter in round 45 and its dead DB column was dropped in
-      // round 53; 'vidmovies' added in round 50 for the ski245raja MP4
-      // group). Round 50 — added VidMovies toggle + base domain + language
-      // list (validated: domain must be https + hostname; languages are
+      // checkboxes). Round 42/45 — later toggles joined the same save and
+      // the removed groups' fields were retired with their adapters
+      // (2026-12-24); validate per-field (domains must be https + hostname).
+      // Round 50 — VidMovies toggle + base domain + language list
+      // (validated: domain must be https + hostname; languages are
       // comma-separated, trimmed, non-empty, ≤10).
       // Uses the service-role admin client because the user-bound SSR client
       // may lack RLS write permissions on app_config.
       if (form.get('ds_settings') === 'true') {
         const vidsrc = form.get('ds_vidsrc_enabled') === 'true';
         const vidstream = form.get('ds_vidstream_enabled') === 'true';
-        const vidvelvet = form.get('ds_vidvelvet_enabled') === 'true';
         const vidmovies = form.get('ds_vidmovies_enabled') === 'true';
-        const moonflix = form.get('ds_moonflix_enabled') === 'true';
         // Phase 4b: the ds_default_server form field was removed from the admin
         // UI. The default-source concept is gone — the resolver fires all
         // adapters in parallel (first-resolved-wins).
@@ -362,29 +329,6 @@ export const actions: Actions = {
           }
           if (cleaned.length > 0) vidmoviesLanguages = cleaned.join(',');
         }
-        // Round 51 — VidFlix (Moonflix API) main + backup API domains.
-        // Validate each as https + hostname (fall back to the default on
-        // invalid). Internal key 'moonflix'.
-        let moonflixApiDomain = 'https://vidb-02at.onrender.com';
-        const rawMainApi = String(form.get('ds_moonflix_api_domain') ?? '').trim();
-        if (rawMainApi) {
-          try {
-            const url = new URL(rawMainApi);
-            if (url.protocol === 'https:' && url.hostname) {
-              moonflixApiDomain = url.origin;
-            }
-          } catch { /* keep default */ }
-        }
-        let moonflixBackupApiDomain = 'https://vidzy-0aej.onrender.com';
-        const rawBackupApi = String(form.get('ds_moonflix_backup_api_domain') ?? '').trim();
-        if (rawBackupApi) {
-          try {
-            const url = new URL(rawBackupApi);
-            if (url.protocol === 'https:' && url.hostname) {
-              moonflixBackupApiDomain = url.origin;
-            }
-          } catch { /* keep default */ }
-        }
         try {
           const adminClient = createSupabaseAdminClient();
           const { error: dsError } = await adminClient
@@ -392,13 +336,9 @@ export const actions: Actions = {
             .update({
               direct_stream_vidsrc_enabled: vidsrc,
               direct_stream_vidstream_enabled: vidstream,
-              direct_stream_vidvelvet_enabled: vidvelvet,
               direct_stream_vidmovies_enabled: vidmovies,
               direct_stream_vidmovies_base_domain: vidmoviesBaseDomain,
               direct_stream_vidmovies_languages: vidmoviesLanguages,
-              direct_stream_moonflix_enabled: moonflix,
-              direct_stream_moonflix_api_domain: moonflixApiDomain,
-              direct_stream_moonflix_backup_api_domain: moonflixBackupApiDomain,
               // Phase 4b: the default-server column dropped — not saved.
               updated_at: new Date().toISOString(),
             } as Record<string, unknown> as never)
@@ -708,7 +648,7 @@ export const actions: Actions = {
       const form = await request.formData();
       const key = String(form.get('key') ?? '');
       const enabled = String(form.get('enabled')) === 'true';
-      const validKeys = new Set(['vidsrc', 'vidstream', 'vidvelvet', 'vidmovies', 'moonflix']);
+      const validKeys = new Set(['vidsrc', 'vidstream', 'vidmovies']);
       if (!validKeys.has(key)) return fail(400, { message: 'Invalid DirectStream server key.' });
       const adminClient = createSupabaseAdminClient();
       await adminClient.from('app_config').update({ [`direct_stream_${key}_enabled`]: enabled } as never).eq('id', 1);
@@ -716,51 +656,6 @@ export const actions: Actions = {
     } catch (error) {
       if (isRedirect(error)) throw error;
       return fail(400, { message: messageFrom(error, 'Unable to toggle server.') });
-    }
-  },
-  toggleNxshaScraper: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/embed' });
-    try {
-      const form = await request.formData();
-      const scraperId = String(form.get('scraper_id') ?? '');
-      const enabled = String(form.get('enabled')) === 'true';
-      const validIds = new Set(['nitro', 'castle', 'streamflix', 'purstream', 'vixolity', 'awsind', 'bdxs', 'stvv', 'ophim', 'zoko', 'em-8', 'mahalala', 'watchout', 'showbox-online']);
-      if (!validIds.has(scraperId)) return fail(400, { message: 'Invalid scraper id.' });
-      const adminClient = createSupabaseAdminClient();
-      await adminClient.from('nxsha_scrapers').update({ enabled, updated_at: new Date().toISOString() }).eq('scraper_id', scraperId);
-      throw redirect(303, `/admin/embed?tab=directstream&notice=${encodeURIComponent(`${scraperId} ${enabled ? 'enabled' : 'disabled'}.`)}`);
-    } catch (error) {
-      if (isRedirect(error)) throw error;
-      return fail(400, { message: messageFrom(error, 'Unable to toggle scraper.') });
-    }
-  },
-  reorderNxshaScrapers: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/embed' });
-    try {
-      const form = await request.formData();
-      const orderedIds = parseBulkOrderedIds(form, 'ordered_scraper_ids', 'Scraper order');
-      if (!orderedIds.length) return fail(400, { message: 'The reorder payload is empty.' });
-      const adminClient = createSupabaseAdminClient();
-      for (let i = 0; i < orderedIds.length; i += 1) {
-        await adminClient.from('nxsha_scrapers').update({ sort_order: i + 1, updated_at: new Date().toISOString() }).eq('scraper_id', orderedIds[i]);
-      }
-      throw redirect(303, `/admin/embed?tab=directstream&notice=Scraper%20order%20saved.`);
-    } catch (error) {
-      if (isRedirect(error)) throw error;
-      return fail(400, { message: messageFrom(error, 'Unable to reorder scrapers.') });
-    }
-  },
-  saveDSConfig: async ({ request, locals }) => {
-    await requireAdmin(locals, { redirectTo: '/admin/embed' });
-    try {
-      const form = await request.formData();
-      const nxshaEnabled = String(form.get('nxsha_enabled')) === 'true';
-      const adminClient = createSupabaseAdminClient();
-      await adminClient.from('app_config').update({ direct_stream_nxsha_enabled: nxshaEnabled }).eq('id', 1);
-      throw redirect(303, `/admin/embed?tab=directstream&notice=Config%20saved.`);
-    } catch (error) {
-      if (isRedirect(error)) throw error;
-      return fail(400, { message: messageFrom(error, 'Unable to save config.') });
     }
   },
 };

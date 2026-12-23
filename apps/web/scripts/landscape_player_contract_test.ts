@@ -56,7 +56,7 @@ assert.match(shell, /100dvh/);
 // Reduced motion.
 assert.match(shell, /prefers-reduced-motion: reduce/);
 // Viewport permissions preserved.
-assert.match(viewport, /allow="autoplay; picture-in-picture; encrypted-media"/);
+assert.match(viewport, /allow="autoplay; fullscreen; encrypted-media; picture-in-picture"/); // 2026-12 pin update: fullscreen returned to the allow list
 assert.doesNotMatch(viewport, /allowfullscreen/);
 assert.match(viewport, /sandbox=\{sandboxAttribute\}/);
 

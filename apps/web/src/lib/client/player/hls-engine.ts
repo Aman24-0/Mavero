@@ -609,8 +609,8 @@ export const HLS_UNRECOVERABLE_MESSAGE = 'This stream could not be played. Try a
 export const HLS_UNSUPPORTED_MESSAGE = 'HLS playback is not supported in this browser. Try another source.';
 
 /**
- * Round 56 — relaxed timeouts for slow, same-origin-proxied sources (VidFlix
- * TV through /api/livetv/stream-proxy). The CDN edge is cold on the first hit
+ * Round 56 — relaxed timeouts for slow, same-origin-proxied sources (Live TV
+ * through /api/livetv/stream-proxy). The CDN edge is cold on the first hit
  * and every fetch takes 2-5 s; hls.js's defaults (10 s manifest, 1 retry) are
  * not enough. This config ONLY raises timeouts and retries — it never changes
  * playback behaviour otherwise. Applied only when the media URL contains
@@ -835,7 +835,7 @@ export class HlsPlaybackEngine {
     }
 
     // The Video.js-backed facade (or a test double of the same shape).
-    // Round 56 — for slow, same-origin-proxied sources (VidFlix TV through
+    // Round 56 — for slow, same-origin-proxied sources (Live TV through
     // /api/livetv/stream-proxy), the CDN edge is cold on the first hit and
     // every fetch takes 2-5 s; hls.js's default 10 s manifest timeout + 1
     // retry is not enough. Pass a relaxed-timeout config ONLY for those URLs

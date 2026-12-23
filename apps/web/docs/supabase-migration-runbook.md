@@ -134,7 +134,7 @@ After step 10, the streaming registry schema is complete. Then apply provider mi
 | 13 | `20260821030000_phase7e_sandbox_policy.sql` | Backfills `sandbox_policy: required` on existing embed sources. |
 | 14 | `20260821040000_phase7e_peachify_experimental.sql` | Peachify. |
 | 15 | `20260821050000_phase7e_rivestream_experimental.sql` | RiveStream. |
-| 16 | `20260821060000_phase7e_nxsha_experimental.sql` | Nxsha. |
+| 16 | `20260821060000_phase7e_nxsha_experimental.sql` | Phase 7e experimental provider seed (historical migration file; the DB object it created is retired — the filename is kept as-is because the migration itself is immutable DB history). |
 | 17 | `20260821070000_phase7e_nhdapi_experimental.sql` | NHDAPI. |
 | 18 | `20260821080000_phase7e_mapple_experimental.sql` | Mapple. |
 | 19 | `20260821090000_phase7e_cinesrc_experimental.sql` | CineSrc. |
@@ -224,7 +224,7 @@ join public.streaming_providers provider on provider.id = source.provider_id
 order by source.ordering, source.name;
 ```
 
-You should see all seeded providers (Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Peachify, RiveStream, Nxsha, Mapple, CineSrc, VidPhantom, YapGrid, SuperEmbed, SuperEmbed Multiembed). All should be `enabled = false` and `status = 'experimental'` by default.
+You should see all seeded providers (Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Peachify, RiveStream, Mapple, CineSrc, VidPhantom, YapGrid, SuperEmbed, SuperEmbed Multiembed). All should be `enabled = false` and `status = 'experimental'` by default.
 
 ### Step 4 — Refresh the public mirror
 

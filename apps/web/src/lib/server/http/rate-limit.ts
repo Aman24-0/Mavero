@@ -95,7 +95,7 @@ export const RATE_LIMIT_RULES = {
   // misses (the endpoint checks the parsed-result cache BEFORE the rate
   // limit — cache hits/stale serves never reach this bucket), so 20 per
   // 10 MINUTES bounds the real upstream scrapes per identity. 10-min window
-  // per the task contract (matches the nxsha per-user convention).
+  // per the task contract (matches the shared per-user convention).
   downloaderOneClick: { limit: 20, windowMs: 600_000 },
   // ONE CLICK resolve: one bounded upstream fetch (redirect-only) per row
   // click; 30/min mirrors the downloaderAddon ceiling.

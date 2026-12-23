@@ -406,7 +406,10 @@ ok(/errorKind: 'api' \| 'timeout' \| 'invalid' \| 'network' \| null;/.test(intro
 ok(/error instanceof TheIntroDbApiError\s*\?\s*'api'/.test(introClient), '4. API errors (incl. rate limits / Cloudflare blocks) are typed as api');
 ok(/error instanceof Error && error\.name === 'AbortError'\s*\?\s*'timeout'/.test(introClient), '4. timeouts are typed as timeout');
 // 2026-12 v3 port pin update: the v3 Skip-intro Behaviour toggle joins the gate (the user can disable the button from the settings sheet).
-ok(/\{#if activeSkipSegment && skipIntroEnabled && source\?\.type === 'direct' && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen\}/.test(shell), '4. Skip Intro renders ONLY with a verified in-segment playhead (never a fake button, and hidden when any sheet is open + respects the v3 Skip-intro toggle)');
+// 2026-12 pin update: the render gate is the unified skipAction line now —
+// skipAction itself folds skipIntroEnabled + direct-only + verified playhead
+// (intro OR outro), and the {#if} carries touch-lock + cast + sheet gates.
+ok(/\{#if skipAction && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen\}/.test(shell) && /!skipIntroEnabled \|\| source\?\.type !== 'direct'\s*\? null/.test(shell), '4. the Skip action renders ONLY with a verified in-segment/in-tail playhead (never a fake button, hidden when any sheet is open + respects the v3 Skip-intro toggle)');
 
 // Behavioral: typed error kinds through the REAL lookup with mocked fetch.
 function introFetch(raw: unknown, opts?: { status?: number; fail?: boolean }) {

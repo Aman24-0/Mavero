@@ -96,7 +96,7 @@ const testChain = testGateText();
   // registry module only DOCUMENTS the engine routing (endpoint kind →
   // engine) — it contains no engine code and VOD paths remain guarded.
   const LIVE_TV_DIRS = ['lib/client/live-tv', 'lib/components/live-tv', 'routes/live-tv', 'lib/server/livetv'];
-  // 2026-11 round 42 — the VOD DASH engine (VidFlix .mpd sources) is a
+  // 2026-11 round 42 — the VOD DASH engine (DASH .mpd sources) is a
   // SANCTIONED second shaka consumer: the engine file itself plus the ONE
   // component that imports/instantiates it (PlayerViewport, the owner of
   // the <video> element, routes 'dash' sources to it — the same 5.2.12

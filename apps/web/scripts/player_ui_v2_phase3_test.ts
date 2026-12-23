@@ -360,7 +360,9 @@ ok(/\$: if \(browser && duration > 0 && mediaLookupKey !== introKey\) \{/.test(s
 ok(/const durationSec = duration > 0 \? duration : null;/.test(shell), '4a. durationSec comes from the media element duration only');
 // 4b. Playhead-gated Skip Intro + existing seek pipeline.
 ok(/activeSkipSegment = introSegments\.find\(\(segment\) => currentTime >= segment\.startSec && currentTime < segment\.endSec - 0\.25\)/.test(shell), '4b. the button targets the VERIFIED segment containing the playhead');
-ok(/seek\(activeSkipSegment\.endSec\)/.test(shell), '4b. clicking seeks to the segment end through the EXISTING shell seek (resume/progress preserved)');
+// 2026-12 pin update: the button is now the unified skipAction — the seek
+// target rides skipAction.targetSec (still the EXISTING shell seek pipeline).
+ok(/seek\(skipAction\.targetSec\)/.test(shell), '4b. clicking seeks to the segment end through the EXISTING shell seek (resume/progress preserved — unified skipAction target)');
 // 4c. Subtitle selection cleanup + native preservation.
 ok(/mergedSubtitles = mergeSubtitleTracks\(effectiveSubtitles, externalSubtitles\)/.test(shell), '4c. native tracks lead the merged menu (stream-provided functionality preserved)');
 ok(/!mergedSubtitles\.some\(\(track\) => track\.url === selectedSubtitle\)[\s\S]*?selectedSubtitle = '';/.test(shell), '4c. stale selections are cleared when the merged list changes');

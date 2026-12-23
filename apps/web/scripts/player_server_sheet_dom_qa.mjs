@@ -42,14 +42,10 @@ const servers = [
   { url: 'https://v2.example.com/m2.m3u8', label: 'English', server: 'Vidsrc' },
   { url: 'https://v3.example.com/m3.m3u8', label: 'Auto', server: 'Vidstream' },
   { url: 'https://v4.example.com/m4.m3u8', label: 'Auto', server: 'Vidstream' },
-  { url: 'https://v5.example.com/m5.m3u8', label: 'Auto', server: 'VidVelvet' },
-  { url: 'https://v6.example.com/m6.m3u8', label: 'Auto', server: 'VidVelvet' },
-  { url: 'https://v7.example.com/m7.m3u8', label: '1080p', server: 'VidFlix' },
-  { url: 'https://v8.example.com/m8.m3u8', label: '720p', server: 'VidFlix' },
-  { url: 'https://v9.example.com/m9.m3u8', label: 'Hindi', server: 'VidMovies' },
-  { url: 'https://v10.example.com/m10.m3u8', label: 'English', server: 'VidMovies' },
-  { url: 'https://v11.example.com/m11.m3u8', label: 'Tamil', server: 'VidMovies' },
-  { url: 'https://v12.example.com/m12.m3u8', label: 'Auto', server: 'VidMovies' },
+  { url: 'https://v5.example.com/m5.m3u8', label: 'Hindi', server: 'VidMovies' },
+  { url: 'https://v6.example.com/m6.m3u8', label: 'English', server: 'VidMovies' },
+  { url: 'https://v7.example.com/m7.m3u8', label: 'Tamil', server: 'VidMovies' },
+  { url: 'https://v8.example.com/m8.m3u8', label: 'Auto', server: 'VidMovies' },
 ];
 try {
   // 2026-12 v3 port: the server sheet is now THREE COLUMNS (Server | Source |
@@ -57,10 +53,10 @@ try {
   // chip is retired). Mounts the REAL PlayerControls, opens via the pill, and
   // proves the three-column structure + the viewport fit + the empty state.
   const sourceOptions = [
-    { id: 'src-vidcat', name: 'VidCat', status: 'active' },
-    { id: 'src-vidfly', name: 'VidFly', status: 'active' },
-    { id: 'src-vidblue', name: 'VidBlue', status: 'maintenance' },
-    { id: 'src-vidtv', name: 'VidTV', status: 'active' },
+    { id: 'src-vidsrc', name: 'Vidsrc', status: 'active' },
+    { id: 'src-vidly', name: 'Vidly', status: 'active' },
+    { id: 'src-viduki', name: 'Viduki', status: 'maintenance' },
+    { id: 'src-vidstuck', name: 'Vidstuck', status: 'active' },
   ];
   for (const { width, height, label } of [
     { width: 390, height: 844, label: 'portrait phone' },
@@ -92,7 +88,7 @@ try {
     console.log('  DOM metrics:', JSON.stringify(m));
     check(`${label}: the glass-sheet opens from the server pill`, m.sheetPresent, `sheet=${m.sheetPresent}`);
     check(`${label}: three columns render (Server | Source | Quality)`, m.colCount === 3 && m.titles.join('|') === 'Server|Source|Quality', `cols=${m.colCount} titles=${m.titles.join('|')}`);
-    check(`${label}: SERVER column lists the ADAPTERS (unique servers[].server)`, m.serverRows === 5, `rows=${m.serverRows} expected=5 adapters (Vidsrc/Vidstream/VidVelvet/VidFlix/VidMovies)`);
+    check(`${label}: SERVER column lists the ADAPTERS (unique servers[].server)`, m.serverRows === 3, `rows=${m.serverRows} expected=3 adapters (Vidsrc/Vidstream/VidMovies — the 2026-12-24 three-adapter contract)`);
     check(`${label}: SOURCE column lists the SELECTED adapter's entries (Vidsrc = 2)`, m.sourceRows === 2, `rows=${m.sourceRows} expected=2 (Vidsrc: Hindi + English)`);
     check(`${label}: QUALITY column lists the engine levels + Auto`, m.qualityRows === 4, `rows=${m.qualityRows} expected=4 (Auto+3)`);
     check(`${label}: the sheet fits the viewport`, m.sheetHeight <= height - 8 && m.sheetBottom <= height, `sheet=${m.sheetHeight}px bottom=${m.sheetBottom}px viewport=${height}px`);

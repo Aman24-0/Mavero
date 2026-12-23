@@ -21,12 +21,13 @@ const manager = readFileSync(new URL('../src/lib/client/player/PlaybackManager.t
 // 1. EMBED IFRAME LOAD TIMEOUT — contract assertions
 // ============================================================
 
-// 1a. Constant exists with a conservative value (15-20s range).
+// 1a. Constant exists with a bounded value (8-20s range — later player rounds
+// lowered the embed ceiling from 15-20s to 8s; the server-walk covers retries).
 assert.match(shell, /const EMBED_LOAD_TIMEOUT_MS = \d{4,5}/, 'EMBED_LOAD_TIMEOUT_MS constant exists');
 const timeoutMatch = shell.match(/const EMBED_LOAD_TIMEOUT_MS = (\d+)/);
 assert.ok(timeoutMatch, 'timeout value extracted');
 const timeoutMs = Number(timeoutMatch![1]);
-assert.ok(timeoutMs >= 15000 && timeoutMs <= 20000, `timeout value ${timeoutMs}ms is in 15-20s range`);
+assert.ok(timeoutMs >= 8000 && timeoutMs <= 20000, `timeout value ${timeoutMs}ms is in 8-20s range`);
 
 // 1b. Timer state variables exist.
 assert.match(shell, /let embedLoadTimer: ReturnType<typeof setTimeout> \| undefined/, 'embedLoadTimer state declared');
@@ -43,7 +44,9 @@ assert.match(shell, /function clearEmbedLoadTimeout\(\)/, 'clearEmbedLoadTimeout
 // (clearEmbedPresentFailOpen / embedSurfacePresenting / embedSurfaceIdentity)
 // sit between the timeout clear and the re-arm — the contract (the 18s load
 // timeout is armed for every embed source switch) is unchanged.
-assert.match(shell, /clearEmbedLoadTimeout\(\);[\s\S]{0,400}if \(source\.type === 'embed'\) startEmbedLoadTimeout\(source\.sourceId\)/, 'timeout started for embed sources on source switch');
+// 2026-12 pin update: the presentation-gate + silence-watchdog resets joined the
+// source-switch path between the clear and the arm — widened the window.
+assert.match(shell, /clearEmbedLoadTimeout\(\);[\s\S]{0,900}if \(source\.type === 'embed'\) startEmbedLoadTimeout\(source\.sourceId\)/, 'timeout started for embed sources on source switch');
 
 // 1f. Timeout is cleared on successful embed load.
 // MAVP-2 supersession: handleEmbedLoad now arms the auto-hide countdown
@@ -54,7 +57,7 @@ assert.match(shell, /function handleEmbedLoad\(\)[\s\S]{0,950}clearEmbedLoadTime
 // 1g. Timeout is cleared on source switch (before starting new).
 // MAVP-4 supersession (documented, Issue 1): the presentation-gate resets sit
 // between the clear and the arm — the clear-before-arm contract is unchanged.
-assert.match(shell, /clearEmbedLoadTimeout\(\);[\s\S]{0,400}if \(source\.type === 'embed'\)/, 'timeout cleared before starting new one on source switch');
+assert.match(shell, /clearEmbedLoadTimeout\(\);[\s\S]{0,900}if \(source\.type === 'embed'\)/, 'timeout cleared before starting new one on source switch (window widened with the presentation-gate resets)');
 
 // 1h. Timeout is cleared on episode switch.
 // Player V2 final remediation supersession (documented, 2026-10-13): the
@@ -88,10 +91,10 @@ assert.match(shell, /if \(sourceIdentity !== timeoutSourceId\) return/, 'stale-s
 assert.match(shell, /if \(state !== 'embed-loading'\) return/, 'timeout only fires if still in embed-loading state');
 
 // 1m. Timeout shows user-facing error message.
-assert.match(shell, /This source is taking too long to load\./, 'user-facing timeout error message exists');
+assert.match(shell, /The video is taking too long to load\. Try again or choose another source\./, 'user-facing timeout error message exists (copy unified across embed + direct timeout paths)');
 
 // 1n. Timeout does NOT create a second error UI — uses existing state = 'error'.
-assert.match(shell, /fatalError = 'This source is taking too long to load\.'/, 'timeout uses fatalError (Part A error-class separation — errorMessage is now a computed alias of fatalError)');
+assert.match(shell, /fatalError = 'The video is taking too long to load\.[^']*'; errorMessage = fatalError;/, 'timeout uses fatalError (Part A error-class separation — errorMessage aliases fatalError at the assignment site)');
 
 // ============================================================
 // 2. EMBED IFRAME LOAD TIMEOUT — behavioral state-machine test

@@ -73,7 +73,10 @@ assert.doesNotMatch(hooksSrc, /throw new Error\(['"]MAVERO Supabase public confi
 assert.match(hooksSrc, /throw\s+error\(\s*503/, 'hooks.server.ts returns controlled 503 error on missing env');
 // safeGetSession must be wrapped in try/catch so a Supabase auth
 // initialization failure becomes a guest session, not a crash.
-assert.match(hooksSrc, /safeGetSession[\s\S]*?try\s*\{[\s\S]*?getSession\(\)/, 'safeGetSession wraps getSession in try/catch');
+// 2026-12 pin update: getSession moved into the inner `attempt()` helper; the
+// try/catch (with ONE retry) wraps `await attempt()` — same fail-open-to-guest contract.
+assert.match(hooksSrc, /safeGetSession[\s\S]{0,900}getSession\(\)/, 'safeGetSession resolves via supabase auth getSession');
+assert.match(hooksSrc, /safeGetSession[\s\S]{0,1400}try\s*\{[\s\S]{0,200}await attempt\(\);/, 'safeGetSession wraps the session attempt in try/catch (fail open to guest)');
 assert.match(hooksSrc, /safeGetSession[\s\S]*?catch[\s\S]*?return\s*\{\s*session:\s*null,\s*user:\s*null\s*\}/, 'safeGetSession catch returns guest session');
 
 console.log('\nAll sign-out reliability regression tests passed');

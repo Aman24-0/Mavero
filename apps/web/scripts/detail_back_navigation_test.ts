@@ -221,8 +221,8 @@ assert.doesNotMatch(layout, /onMount\(\(\)\s*=>\s*\{[\s\S]*?beforeNavigate\(/,
   'Root layout does NOT register beforeNavigate inside onMount');
 assert.doesNotMatch(layout, /onMount\(\(\)\s*=>\s*\{[\s\S]*?onNavigate\(/,
   'Root layout does NOT register onNavigate inside onMount');
-assert.match(layout, /afterNavigate\(\(\{ from \}\) => \{/,
-  'Root layout uses the top-level afterNavigate hook (the origin tracker)');
+assert.match(layout, /afterNavigate\(\(\{ from, to \}\) => \{/,
+  'Root layout uses the top-level afterNavigate hook (the origin tracker — pin updated to the current ({ from, to }) destructure)');
 ok('Navigation hooks: top-level afterNavigate only (never registered inside onMount)');
 
 // ============================================================

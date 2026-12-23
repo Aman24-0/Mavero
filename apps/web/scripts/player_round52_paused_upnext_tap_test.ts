@@ -122,7 +122,10 @@ console.log('\n§3 — F3: back chip optically centred with the utility chips');
   // 2026-12 v3 port: the V2 select-control chips are retired; the v3 .ib icon buttons have their own 34px size (the concept's .ib). The --pl-chip-size token still drives the Back FAB (shell).
 ok(/\.ib \{[^}]*width: 34px; height: 34px;/.test(controls), '3d. the v3 top-right pill icon buttons are 34px (the concept\'s .ib size)')
   ok(/\.bar \.ib \{ width: 36px; height: 36px;/.test(controls), '3e. the v3 bottom bar icon buttons are 36px (the concept\'s bar .ib size)')
-  ok(/@media \(min-width: 900px\) \{\s*\.player-shell \{ --pl-chip-size: 44px; \}\s*\}/.test(shell), '3f. the ≥900px growth is ONE token override on the ROOT — the back chip AND the utility chips grow to 44px together');
+  // 2026-12 pin update: the 900px block gained later rules (episode-list cap) —
+// the pin asserts the shared token override exists INSIDE the block, not that
+// the block is otherwise empty.
+ok(/@media \(min-width: 900px\) \{[\s\S]*?\.player-shell \{ --pl-chip-size: 44px; \}/.test(shell), '3f. the ≥900px growth is ONE token override on the ROOT — the back chip AND the utility chips grow to 44px together');
   ok(/@media \(max-width: 640px\) \{[\s\S]*?\.player-shell \{ --pl-chrome-top: max\(12px, env\(safe-area-inset-top\)\); --pl-chip-size: 36px; \}/.test(shell), '3g. compact portrait: BOTH rows compact together (12px top floor + 36px chips, one token pair — alignment holds at 360px)');
   ok(/@media \(orientation: landscape\) and \(max-height: 500px\) \{\s*\.player-shell \{ --pl-chrome-top: max\(6px, env\(safe-area-inset-top\)\); \}/.test(shell), '3h. the landscape-phone block drops the SHARED top offset to the 6px corner floor for BOTH rows at once (the reported "back chip sits higher than the chips row" misalignment)');
   ok(!/\.back-fab\.native \{[^}]*top: max\(/.test(shell), '3i. NO standalone top offset remains on .back-fab.native (the old misaligned per-viewport magic numbers are gone)');

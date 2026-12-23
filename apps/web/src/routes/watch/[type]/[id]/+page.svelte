@@ -965,7 +965,7 @@
 
     // Part 4 — TWO-PHASE RESPONSE: after the fast resolve succeeds and
     // playback starts, fire a background FULL resolve (without fast) to
-    // enrich the source sheet with slow adapters (Nxsha groups) that the
+    // enrich the source sheet with adapters that the
     // fast path's 6.5s deadline cut off. The result updates
     // resolvedSource.metadata.servers WITHOUT touching the active playback
     // session (no reload, no toast, no re-resolve of the playing URL).

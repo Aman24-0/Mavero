@@ -131,7 +131,9 @@ const labels = [...linksBlock![1].matchAll(/label: '([^']+)'/g)].map((m) => m[1]
 // 2026-12-02 — navigation redesign: the pill is Upcoming · Live TV · Discover ·
 // Search (Account is its own control); Movies/TV Shows/Anime became chips.
 assert.deepEqual(labels, ['Upcoming', 'Live TV', 'Discover', 'Search'], 'R-2: primary nav is Upcoming · Live TV · Discover · Search');
-assert.match(appShell, /\.\.\.\(\(liveTvAvailable && \(isAdmin \|\| livetvNavVisible\)\) \?\s*\[\{ label: 'Live TV'[\s\S]{0,200}\] : \[\]\)/, 'R-2: Live TV is conditionally included via the liveTvAvailable + nav-visibility gate');
+// 2026-12 pin update: the gate was folded into the single `livetvNavShown`
+// flag (liveTvAvailable probe + nav-visibility, fail-open on probe failure).
+assert.match(appShell, /\.\.\.\(livetvNavShown \? \[\{ label: 'Live TV'[\s\S]{0,200}\] : \[\]\)/, 'R-2: Live TV is conditionally included via the livetvNavShown gate (probe + nav-visibility)');
 // 2026-12-02 — the topbar right slot holds the NOTIFICATION BELL now; search
 // moved into the bottom pill.
 assert.match(appShell, /class="topbar-bell"/, 'the mobile/tablet topbar bell slot exists');

@@ -332,7 +332,7 @@ function createCountingFetchRail(
   ok(/export function hasInAppHistoryEntry\(\)/.test(navigation), 'E1b. hasInAppHistoryEntry exported');
   ok(/export function navigateBackOr\(/.test(navigation), 'E1c. navigateBackOr exported (the ONE back policy)');
   ok(navigation.includes("history.state['sveltekit:history'] index is NOT"), 'E1g. documented: SvelteKit history index is Date.now()-seeded (unusable for first-entry detection)');
-  ok(/afterNavigate\(\(\{ from \}\) => \{[\s\S]*?recordInAppNavigation/.test(layout), 'E1h. the root layout wires afterNavigate to the navigation tracker');
+  ok(/afterNavigate\(\(\{ from, to \}\) => \{[\s\S]*?recordInAppNavigation/.test(layout), 'E1h. the root layout wires afterNavigate to the navigation tracker (pin updated to the current ({ from, to }) destructure)');
 
   // Behavioral: the in-app origin flag is driven by recordInAppNavigation.
   const originalWindow = (globalThis as Record<string, unknown>).window;

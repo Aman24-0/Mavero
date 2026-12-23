@@ -59,7 +59,12 @@ ok(clampTime(120, Infinity).duration === 0, '1c. Infinity (live/unbounded) is NO
 ok(clampTime(120, 0).duration === 0, '1c. zero duration is not adopted');
 ok(clampTime(120, -10).duration === 0, '1c. negative duration is not adopted');
 ok(clampTime(4000, 3600).currentTime === 3600, '1d. position beyond the ACTUAL duration clamps to it');
-ok(completionFor(3599, 3600, false) === 'in_progress', '1e. 99.9% watched is NOT completed (explicit-only completion)');
+// 2026-12 pin update: explicit-only completion was superseded by the FIX 3
+// tail-window contract — inside the last COMPLETION_TAIL_SECONDS (180s) the
+// record completes WITHOUT the explicit 'ended' event; mid-watch stays in_progress.
+ok(completionFor(3599, 3600, false) === 'completed', '1e. 99.9% watched IS completed (tail-window completion — within the 180s tail)');
+ok(completionFor(1200, 3600, false) === 'in_progress', '1e-bis. mid-watch (33%) is NOT completed without the explicit ended event');
+ok(completionFor(3599, 3600, true) === 'completed', '1e-ter. the explicit ended event still completes immediately');
 ok(completionFor(100, 3600, true) === 'completed', '1e. only the explicit ended event completes');
 ok(COMPLETION_THRESHOLD === 1.0, '1e. the deprecated threshold constant stays inert');
 

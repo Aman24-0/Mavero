@@ -16,7 +16,7 @@
 
 import type { RequestHandler } from './$types';
 
-const ALLOWED_HOSTS = [/\.hakunaymatata\.com$/i, /\.nuvibox\.workers\.dev$/i];
+const ALLOWED_HOSTS = [/\.nuvibox\.workers\.dev$/i];
 const UPSTREAM_HEADERS: Record<string, string> = {
   'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36',
   referer: 'https://123moviesfree.club/',

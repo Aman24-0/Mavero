@@ -4,7 +4,7 @@
 
 The deployed MAVERO site loaded successfully at `https://mavero1.netlify.app`. A real movie route for Fight Club (`/watch/movie/movie-550`) and a real TV route for Game of Thrones S01E01 (`/watch/series/series-1399?season=1&episode=1`) both loaded the existing PlayerShell with Back, Details, Episodes where applicable, Previous, Sources, Next, Landscape, and session Sandbox controls.
 
-The source drawer listed Mapple Embed as an experimental template source after the existing Vidsrc, VidLink, Peachify, RiveStream, Nxsha, and NHDAPI entries.
+The source drawer listed Mapple Embed as an experimental template source after the existing Vidsrc, VidLink, Peachify, RiveStream, and NHDAPI entries.
 
 ## Movie
 

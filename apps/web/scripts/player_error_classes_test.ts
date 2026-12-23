@@ -32,7 +32,10 @@ console.log('\n§A — Three error classes');
   ok(shell.includes('let castHint ='), 'A1a. castHint variable declared');
   ok(shell.includes('let sourceError ='), 'A1b. sourceError variable declared');
   ok(shell.includes('let fatalError ='), 'A1c. fatalError variable declared');
-  ok(shell.includes('$: errorMessage = fatalError'), 'A1d. errorMessage is now an alias for fatalError only');
+  // 2026-12 pin update: errorMessage is no longer a reactive alias — it is a
+  // plain `let` kept in sync at every assignment site (`errorMessage = fatalError`).
+  ok(shell.includes("let errorMessage = '';"), 'A1d. errorMessage is a declared string kept in sync with fatalError (assignment-site alias)');
+  ok(shell.includes('errorMessage = fatalError;'), 'A1d2. every fatal path aliases errorMessage = fatalError');
   // castHint assignments
   ok(shell.includes("castHint = 'Casting cancelled.'"), 'A2a. cast cancel → castHint');
   ok(shell.includes("castHint = 'Playback is ready. Tap Play to start it.'"), 'A2b. play rejection → castHint');
@@ -43,7 +46,7 @@ console.log('\n§A — Three error classes');
   ok(shell.includes("sourceError = source?.type === 'embed' ? 'This source uses its own provider controls.'"), 'A3a. togglePlay fallback → sourceError');
   // fatalError assignments
   ok(shell.includes("fatalError = viewportErrorDetailMessage || 'Playback could not be started"), 'A3b. media error → fatalError');
-  ok(shell.includes("fatalError = 'This source is taking too long to load.'"), 'A3c. embed timeout → fatalError');
+  ok(shell.includes("fatalError = 'The video is taking too long to load. Try again or choose another source.'"), 'A3c. timeout (embed + direct paths) → fatalError (message unified with the direct-timeout copy)');
   ok(shell.includes("fatalError = 'The video is taking too long to load"), 'A3d. direct timeout → fatalError');
   // The overlay uses fatalError, NOT errorMessage directly
   ok(shell.includes('resolutionError || fatalError ||'), 'A4a. overlay checks fatalError (not the old errorMessage)');

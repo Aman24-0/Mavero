@@ -40,7 +40,7 @@
       <div>
         <div class="mav-stat-num">{data.directStreamCount}</div>
         <div class="mav-stat-lbl">DirectStream sources</div>
-        <div class="mav-stat-hint">{data.adapterCount} adapters · {data.scraperCount} Nxsha scrapers</div>
+        <div class="mav-stat-hint">{data.adapterCount} adapters</div>
       </div>
     </div>
   </div>

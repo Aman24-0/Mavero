@@ -39,7 +39,7 @@ import { errorResponse } from '$lib/server/http/error-response';
  *   * Rate limit per identity (user id, else IP — clientIdentity): max 20
  *     scrape calls per 10 min; CACHE HITS ARE EXEMPT (the limiter is only
  *     consulted after a cache miss — a hit/stale serve never reaches it,
- *     mirroring the nxsha reserve→refund convention).
+ *     mirroring the shared reserve→refund convention).
  *   * Response: { ok, title, qualities, sources } with
  *     Cache-Control: private, max-age=1800.
  *

@@ -695,7 +695,7 @@ All 25 test scripts pass, including:
 - `phase7e_superembed_multiembed_test.ts` (15 assertions — MultiEmbed source correct)
 - `phase7e_superembed_test.ts` (23 assertions — seapi.link adapter, preserved)
 - `phase7e_superembed_advanced_test.ts` (15 assertions — Advanced route, preserved)
-- All other provider tests (Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Peachify, RiveStream, Nxsha, Mapple, CineSrc, VidPhantom, YapGrid)
+- All other provider tests (Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Peachify, RiveStream, Mapple, CineSrc, VidPhantom, YapGrid)
 - All resolver/ranking/fallback/health tests
 - Player contract tests (including the relative-URL fix from the previous commit)
 

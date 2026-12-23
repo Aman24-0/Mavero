@@ -6,7 +6,7 @@ The existing Netlify deployment loaded successfully at `https://mavero1.netlify.
 
 ## Movie
 
-The movie watch route `/watch/movie/movie-1084244` loaded Toy Story 5. The source drawer listed NHDAPI as one experimental template source alongside Vidsrc, VidLink, Peachify, RiveStream, and Nxsha. Selecting NHDAPI switched the player into the NHDAPI provider embed. Parent DOM inspection confirmed the exact active URL `https://nhdapi.com/movie/1084244` and the existing sandbox attribute `allow-forms allow-presentation allow-same-origin allow-scripts`; no cross-origin provider DOM was accessed. The NHDAPI player rendered its own JW-style playback UI.
+The movie watch route `/watch/movie/movie-1084244` loaded Toy Story 5. The source drawer listed NHDAPI as one experimental template source alongside Vidsrc, VidLink, Peachify, and RiveStream. Selecting NHDAPI switched the player into the NHDAPI provider embed. Parent DOM inspection confirmed the exact active URL `https://nhdapi.com/movie/1084244` and the existing sandbox attribute `allow-forms allow-presentation allow-same-origin allow-scripts`; no cross-origin provider DOM was accessed. The NHDAPI player rendered its own JW-style playback UI.
 
 Switching back from NHDAPI to Vidsrc also completed successfully and restored the existing Vidsrc playback, confirming bidirectional source switching.
 

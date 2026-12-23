@@ -60,7 +60,7 @@ Cineverse uses `identifier_mode = 'imdb_id'`. Mavero's existing identifier resol
 
 ## Architecture
 
-Cineverse uses the existing generic `templateProviderAdapter` — no new adapter code, no resolver changes, no player changes. Same pattern as Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Mapple, CineSrc, VidPhantom, YapGrid, Peachify, RiveStream, Nxsha.
+Cineverse uses the existing generic `templateProviderAdapter` — no new adapter code, no resolver changes, no player changes. Same pattern as Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Mapple, CineSrc, VidPhantom, YapGrid, Peachify, RiveStream.
 
 The flow:
 ```
@@ -147,7 +147,7 @@ If the 200 response (after challenge) includes `X-Frame-Options: SAMEORIGIN`, cr
 
 ## Existing provider regression
 
-No regression. All existing provider tests pass (Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Peachify, RiveStream, Nxsha, Mapple, CineSrc, VidPhantom, YapGrid). No existing provider code or migration was modified.
+No regression. All existing provider tests pass (Vidsrc, VidLink, NHDAPI, VidAPI.tw, VidAPI.qzz.io, Peachify, RiveStream, Mapple, CineSrc, VidPhantom, YapGrid). No existing provider code or migration was modified.
 
 ## Final verdict
 

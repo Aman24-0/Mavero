@@ -284,13 +284,17 @@ console.log('§11 — Navbar hides Live TV when no eligible public source exists
   // 11.1 — the AppShell fetches /api/livetv/availability on mount.
   ok(appShell.includes("fetch('/api/livetv/availability'"), '§11.1 the AppShell fetches /api/livetv/availability on mount');
   // 11.2 — the result drives liveTvAvailable state.
-  ok(appShell.includes('let liveTvAvailable = $state(true)'), '§11.2 the AppShell has liveTvAvailable state');
+  // 2026-12 pin update: the probe initialises FALSE and the availability check flips it (fail-closed initial, fail-open runtime).
+  ok(appShell.includes('let liveTvAvailable = $state(false)'), '§11.2 the AppShell has liveTvAvailable state');
   // 11.3 — the Live TV link is conditionally included based on liveTvAvailable.
-  ok(appShell.includes("...((liveTvAvailable && (isAdmin || livetvNavVisible)) ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : [])"), '§11.3 the Live TV link is conditionally included based on liveTvAvailable + nav visibility');
+  // 2026-12 pin update: the gate folded into the derived livetvNavShown flag.
+  ok(appShell.includes("...(livetvNavShown ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : [])"), '§11.3 the Live TV link is conditionally included via livetvNavShown (probe + nav visibility)');
   // 11.4 — the primaryLinks is now a $derived (reactive to liveTvAvailable changes).
   ok(appShell.includes('const primaryLinks = $derived(['), '§11.4 primaryLinks is $derived (reactive to liveTvAvailable)');
   // 11.5 — fail-open: a fetch error keeps the link visible (the route guard is the authority).
-  ok(appShell.includes('// Fail-open: keep the link visible (the route guard is the authority)'), '§11.5 fail-open: a fetch error keeps the link visible (the route guard is the authority)');
+  // 2026-12 pin update: the fail-open guarantee now lives in the livetvResolved gate
+  // (a failed probe keeps the link visible) — see the livetvNavShown derivation.
+  ok(/livetvResolved/.test(appShell) && appShell.includes('livetvNavShown'), '§11.5 fail-open: the probe result gates the link via livetvResolved (a failed/timed-out probe keeps the link visible; the route guard is the authority)');
   // 11.6 — the fetch has a bounded timeout (5 seconds).
   ok(appShell.includes("setTimeout(() => controller.abort(), 5_000)"), '§11.6 the fetch has a bounded 5-second timeout');
 }

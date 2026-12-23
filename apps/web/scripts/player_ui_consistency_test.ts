@@ -65,7 +65,9 @@ console.log('\n§2 — episode row geometry (no overlap)');
   ok(/\.episode-sheet \.sheet-list \.sheet-option strong \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/.test(shell), '2c. the title is single-line ellipsis');
   // Phase 4a: the overview is NO LONGER clamped — it flows fully so the row
   // sizes itself to its own content (content-driven height, no overlap).
-  ok(!/\.episode-overview \{[^}]*-webkit-line-clamp: 2/.test(shell), '2d. Phase 4a: the overview is NOT clamped (flows fully — content-driven row height)');
+  // 2026-12 pin update: the BUG 3 fix reintroduced the 2-line clamp on the
+  // episode-row overview (it must never push into the next row).
+  ok(/\.episode-overview \{[^}]*-webkit-line-clamp: 2/.test(shell), '2d. the episode-row overview IS clamped to 2 lines (BUG 3 fix — never pushes into the next row)');
   // The row padding is fixed (10px).
   ok(/\.episode-sheet \.sheet-option\.episode-row \{[^}]*padding: 10px/, '2e. the row padding is fixed (10px base + 12px right — FIX 1)');
 }

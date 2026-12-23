@@ -719,14 +719,14 @@ Live sources (full list):
 | Cineverse Embed              | cineverse-source             | template    | active       | Cineverse     |
 | MoviesNexus 4K               | moviesnexus-4k               | template    | active       | MoviesNexus   |
 | MoviesNexus Multi Audio 2    | moviesnexus-multiaudio2      | template    | active       | MoviesNexus   |
-| Nxsha Embed                  | nxsha-embed                  | template    | active       | Nxsha         |
+
 | SLast Embed                  | slast-source                 | template    | active       | SLast         |
 | VidLink Embed                | vidlink-embed                | embed       | active       | VidLink       |
 | VidStuck                     | vidstuck-embed               | template    | active       | VidStuck      |
 | VidY Embed                   | vidy-source                  | template    | active       | VidY          |
 | VidZee Embed                 | vidzee-embed-source          | template    | experimental | VidZee        |
 
-Live providers: CinemaOS, CineSrc, Cineverse, MoviesNexus, Nxsha,
+Live providers: CinemaOS, CineSrc, Cineverse, MoviesNexus,
 SLast, VidLink, VidStuck, VidY, VidZee (10 rows; matches plan §2.2).
 
 Live addons (12 rows): [HS+] Sootio, AIOStreams, CNCVerse Bridge,

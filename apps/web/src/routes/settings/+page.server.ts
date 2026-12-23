@@ -3,7 +3,6 @@ import { getConnectedAccountsState, linkGoogle, unlinkGoogle } from '$lib/server
 import { listSafeDeviceSessions } from '$lib/server/account/safe-sessions';
 import { getPublicAdultModeSettings } from '$lib/server/content/adult-policy';
 import { getOwnSubscription } from '$lib/server/ads/ad-service';
-import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import type { Actions, PageServerLoad } from './$types';
 
 // Navigation & Settings Redesign, Phase 3 — Settings page actions.
@@ -62,55 +61,6 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       : null;
   }
 
-  // Part C — Febbox cookie state (masked preview, never the value).
-  // FEBBOX GATING: the Febbox section is shown ONLY when the `showbox-online`
-  // scraper is enabled in `nxsha_scrapers`. When the admin disables it, the
-  // section disappears from Settings AND any cookie a user already saved is
-  // auto-cleared (best-effort, service-role admin client — never throws, never
-  // blocks the page load). The save/clear actions also reject when the scraper
-  // is off (server-side guard, not just a hidden button).
-  let febboxCookie: { saved: boolean; preview: string | null } = { saved: false, preview: null };
-  let febboxAvailable = false;
-  try {
-    const adminClient = createSupabaseAdminClient();
-    const { data: scraperRow } = await adminClient
-      .from('nxsha_scrapers')
-      .select('enabled')
-      .eq('scraper_id', 'showbox-online')
-      .maybeSingle();
-    febboxAvailable = Boolean(scraperRow?.enabled);
-  } catch { /* table may not exist yet — treat as unavailable */ }
-
-  if (locals.user) {
-    if (febboxAvailable) {
-      // Scraper ON — behaviour unchanged: read the saved cookie for the preview.
-      try {
-        const { data: cred } = await locals.supabase
-          .from('user_scraper_credentials')
-          .select('credential')
-          .eq('user_id', locals.user.id)
-          .eq('scraper_id', 'showbox-online')
-          .maybeSingle();
-        if (cred?.credential) {
-          febboxCookie = { saved: true, preview: cred.credential.slice(0, 6) + '•••' };
-        }
-      } catch { /* table may not exist yet */ }
-    } else {
-      // Scraper OFF — auto-clear any cookie the user previously saved so it is
-      // not left in the DB. Service-role admin client (bypasses RLS),
-      // best-effort: never throws, never blocks the page load.
-      try {
-        const adminClient = createSupabaseAdminClient();
-        await adminClient
-          .from('user_scraper_credentials')
-          .delete()
-          .eq('user_id', locals.user.id)
-          .eq('scraper_id', 'showbox-online');
-      } catch { /* best-effort — the row may already be gone */ }
-      febboxCookie = { saved: false, preview: null };
-    }
-  }
-
   // Phase 1 ads: the user's own ad-free subscription row (RLS-gated). The
   // boolean toggle state comes from the root layout (hasActiveAdFree); this
   // carries the expires_at for the "Active till <date>" / "Renew" copy.
@@ -119,7 +69,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     adFreeSubscription = await getOwnSubscription(locals.supabase, locals.user.id);
   }
 
-  return { connectedAccounts, sessions, adultMode, febboxCookie, febboxAvailable, adFreeSubscription };
+  return { connectedAccounts, sessions, adultMode, adFreeSubscription };
 };
 
 export const actions: Actions = {
@@ -152,55 +102,4 @@ export const actions: Actions = {
   unlinkGoogle: async (event) => {
     return unlinkGoogle({ locals: event.locals });
   },
-
-  // Part C — Febbox cookie save/clear (authenticated users only).
-  // FEBBOX GATING: both actions reject when the `showbox-online` scraper is
-  // disabled — the server-side guard is authoritative, not just the hidden UI.
-  saveFebboxCookie: async ({ request, locals }) => {
-    if (!locals.user) return { section: 'febbox', success: false, message: 'Sign in to save the cookie to your account.' };
-    if (!(await isFebboxScraperEnabled())) return { section: 'febbox', success: false, message: 'Febbox is currently disabled.' };
-    const form = await request.formData();
-    const cookie = String(form.get('febbox_cookie') ?? '').trim();
-    if (!cookie) return { section: 'febbox', success: false, message: 'The cookie cannot be empty.' };
-    try {
-      await locals.supabase
-        .from('user_scraper_credentials')
-        .upsert({ user_id: locals.user.id, scraper_id: 'showbox-online', credential: cookie, updated_at: new Date().toISOString() });
-      return { section: 'febbox', success: true, message: 'Febbox cookie saved.' };
-    } catch {
-      return { section: 'febbox', success: false, message: 'Unable to save the cookie.' };
-    }
-  },
-  clearFebboxCookie: async ({ locals }) => {
-    if (!locals.user) return { section: 'febbox', success: false, message: 'Sign in to clear the cookie.' };
-    if (!(await isFebboxScraperEnabled())) return { section: 'febbox', success: false, message: 'Febbox is currently disabled.' };
-    try {
-      await locals.supabase
-        .from('user_scraper_credentials')
-        .delete()
-        .eq('user_id', locals.user.id)
-        .eq('scraper_id', 'showbox-online');
-      return { section: 'febbox', success: true, message: 'Febbox cookie cleared.' };
-    } catch {
-      return { section: 'febbox', success: false, message: 'Unable to clear the cookie.' };
-    }
-  },
 };
-
-/** FEBBOX GATING helper — reads the `showbox-online` scraper's enabled flag
- * from `nxsha_scrapers` via the service-role admin client. Best-effort: any
- * error (table missing, network) resolves to `false` so the section hides and
- * the actions reject — the safe default when the scraper state is unknown. */
-async function isFebboxScraperEnabled(): Promise<boolean> {
-  try {
-    const adminClient = createSupabaseAdminClient();
-    const { data: scraperRow } = await adminClient
-      .from('nxsha_scrapers')
-      .select('enabled')
-      .eq('scraper_id', 'showbox-online')
-      .maybeSingle();
-    return Boolean(scraperRow?.enabled);
-  } catch {
-    return false;
-  }
-}

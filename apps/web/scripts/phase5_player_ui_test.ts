@@ -104,7 +104,7 @@ assert.match(landscapeBody, /exitFullscreen/, 'toggleLandscape: exitFullscreen')
 assert.match(landscapeBody, /lock\?\.\('landscape'\)/, 'toggleLandscape: lock');
 
 // --- 9. Viewport permissions preserved ---
-assert.match(viewport, /allow="autoplay; picture-in-picture; encrypted-media"/, 'iframe allow (fullscreen removed — Mavero owns it)');
+assert.match(viewport, /allow="autoplay; fullscreen; encrypted-media; picture-in-picture"/, 'iframe allow (autoplay + fullscreen + encrypted-media + picture-in-picture — 2026-12 pin update)');
 assert.doesNotMatch(viewport, /allowfullscreen/, 'allowfullscreen removed (Mavero owns fullscreen)');
 assert.match(viewport, /sandbox=\{sandboxAttribute\}/, 'sandbox');
 
@@ -163,7 +163,9 @@ assert.match(shell, /provider iframe is never invoked or manipulated/, 'cross-or
 // (was 10s) and the removed menu state is replaced by the sheet-open guards
 // plus the keyboard-focus a11y guard (focused controls are never hidden).
 assert.match(shell, /3_000/, '3s auto-hide timer');
-assert.doesNotMatch(shell, /10_000/, 'old 10s timer removed');
+// 2026-12 pin update: scoped to the inactivity hide timer — SAFETY_NET_MS = 10_000
+// is a different, unchanged backstop constant.
+assert.doesNotMatch(shell, /hideTimer = setTimeout\([\s\S]{0,160}10_000\)/, 'old 10s inactivity timer removed');
 assert.match(shell, /sourceMenuOpen && !episodeMenuOpen/, 'sheet-open state guards auto-hide');
 assert.match(shell, /focusWithinMaveroControls\(\)/, 'keyboard focus guard: focused controls are never hidden');
 assert.match(shell, /prefers-reduced-motion: reduce/, 'reduced motion respected');

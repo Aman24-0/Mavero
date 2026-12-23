@@ -2,7 +2,7 @@
 
 **Status:** Evaluation complete; implementation not started.
 
-**Scope:** NHDAPI only. This evaluation preserves Vidsrc, VidLink, Peachify, RiveStream, and Nxsha, and does not begin Phase 7F or implement downloads.
+**Scope:** NHDAPI only. This evaluation preserves Vidsrc, VidLink, Peachify, and RiveStream, and does not begin Phase 7F or implement downloads.
 
 ## Executive conclusion
 
@@ -108,7 +108,7 @@ The migration will not add public key fields, download templates, arbitrary prox
 
 The source maps directly to existing provider/source fields exposed by the Admin Providers and Admin Sources interfaces. The existing resolver gatekeeping will enforce enabled state, experimental playback permission, media capabilities, source visibility, and identifier requirements. `safe-url.ts` will enforce HTTPS and the exact `https://nhdapi.com` embed origin. `PlayerViewport.svelte` already renders external embed URLs with fullscreen support and the existing session-level sandbox toggle. No provider-specific player, cross-origin DOM access, redirect bypass, ad removal, DRM/CAPTCHA bypass, or download path is proposed.
 
-NHDAPI’s internal server selector should remain internal to NHDAPI. It should not become ten separate MAVERO providers or sources. MAVERO’s existing source drawer can still switch between Vidsrc, VidLink, Peachify, RiveStream, Nxsha, and NHDAPI when those records are temporarily enabled for verification.
+NHDAPI’s internal server selector should remain internal to NHDAPI. It should not become ten separate MAVERO providers or sources. MAVERO’s existing source drawer can still switch between Vidsrc, VidLink, Peachify, RiveStream, and NHDAPI when those records are temporarily enabled for verification.
 
 ## Proposed files after approval
 
@@ -123,7 +123,7 @@ No resolver architecture file should need modification unless tests expose an ex
 
 ## Testing plan after approval
 
-Automated tests will cover the movie template, TV season/episode template, TMDB identifier resolution, anime rejection, missing identifiers, exact-origin enforcement, disabled provider/source gates, experimental playback gates, and sandbox precedence. The complete existing chain will continue to run Vidsrc, VidLink, Peachify, RiveStream, Nxsha, remediation, and NHDAPI tests.
+Automated tests will cover the movie template, TV season/episode template, TMDB identifier resolution, anime rejection, missing identifiers, exact-origin enforcement, disabled provider/source gates, experimental playback gates, and sandbox precedence. The complete existing chain will continue to run Vidsrc, VidLink, Peachify, RiveStream, remediation, and NHDAPI tests.
 
 After local checks pass, the migration will be applied to the existing MAVERO Supabase project, the code will be committed and pushed to `main`, and the existing Netlify site will be deployed. NHDAPI will be temporarily enabled only for verification, then provider and source flags will be restored to `false`.
 

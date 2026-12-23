@@ -26,7 +26,6 @@ Go to **GitHub → Settings → Secrets and variables → Actions**.
 | `WARM_SECRET` | A random string (e.g. `openssl rand -hex 32`) |
 | `PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → Project settings → API → anon/public key |
 | `PRIVATE_SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project settings → API → service_role key |
-| `NXSHA_KEY` | The Nxsha API encryption passphrase (existing) |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash console → REST API → token |
 | `STREAM_TOKEN_SECRET` | The shared HMAC secret (same as the Cloudflare Worker's) |
 | `TMDB_READ_ACCESS_TOKEN` | TMDB → Settings → API → Read Access Token (optional) |

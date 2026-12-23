@@ -24,7 +24,7 @@ export const POST: RequestHandler = async ({ request }) => {
   }
 
   // Fire a fetch to our own resolve endpoint — this warms the Lambda's
-  // module-level caches, DB connection pool, and the Nxsha Redis cache for
+  // module-level caches, DB connection pool, and the shared Redis cache for
   // a popular title. The result is discarded. No analytics, no alerts.
   try {
     const baseUrl = request.url.split('/api/internal/warm')[0];

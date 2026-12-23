@@ -286,6 +286,9 @@ ok(/class="gesture-indicator" aria-hidden="true"/.test(shell), '3h. the visual i
 ok(/class="gesture-announcement" role="status" aria-live="polite"/.test(shell), '3h. completed gestures announce once through a polite live region');
 // 3i. Skip Intro never renders while locked; gestures hide with sheets via enabled().
 // 2026-12 v3 port pin update: the v3 Behaviour setting (skip intro toggle) joins the gate — the button is suppressed while touch-locked AND when the user disabled it.
-ok(/activeSkipSegment && skipIntroEnabled && source\?\.type === 'direct' && !touchLocked/.test(shell), '3i. the Skip Intro button is suppressed while touch-locked (and respects the v3 Skip-intro toggle)');
+// 2026-12 pin update: the skip action is now the unified intro/outro action —
+// the render gate (skipAction && !touchLocked && ...) keeps the touch-lock
+// suppression, and skipAction itself respects skipIntroEnabled + direct-only.
+ok(/\{#if skipAction && !touchLocked/.test(shell) && /!skipIntroEnabled \|\| source\?\.type !== 'direct'\s*\? null/.test(shell), '3i. the Skip Intro button is suppressed while touch-locked (and respects the v3 Skip-intro toggle — now the unified skipAction gate)');
 
 console.log(`player_ui_v2_phase2_test: ${checks} checks passed`);

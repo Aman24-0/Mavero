@@ -667,7 +667,7 @@ The old report claimed "only 27 of 72 migration files had been applied." The cur
 | `media_folders` table | Migration 20260928200724 | ✓ Accessible | Match |
 | `media_upload_operations` table | Migration 20260928200724 | ✓ Accessible | Match |
 | `provider_folder_mappings` table | Migration 20260928200724 | ✓ Accessible | Match |
-| 14 streaming providers | All registered | ✓ Vidara, Abyss, VidRift, BlueVelvet, MoviesNexus, VidStuck, VidY, VidZee, VidLink, CineSrc, Cineverse, CinemaOS, Nxsha, SLast | Match |
+| 14 streaming providers | All registered | ✓ Vidara, Abyss, VidRift, BlueVelvet, MoviesNexus, VidStuck, VidY, VidZee, VidLink, CineSrc, Cineverse, CinemaOS, SLast | Match |
 | FK integrity (media_assets → media_items) | No orphans | ✓ 0 orphans | Match |
 | RLS on hosting tables | Enabled with is_admin() policies | ✓ Verified via migration inspection | Match |
 

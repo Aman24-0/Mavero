@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   const adminClient = createSupabaseAdminClient();
 
   // Parallel load — all queries fire at once (Part 11a: no sequential awaits)
-  const [embedResult, dsConfigResult, scrapersResult, downloadersOverview, addonsOverview, livetvOverview] = await Promise.all([
+  const [embedResult, dsConfigResult, downloadersOverview, addonsOverview, livetvOverview] = await Promise.all([
     // Embed sources: count of template/embed/custom sources (not direct)
     adminClient
       .from('streaming_sources')
@@ -23,8 +23,6 @@ export const load: PageServerLoad = async ({ locals }) => {
       .in('integration_type', ['template', 'embed', 'custom']),
     // DirectStream config (adapter toggles)
     adminClient.from('app_config').select('*').eq('id', 1).single(),
-    // Nxsha scrapers count
-    adminClient.from('nxsha_scrapers').select('scraper_id,enabled'),
     // Integrations (all degrade gracefully)
     getDownloadersAdminOverview(locals.supabase).catch(() => null),
     getAddonsAdminOverview(locals.supabase).catch(() => null),
@@ -36,20 +34,16 @@ export const load: PageServerLoad = async ({ locals }) => {
   const adapterCount = [
     cfg?.direct_stream_vidsrc_enabled,
     cfg?.direct_stream_vidstream_enabled,
-    cfg?.direct_stream_vidvelvet_enabled,
     cfg?.direct_stream_vidmovies_enabled,
-    cfg?.direct_stream_moonflix_enabled,
   ].filter(Boolean).length;
-  const scraperCount = (scrapersResult.data ?? []).filter((s: Record<string, unknown>) => s.enabled).length;
 
   const elapsed = Date.now() - started;
   console.log(`[admin/overview] loaded in ${elapsed}ms`);
 
   return {
     embedSourceCount: embedResult.count ?? 0,
-    directStreamCount: adapterCount + scraperCount,
+    directStreamCount: adapterCount,
     adapterCount,
-    scraperCount,
     downloadersOverview,
     addonsOverview,
     livetvOverview,

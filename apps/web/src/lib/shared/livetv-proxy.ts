@@ -46,7 +46,7 @@ export function isLivetvProxyUrl(rawUrl: string): boolean {
 /**
  * 2026-11 round 55 — CDN host suffixes that must be served through the SAME-ORIGIN
  * in-app proxy and NEVER through the Cloudflare Worker or a direct browser fetch.
- * `proxy.vidbolt.xyz` (the Moonflix/VidFlix TV playlist proxy) answers 403 to every
+ * `proxy.vidbolt.xyz` (the path-based TV playlist proxy) answers 403 to every
  * Worker request and sends no CORS header for a browser fetch, while a plain
  * server-side fetch from non-Cloudflare egress returns 200 — so the same-origin
  * proxy is the only path that works for it.
@@ -171,12 +171,12 @@ export const LIVETV_PROXY_REFERER_BY_HOST: ReadonlyArray<{ suffix: string; refer
         // (https://ski245raja.bar/) — without it the upstream 403s. The
         // Cloudflare Worker has the SAME entry in FORCED_IDENTITY_BY_HOST.
         { suffix: 'ski245raja.site', referer: 'https://ski245raja.bar/' },
-        // 2026-11 round 51 — VidFlix (Moonflix API, direct HLS): the CDN
-        // (img.rousav.tech / gzip.rousav.tech) sits behind the same WAF as
-        // the API and 403s without Referer https://embed.filmu.in/. The
+        // 2026-11 round 51 — the rousav.tech CDN (img.rousav.tech /
+        // gzip.rousav.tech) sits behind the same WAF as its API and 403s
+        // without Referer https://embed.filmu.in/. The
         // Cloudflare Worker has the SAME entry in FORCED_IDENTITY_BY_HOST.
         { suffix: 'rousav.tech', referer: 'https://embed.filmu.in/' },
-        // 2026-11 round 52 — proxy.vidbolt.xyz: the Moonflix API's path-based
+        // 2026-11 round 52 — proxy.vidbolt.xyz: the path-based
         // playlist proxy for some titles. Same WAF as the API, so the same
         // Referer. Mirrored in the Cloudflare Worker's `&r=` passthrough.
         { suffix: 'vidbolt.xyz', referer: 'https://embed.filmu.in/' }

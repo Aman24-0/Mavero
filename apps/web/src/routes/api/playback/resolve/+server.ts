@@ -36,7 +36,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // request without the flag behaves exactly as before.
     const wantsFast = typeof body === 'object' && body !== null && (body as { fast?: unknown }).fast === true;
     // Part D (2026-12-22): thread the caller identity into the resolver so the
-    // Nxsha per-user upstream budget keys on the real user (u:<id>) or guest
+    // per-user upstream rate limiting keys on the real user (u:<id>) or guest
     // IP (ip:<x>) — exactly the identity the shared resolve limiter uses.
     const source = await resolveSource(locals.supabase, body, {
       ...(wantsFast ? { deadlineMs: 5_500 } : {}),

@@ -149,7 +149,7 @@ assert.doesNotMatch(shell, /function handleEmbedLoad\(\)[\s\S]{0,500}acquireWake
 // widens to ALSO carry 'timeupdate' | 'ready' — the presentation signals for
 // the embed presentation gate. The sourceId stale-rejection contract and the
 // play-branch wake-lock contract are unchanged.
-assert.match(shell, /function handleEmbedPlaybackEvent\(event: \{ type: 'play' \| 'pause' \| 'ended' \| 'timeupdate' \| 'ready'; sourceId\?: string \}\)/, 'handleEmbedPlaybackEvent function exists with sourceId (+ MAVP-4 presentation signals)');
+assert.match(shell, /function handleEmbedPlaybackEvent\(event: \{ type: 'play' \| 'pause' \| 'ended' \| 'timeupdate' \| 'ready' \| 'error'; sourceId\?: string; code\?: string \}\)/, 'handleEmbedPlaybackEvent function exists with sourceId (+ MAVP-4 presentation signals + the round error/code extension)');
 // MAVP-2 supersession: the play branch also stamps `embedEverPlayed = true`
 // (auto-hide distinguishes event-posting providers from black-box ones) —
 // the window widens accordingly; the wake-lock contract is unchanged.
@@ -159,7 +159,7 @@ assert.match(shell, /if \(event\.sourceId && embedPlaybackSourceId && event\.sou
 // MAVP-4 supersession (documented, Issue 1): the prop type intentionally
 // widens to carry the presentation signals ('timeupdate' | 'ready') — the
 // sourceId field and the reactive-watcher contract are unchanged.
-assert.match(shell, /export let embedPlaybackEvent: \{ type: 'play' \| 'pause' \| 'ended' \| 'timeupdate' \| 'ready'; _seq\?: number; sourceId\?: string \} \| null = null/, 'embedPlaybackEvent prop declared with sourceId (+ MAVP-4 presentation signals)');
+assert.match(shell, /export let embedPlaybackEvent: \{ type: 'play' \| 'pause' \| 'ended' \| 'timeupdate' \| 'ready' \| 'error'; _seq\?: number; sourceId\?: string \} \| null = null/, 'embedPlaybackEvent prop declared with sourceId (+ MAVP-4 presentation signals + the error extension)');
 assert.match(shell, /\$: if \(embedPlaybackEvent\?\._seq && embedPlaybackEvent\._seq !== lastEmbedPlaybackSeq\)/, 'reactive watcher for embed playback events');
 assert.match(shell, /let embedPlaying = false/, 'embedPlaying state declared');
 assert.match(shell, /let embedPlaybackSourceId = ''/, 'embedPlaybackSourceId state declared');
@@ -272,7 +272,9 @@ assert.match(shell, /\{pictureInPictureSupported\} \{pictureInPicture\}/, 'Playe
 // 7. PlayerViewport — iframe permissions preserved (Phase 5 contract)
 // ============================================================
 
-assert.match(viewport, /allow="autoplay; picture-in-picture; encrypted-media"/, 'iframe allow attribute preserved (fullscreen removed — Mavero owns it)');
+// 2026-12 pin update: fullscreen returned to the allow list (order:
+// autoplay; fullscreen; encrypted-media; picture-in-picture).
+assert.match(viewport, /allow="autoplay; fullscreen; encrypted-media; picture-in-picture"/, 'iframe allow attribute preserved (autoplay + fullscreen + encrypted-media + picture-in-picture)');
 assert.doesNotMatch(viewport, /allowfullscreen/, 'allowfullscreen removed (Mavero owns fullscreen)');
 assert.match(viewport, /sandbox=\{sandboxAttribute\}/, 'sandbox attribute preserved');
 

@@ -27,12 +27,12 @@
  *      unchanged.
  *
  *   §3 H3 — DIRECTSTREAM PARALLEL SCRAPE: the Vidsrc scrape runs INSIDE the
- *      same Promise.allSettled as the Rivestream / VidVelvet groups
- *      adapter resolves — all five run CONCURRENTLY (the old form awaited
+ *      same Promise.allSettled as the Rivestream groups
+ *      adapter resolves — all three run CONCURRENTLY (the old form awaited
  *      the 2–4s scrape first, then started the adapters: serial
  *      scrape→adapters, ~2–3s slower on every resolve). firstSource /
  *      resultReferer, the error mapping, the append order (Vidsrc →
- *      Vidstream → VidVelvet under the 28 cap), the subtitles
+ *      Vidstream → VidMovies under the 28 cap), the subtitles
  *      concat, the defaultServer clamp and the diagnostic line are all
  *      preserved exactly.
  *
@@ -112,19 +112,19 @@ console.log('\n§2 — H2: header-zone RETIRED (v3 chrome — title lives in the
 // ===========================================================================
 // §3 — H3: the DirectStream scrape joins the adapter Promise.allSettled.
 // ===========================================================================
-console.log('\n§3 — H3: all six DirectStream resolves run concurrently (nxsha added 2026-12-03, mapping B)');
+console.log('\n§3 — H3: all three DirectStream resolves run concurrently (2026-12-24 contract)');
 {
-  // Round 60 removed VidBox (five members). 2026-12-03 added nxsha as the sixth
-  // member (mapping B): vidsrc + Vidstream + VidVelvet + VidMovies + VidFlix + Nxsha.
-  // Pins 3a/3b/3c updated to reflect (a) the sixth destructuring slot nxOut and
-  // (b) the timed()/withBudget() per-adapter-budget wrapping (commit d37410b) that
-  // the old unwrapped regexes no longer matched. The contract they encode —
+  // 2026-12-24 — the three dead providers were removed: the fan-out is EXACTLY
+  // vidsrc + Vidstream + VidMovies (three members). The contract they encode —
   // one concurrent allSettled, no serial scrape await, each adapter gated by its
-  // own toggle — is unchanged; only the syntactic shape was updated.
-  ok(/const \[vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, nxOut\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the five adapter groups — Vidstream, VidVelvet, VidMovies, VidFlix, Nxsha)');
-  const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vidOut, vmvOut, mnxOut, nxOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
+  // own toggle — is unchanged; only the membership was updated.
+  ok(/const \[vidsrcOut, rivOut, vmvOut\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the two adapter groups — Vidstream, VidMovies)');
+  const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vmvOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
   ok(/vidsrcEnabled\s*\?\s*timed\('vidsrc',\s*withBudget\(scrapeVidsrc\(\s*tmdbId,/.test(settleBlock), '3b. the Vidsrc scrape runs INSIDE the same allSettled (wrapped in timed/withBudget per the per-adapter budget, no serial await before it)');
-  ok(/vidstreamEnabled \? timed\('vidstream',\s*withBudget\(rivestreamAdapter\.resolve\(context\),\s*'vidstream'\)\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidvelvetEnabled \? timed\('vidvelvet',\s*withBudget\(vidvelvetAdapter\.resolve\(context\),\s*'vidvelvet'\)\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled (each wrapped in timed/withBudget per the per-adapter budget), each still gated by its own toggle');
+  ok(/vidstreamEnabled \? timed\('vidstream',\s*withBudget\(rivestreamAdapter\.resolve\(context\),\s*'vidstream'\)\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidmoviesEnabled \? timed\('vidmovies',\s*withBudget\(vidmoviesAdapter\.resolve\(context\),\s*'vidmovies'\)\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled (each wrapped in timed/withBudget per the per-adapter budget), each still gated by its own toggle');
+  // Exactly three timed() fan-out members — no fourth group exists.
+  const timedCalls = (vidsrcScrape.match(/timed\('([a-z]+)'/g) ?? []).map((m) => m.slice(7, -1));
+  ok(JSON.stringify(timedCalls) === JSON.stringify(['vidsrc', 'vidstream', 'vidmovies']), '3c2. the fan-out contains EXACTLY three timed() members (vidsrc, vidstream, vidmovies)', `got ${JSON.stringify(timedCalls)}`);
   ok(!/result = await scrapeVidsrc\(/.test(vidsrcScrape), '3d. the old serial `await scrapeVidsrc(...)` (before the adapters) is GONE');
 
   // Behaviour preservation pins.
@@ -133,7 +133,7 @@ console.log('\n§3 — H3: all six DirectStream resolves run concurrently (nxsha
   ok(/if \(!firstSource && !vidstreamEnabled\) \{[\s\S]*?throw new ResolverError\('RESOLUTION_UNAVAILABLE'\);[\s\S]*?\}/.test(vidsrcScrape), '3g. the disabled-everywhere guard is byte-identical');
   const vidsrcMergeAt = vidsrcScrape.indexOf("servers.push({ url: candidateUrl, label, server: 'Vidsrc' });");
   const rivestreamMergeAt = vidsrcScrape.indexOf('for (const srv of rivestreamResult.metadata.servers)');
-  ok(vidsrcMergeAt > -1 && rivestreamMergeAt > vidsrcMergeAt, '3h. the server append order is unchanged: Vidsrc entries first, then Vidstream (VidVelvet, VidMovies, VidFlix follow in their blocks)');
+  ok(vidsrcMergeAt > -1 && rivestreamMergeAt > vidsrcMergeAt, '3h. the server append order is unchanged: Vidsrc entries first, then Vidstream (VidMovies follows in its block)');
   ok(/servers\.length >= 28/.test(vidsrcScrape), '3i. the 28-entry cap survives every merge loop');
   ok(/\[direct-stream\] resolve complete — servers:/.test(vidsrcScrape), '3j. the diagnostic line is unchanged');
   ok(/const mergedSubtitles = \[\.\.\.\(rivestreamSubtitles \?\? \[\]\)\];/.test(vidsrcScrape), '3k. the subtitles concat is unchanged (VidBox captions removed with the group)');

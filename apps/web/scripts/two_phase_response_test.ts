@@ -88,7 +88,7 @@ console.log('\n§6 — Simulation: phase 1 returns before slow adapter settles')
 // ===========================================================================
 {
   // Simulate: fast resolve returns in 2s with 5 servers.
-  // Phase 2 (full resolve) returns in 4s with 12 servers (including Nxsha).
+  // Phase 2 (full resolve) returns in 4s with 12 servers (slow groups included).
   // The sheet updates from 5 → 12 without restarting playback.
   const phase1Servers = 5;
   const phase2Servers = 12;

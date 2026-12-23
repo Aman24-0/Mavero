@@ -8,7 +8,8 @@
  *
  * 6a. The resolve response uses workerProxyUrl for every media URL.
  * 6b. The CSP only allows 'self' + stream.maveroweb.space in media-src.
- * 6c. The nxsha resolver wraps every URL through workerProxyUrl.
+ * 6c. The resolver merge wraps/forwards every quality variant URL through
+ *     the worker path (no raw provider URL escapes).
  * 6d. The existing protections (token gate, opaque ?e= masking, origin lock,
  *     burst guard) are untouched.
  *
@@ -33,26 +34,22 @@ function ok(condition: unknown, label: string) {
   else { failed += 1; console.log(`  FAIL - ${label}`); }
 }
 
-const nxsha = read('src/lib/server/resolver/nxsha.ts');
 const vidsrc = read('src/lib/server/resolver/vidsrc-scrape.ts');
+const rivestream = read('src/lib/server/resolver/rivestream.ts');
 const workerUrl = read('src/lib/server/stream/worker-url.ts');
 const csp = read('netlify.toml');
 
 // Provider hostnames that must NEVER appear in the resolve response
 const PROVIDER_HOSTS = [
-  'vidsrc.party', 'rivestream.app', 'thugtv.st', 'ski245raja',
-  'nxsha.space', 'hakunaymatata.com', 'itsnitrox.tech',
-  'contentpublishing.site', 'lizer123.site', 'quske451vub.com',
-  'finepulfe.xyz', 'kvp1202.com', 'dramahot.top',
+  'vidsrc.party', 'rivestream.app', 'ski245raja',
 ];
 
 // ===========================================================================
-console.log('\n§1 — Every nxsha media URL goes through workerProxyUrl');
+console.log('\n§1 — Every rivestream media URL goes through workerProxyUrl');
 // ===========================================================================
 {
-  ok(nxsha.includes('workerProxyUrl(best.url)'), '1a. row URL wrapped through workerProxyUrl');
-  ok(nxsha.includes('workerProxyUrl(v.url)'), '1b. quality variant URLs wrapped through workerProxyUrl');
-  ok(nxsha.includes("import { workerProxyUrl } from '$lib/server/stream/worker-url'"), '1c. workerProxyUrl imported from the stream module');
+  ok(rivestream.includes('workerProxyUrl'), '1a. the rivestream adapter wraps media URLs through workerProxyUrl');
+  ok(rivestream.includes("import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url'"), '1b. workerProxyUrl imported from the stream module');
 }
 
 // ===========================================================================
@@ -80,11 +77,12 @@ console.log('\n§3 — CSP only allows worker host in media-src');
 }
 
 // ===========================================================================
-console.log('\n§4 — vidsrc-scrape.ts passes nxsha qualities through workerProxyUrl');
+console.log('\n§4 — vidsrc-scrape.ts forwards per-entry qualities in the merge');
 // ===========================================================================
 {
-  // The merge code passes qualities through (the qualities are already wrapped)
-  ok(vidsrc.includes('srvAny.qualities'), '4a. merge code accesses qualities (already workerProxyUrl-wrapped by nxsha.ts)');
+  // The rivestream merge passes the per-language quality variants through
+  // (each quality URL is already workerProxyUrl-wrapped by the adapter).
+  ok(vidsrc.includes('qualities: srv.qualities'), '4a. the Vidstream merge forwards the per-entry qualities (wrapped by the adapter)');
 }
 
 // ===========================================================================
@@ -114,7 +112,7 @@ console.log('\n§7 — Known exception: Live TV proxy allowlist');
   const livetv = read('src/lib/shared/livetv-proxy.ts');
   ok(livetv.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7a. Live TV proxy has a client-side allowlist (by design — separate from resolve)');
   // This is NOT in the resolve flow — it's for the in-app /api/livetv/stream-proxy
-  ok(!nxsha.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7b. nxsha resolver does NOT reference the Live TV allowlist');
+  ok(!rivestream.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7b. the rivestream adapter does NOT reference the Live TV allowlist');
   ok(!vidsrc.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7c. vidsrc-scrape does NOT reference the Live TV allowlist');
 }
 

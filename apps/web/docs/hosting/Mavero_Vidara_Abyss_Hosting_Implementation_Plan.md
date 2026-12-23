@@ -170,7 +170,7 @@ Live Supabase currently has:
 
 Current source registry already contains sources such as CinemaOS Embed,
 CineSrc Embed, Cineverse Embed, MoviesNexus 4K, MoviesNexus Multi Audio
-2, Nxsha Embed, SLast Embed, VidLink Embed, VidStuck, VidY Embed and
+2, SLast Embed, VidLink Embed, VidStuck, VidY Embed and
 VidZee Embed.
 
 The existing admin source page already supports:

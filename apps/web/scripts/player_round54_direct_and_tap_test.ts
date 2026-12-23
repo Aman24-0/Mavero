@@ -1,10 +1,15 @@
 /**
- * Round 54/55 — VidFlix in-app proxy + tap-to-resume + up-next card
+ * Round 54/55 — in-app-proxy-only hosts + tap-to-resume + up-next card
  * hardening + server-sheet height/scroll + PlayerOptionSheet bodyFixed.
  *
  * Structural checks that the new contract set is in place. No network, no
  * browser — pure source-file string/regex assertions. Mirrors the repo's
  * existing player structural-test convention.
+ *
+ * 2026-12-24 — UPDATED TO THE NEW CONTRACT: the adapter that drove the
+ * §1 in-app-proxy path was removed (dead in production); the shared
+ * livetv-proxy / PlayerViewport / stream-proxy contract stays and is still
+ * asserted here (§1.1–1.8, §1.12–1.16).
  *
  * Usage:
  *   pnpm exec tsx --tsconfig ./tsconfig.test.json scripts/player_round54_direct_and_tap_test.ts
@@ -25,7 +30,6 @@ function ok(condition: unknown, label: string, hint?: string) {
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string): string => readFileSync(resolve(here, '..', rel), 'utf8');
 
-const moonflix = read('src/lib/server/resolver/moonflix.ts');
 const viewport = read('src/lib/components/player/PlayerViewport.svelte');
 const shell = read('src/lib/components/player/PlayerShell.svelte');
 const optionSheet = read('src/lib/components/player/PlayerOptionSheet.svelte');
@@ -34,7 +38,7 @@ const streamProxy = read('src/routes/api/livetv/stream-proxy/+server.ts');
 const upnextCard = read('src/lib/components/player/PlayerUpNextCard.svelte');
 
 // ============================================================
-console.log('§1 — VidFlix TV through the in-app proxy (round 55 rename)');
+console.log('§1 — In-app-proxy-only hosts (round 55 contract, adapter-independent)');
 // ============================================================
 
 // 1. The shared contract exists in livetv-proxy.ts (renamed from direct-only).
@@ -48,22 +52,14 @@ ok(!livetvProxy.includes('LIVETV_DIRECT_ONLY_HOST_SUFFIXES'), '§1.6 the old LIV
 ok(!livetvProxy.includes('function isDirectOnlyHost'), '§1.7 the old isDirectOnlyHost name is gone');
 ok(!livetvProxy.includes('function isDirectOnlyUrl'), '§1.8 the old isDirectOnlyUrl name is gone');
 
-// 2. moonflix.ts uses isInAppProxyOnlyUrl and returns the raw URL BEFORE the Worker wrap.
-ok(moonflix.includes('isInAppProxyOnlyUrl'), '§1.9 moonflix.ts imports isInAppProxyOnlyUrl');
-ok(/if \(isInAppProxyOnlyUrl\(rawHlsUrl\)\) return rawHlsUrl;/.test(moonflix), '§1.10 moonflix.ts returns the raw URL before the Worker wrap when isInAppProxyOnlyUrl is true');
-// The in-app-proxy-only check must come BEFORE the workerBase wrap.
-const inAppOnlyIdx = moonflix.indexOf('if (isInAppProxyOnlyUrl(rawHlsUrl)) return rawHlsUrl;');
-const workerWrapIdx = moonflix.indexOf('const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL');
-ok(inAppOnlyIdx > -1 && workerWrapIdx > -1 && inAppOnlyIdx < workerWrapIdx, '§1.11 the in-app-proxy-only check runs BEFORE the Worker wrap');
-
-// 3. PlayerViewport.svelte wraps isInAppProxyOnlyUrl URLs BEFORE the !workerBase branch.
+// 2. PlayerViewport.svelte wraps isInAppProxyOnlyUrl URLs BEFORE the !workerBase branch.
 ok(viewport.includes('isInAppProxyOnlyUrl'), '§1.12 PlayerViewport.svelte imports isInAppProxyOnlyUrl');
 ok(/if \(origin && isInAppProxyOnlyUrl\(mediaUrl\)\)/.test(viewport), '§1.13 PlayerViewport.svelte wraps isInAppProxyOnlyUrl URLs even when PUBLIC_STREAM_PROXY_URL is set');
 const viewportInAppIdx = viewport.indexOf('if (origin && isInAppProxyOnlyUrl(mediaUrl))');
 const viewportFallbackIdx = viewport.indexOf('if (!workerBase && origin && isLivetvProxyUrl(mediaUrl))');
 ok(viewportInAppIdx > -1 && viewportFallbackIdx > -1 && viewportInAppIdx < viewportFallbackIdx, '§1.14 the in-app-proxy-only wrap runs BEFORE the !workerBase fallback branch');
 
-// 4. routes/api/livetv/stream-proxy/+server.ts imports and uses hasHlsQuerySignal.
+// 3. routes/api/livetv/stream-proxy/+server.ts imports and uses hasHlsQuerySignal.
 ok(streamProxy.includes('hasHlsQuerySignal'), '§1.15 stream-proxy +server.ts imports hasHlsQuerySignal');
 ok(/hasHlsQuerySignal\(finalUrl\)/.test(streamProxy), '§1.16 stream-proxy uses hasHlsQuerySignal(finalUrl) in the isManifest check');
 
