@@ -842,6 +842,10 @@
     justify-content: space-between;
     gap: 16px;
     padding: 12px 18px 12px;
+    /* The artwork rule gives every .dl-sheet child z-index:1; the header holds
+       the provider dropdown, so it must sit ABOVE the scrolling body (which is
+       a later sibling and would otherwise paint over the open menu). */
+    z-index: 3;
     border-bottom: 1px solid var(--dp-accent-border, rgba(255, 255, 255, 0.08));
     flex: 0 0 auto;
   }
@@ -904,7 +908,8 @@
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    z-index: 2;
+    /* Above the sheet body and the artwork layers (they sit at 0/1). */
+    z-index: 40;
     min-width: 220px;
     max-width: 320px;
     margin: 0;
