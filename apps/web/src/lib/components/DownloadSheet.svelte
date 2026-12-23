@@ -808,6 +808,10 @@
     z-index: 0;
   }
   .dl-sheet > :not(.dl-artwork):not(.dl-artwork-scrim) { position: relative; z-index: 1; }
+  /* The header holds the provider dropdown and must outrank the scrolling body.
+     This selector has the SAME specificity (0,2,0) as the rule above and comes
+     after it, so it wins — a plain `.dl-header { z-index }` (0,1,0) does not. */
+  .dl-sheet > .dl-header { position: relative; z-index: 5; }
 
   .dl-sheet {
     position: relative;
@@ -842,10 +846,6 @@
     justify-content: space-between;
     gap: 16px;
     padding: 12px 18px 12px;
-    /* The artwork rule gives every .dl-sheet child z-index:1; the header holds
-       the provider dropdown, so it must sit ABOVE the scrolling body (which is
-       a later sibling and would otherwise paint over the open menu). */
-    z-index: 3;
     border-bottom: 1px solid var(--dp-accent-border, rgba(255, 255, 255, 0.08));
     flex: 0 0 auto;
   }
