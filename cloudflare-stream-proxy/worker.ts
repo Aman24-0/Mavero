@@ -95,7 +95,14 @@
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
 
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
+        // 2026-12-24 — VidMov (vidsrc.sh / vidsrc.mov): the /vidmov JSON route
+        // returns the pool host's final playable URL; playback flows through
+        // the standard media proxy (?u=), so the POOL host must be allowed
+        // here. Observed pool host from the owner's audit — it ROTATES with
+        // the vidsrc family (same maintenance model as the vidsrc CDN
+        // suffixes above: add the new suffix when vidsrc rotates it).
+        'easyhomemadefacialmaskrecipes.space'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -502,6 +509,279 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
         return result;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 2026-12-24 — VIDMOV (vidsrc.sh / vidsrc.mov) — the audited 5-hop chain.
+//
+// The owner's audit (Termux/Node probe + browser verification) documented the
+// exact parsing at every hop; the repo history/notes contain no separate
+// report (grep for vs_src.php / vidsrc.mov is empty), so the audit code below
+// IS the parsing source of truth. Every hop's parsing here is the audited one
+// — nothing is invented. Where a hop's parse is AMBIGUOUS between the two
+// documented forms (hop 1's TV id), the chain tries the audited form first,
+// then the documented `&s=&e=` form, and logs the response shape of both.
+//
+// HOP LOGGING: every FAILED or ambiguous hop logs `status` + the first 200
+// chars with every JWT / api_token REDACTED, so production logs reveal
+// contract drift without ever printing a playable token.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Mobile Chrome UA from the owner's audit (hop 1 requires the mobile UA). */
+const VIDMOV_UA =
+        'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36';
+
+const VIDMOV_HOP_TIMEOUT_MS = 8_000;
+
+/** Redacts JWTs (`eyJ…`) and `api_token=` values from a log snippet. */
+function vidmovRedact(text: string): string {
+        return text
+                .replace(/eyJ[A-Za-z0-9_-]+/g, 'eyJ[REDACTED]')
+                .replace(/(api_token=)[A-Za-z0-9._-]+/g, '$1[REDACTED]');
+}
+
+function vidmovHopLog(hop: number, label: string, status: number | 'error', body?: string): void {
+        const snippet = body === undefined ? '' : ` body=${JSON.stringify(vidmovRedact(body.slice(0, 200)))}`;
+        console.warn(`[vidmov] hop ${hop} (${label}) status=${status}${snippet}`);
+}
+
+async function vidmovFetch(url: string, headers: Record<string, string>): Promise<Response> {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), VIDMOV_HOP_TIMEOUT_MS);
+        try {
+                return await fetch(url, { headers, redirect: 'follow', signal: controller.signal });
+        } finally {
+                clearTimeout(timer);
+        }
+}
+
+/** Derives 'hls' | 'dash' | 'mp4' from the final URL's pathname (audit: the family serves .m3u8 — default 'hls'). */
+function vidmovTypeFor(url: string): 'hls' | 'dash' | 'mp4' {
+        let pathname = '';
+        try {
+                pathname = new URL(url).pathname.toLowerCase();
+        } catch {
+                return 'hls';
+        }
+        if (pathname.endsWith('.mpd')) return 'dash';
+        if (pathname.endsWith('.mp4')) return 'mp4';
+        return 'hls';
+}
+
+/**
+ * The audited chain. Throws on any hop failure (the route turns that into a
+ * cached negative JSON) — it never logs a full token.
+ */
+async function vidmovResolveStream(
+        mediaType: 'movie' | 'tv',
+        tmdbId: string,
+        season: number | undefined,
+        episode: number | undefined,
+): Promise<{ url: string; type: 'hls' | 'dash' | 'mp4' }> {
+        // Hop 1 — GET https://vidsrc.sh/vs_src.php → the embed URL.
+        // Headers (audit): Referer https://vidsrc.mov/ + mobile Chrome UA.
+        // The audit documented the TV id in TWO forms: `id={tmdbId}/{s}/{e}`
+        // (the audited code — observed working end to end) and `&s=&e=` (the
+        // task notes). Try the audited form first, then the &s=&e= form.
+        const vsHeaders = { 'user-agent': VIDMOV_UA, referer: 'https://vidsrc.mov/' };
+        const idVariants = mediaType === 'tv'
+                ? [`id=${tmdbId}/${season}/${episode}`, `id=${tmdbId}&s=${season}&e=${episode}`]
+                : [`id=${tmdbId}`];
+        let embedUrl = '';
+        for (const idVariant of idVariants) {
+                const hopUrl = `https://vidsrc.sh/vs_src.php?type=${mediaType}&${idVariant}`;
+                let resp: Response;
+                try {
+                        resp = await vidmovFetch(hopUrl, vsHeaders);
+                } catch (error) {
+                        vidmovHopLog(1, `vs_src.php?${idVariant}`, 'error', error instanceof Error ? error.message : String(error));
+                        continue;
+                }
+                const text = await resp.text();
+                if (!resp.ok) {
+                        vidmovHopLog(1, `vs_src.php?${idVariant}`, resp.status, text);
+                        continue;
+                }
+                // Audited parse: JSON with a `src` field holding the embed URL.
+                try {
+                        const parsed = JSON.parse(text) as { src?: unknown };
+                        if (typeof parsed.src === 'string' && parsed.src.startsWith('http')) {
+                                embedUrl = parsed.src.trim();
+                                break;
+                        }
+                } catch {
+                        /* not JSON — try the documented raw-URL form below */
+                }
+                // Documented fallback: the body IS the embed URL.
+                const trimmed = text.trim();
+                if (trimmed.startsWith('http') && !/\s/.test(trimmed)) {
+                        embedUrl = trimmed;
+                        break;
+                }
+                vidmovHopLog(1, `vs_src.php?${idVariant}`, resp.status, text);
+        }
+        if (!embedUrl) {
+                throw new Error('hop 1 failed: no embed URL in either documented id form');
+        }
+        const embedHost = new URL(embedUrl).origin;
+
+        // Hop 2 — GET {embedUrl} → the player page carrying window.CFG.
+        // Headers (audit): Referer https://vidsrc.sh/.
+        const embedResp = await vidmovFetch(embedUrl, { 'user-agent': VIDMOV_UA, referer: 'https://vidsrc.sh/' });
+        const embedHtml = await embedResp.text();
+        if (!embedResp.ok) {
+                vidmovHopLog(2, 'embed player page', embedResp.status, embedHtml);
+                throw new Error(`hop 2 failed: embed page HTTP ${embedResp.status}`);
+        }
+        // Audited regex + \u0026 unescape (verbatim from the audit).
+        const cfgMatch = embedHtml.match(/window\.CFG\s*=\s*(\{[\s\S]*?\});/);
+        if (!cfgMatch) {
+                vidmovHopLog(2, 'embed player page', embedResp.status, embedHtml);
+                throw new Error('hop 2 failed: window.CFG not found');
+        }
+        const cfg = JSON.parse(cfgMatch[1].replace(/\\u0026/g, '&')) as { playerUrl?: unknown };
+        const playerPath = typeof cfg.playerUrl === 'string' ? cfg.playerUrl : '';
+        if (!playerPath) {
+                throw new Error('hop 2 failed: CFG.playerUrl missing');
+        }
+
+        // Hop 3 — GET {embedHost}{playerPath} → the player script page
+        // carrying window.CONFIG (the stream API URL + token).
+        // Headers (audit): Referer = the full embed URL.
+        const playerResp = await vidmovFetch(`${embedHost}${playerPath}`, { 'user-agent': VIDMOV_UA, referer: embedUrl });
+        const playerHtml = await playerResp.text();
+        if (!playerResp.ok) {
+                vidmovHopLog(3, 'player page', playerResp.status, playerHtml);
+                throw new Error(`hop 3 failed: player page HTTP ${playerResp.status}`);
+        }
+        const configMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[\s\S]*?\});/);
+        if (!configMatch) {
+                vidmovHopLog(3, 'player page', playerResp.status, playerHtml);
+                throw new Error('hop 3 failed: window.CONFIG not found');
+        }
+        const config = JSON.parse(configMatch[1].replace(/\\u0026/g, '&')) as { api?: unknown; apiToken?: unknown };
+        if (typeof config.api !== 'string' || !config.api || typeof config.apiToken !== 'string' || !config.apiToken) {
+                throw new Error('hop 3 failed: CONFIG.api / CONFIG.apiToken missing');
+        }
+        // Audited form verbatim: the stream API URL + `&api_token=` (the
+        // audit's CONFIG.api carries its own query string).
+        const streamApi = `${config.api}&api_token=${config.apiToken}`;
+
+        // Hop 4 — GET {streamApi} → the pool host + gen token + cast URLs.
+        // Headers (audit): Referer/Origin = the embed host, Accept JSON.
+        const streamResp = await vidmovFetch(streamApi, {
+                'user-agent': VIDMOV_UA,
+                referer: `${embedHost}/`,
+                origin: embedHost,
+                accept: 'application/json',
+        });
+        const streamText = await streamResp.text();
+        let streamData: { status_code?: unknown; error?: unknown; gen_token?: unknown; data?: { stream_urls_api_host?: unknown; cast_urls?: unknown } };
+        try {
+                streamData = JSON.parse(streamText) as typeof streamData;
+        } catch {
+                vidmovHopLog(4, 'stream api', streamResp.status, streamText);
+                throw new Error('hop 4 failed: stream API returned non-JSON');
+        }
+        // Audited check: status_code is the STRING '200'.
+        if (String(streamData.status_code) !== '200') {
+                vidmovHopLog(4, 'stream api', streamResp.status, streamText);
+                throw new Error(`hop 4 failed: stream API status_code=${String(streamData.status_code)} error=${String(streamData.error ?? 'unknown')}`);
+        }
+        const poolHost = typeof streamData.data?.stream_urls_api_host === 'string' ? streamData.data.stream_urls_api_host : '';
+        const genToken = typeof streamData.gen_token === 'string' ? streamData.gen_token : '';
+        const castUrls = Array.isArray(streamData.data?.cast_urls) ? streamData.data.cast_urls : [];
+        const castUrl = typeof castUrls[0] === 'string' ? castUrls[0] : '';
+        if (!poolHost || !genToken || !castUrl) {
+                vidmovHopLog(4, 'stream api', streamResp.status, streamText);
+                throw new Error('hop 4 failed: pool host / gen token / cast url missing');
+        }
+
+        // Hop 5 — GET https://{poolHost}/generate.php?api_token={genToken}
+        // → the JWT segment token (plain text, starts with 'eyJ').
+        // Headers (audit): Referer/Origin = the embed host.
+        const jwtResp = await vidmovFetch(`https://${poolHost}/generate.php?api_token=${genToken}`, {
+                'user-agent': VIDMOV_UA,
+                referer: `${embedHost}/`,
+                origin: embedHost,
+        });
+        const jwtText = (await jwtResp.text()).trim();
+        if (!jwtResp.ok || !jwtText.startsWith('eyJ')) {
+                vidmovHopLog(5, 'generate.php', jwtResp.status, jwtText);
+                throw new Error(`hop 5 failed: JWT generation failed (HTTP ${jwtResp.status})`);
+        }
+
+        // Audited final assembly: absolute cast URL as-is, else on the pool
+        // host; the JWT rides `?token=`.
+        const finalUrl = castUrl.startsWith('http')
+                ? `${castUrl}?token=${jwtText}`
+                : `https://${poolHost}${castUrl}?token=${jwtText}`;
+        return { url: finalUrl, type: vidmovTypeFor(finalUrl) };
+}
+
+/**
+ * The /vidmov route handler. Result caching per the task spec: SUCCESS 30 min
+ * per (type, tmdbId[, s, e]) via caches.default (so we do not hammer the
+ * chain); NEGATIVE results 5 min. Negatives are stored as HTTP 200 bodies —
+ * the Cache API reliably stores 200s — the app adapter treats `ok: false`
+ * as "no sources", so the status only matters for humans.
+ */
+async function handleVidMovRoute(url: URL, request: Request): Promise<Response> {
+        if (request.method !== 'GET') {
+                return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET is supported.');
+        }
+        const segments = url.pathname.split('/').filter(Boolean);
+        // segments: ['vidmov', 'movie'|'tv', tmdbId, (s, e)]
+        const mediaType = segments[1];
+        const tmdbId = segments[2] ?? '';
+        if ((mediaType !== 'movie' && mediaType !== 'tv') || !/^[1-9][0-9]{0,15}$/.test(tmdbId)) {
+                return jsonError(400, 'INVALID_REQUEST', 'Route is /vidmov/{movie|tv}/{tmdbId}[/{season}/{episode}].');
+        }
+        let season: number | undefined;
+        let episode: number | undefined;
+        if (mediaType === 'tv') {
+                season = Number(segments[3]);
+                episode = Number(segments[4]);
+                if (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) {
+                        return jsonError(400, 'INVALID_REQUEST', 'TV route is /vidmov/tv/{tmdbId}/{season}/{episode}.');
+                }
+        }
+
+        const cacheKey = new Request(`https://cache.mavero/vidmov/${mediaType}/${tmdbId}${season !== undefined ? `/${season}/${episode}` : ''}`);
+        try {
+                const cached = await caches.default.match(cacheKey);
+                if (cached) {
+                        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+                }
+        } catch {
+                /* cache miss on error — run the chain */
+        }
+
+        let payload: string;
+        let ttl: number;
+        try {
+                const resolved = await vidmovResolveStream(mediaType as 'movie' | 'tv', tmdbId, season, episode);
+                payload = JSON.stringify({ ok: true, url: resolved.url, type: resolved.type });
+                ttl = 30 * 60;
+        } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error);
+                payload = JSON.stringify({ ok: false, error: 'VIDMOV_RESOLVE_FAILED', detail });
+                ttl = 5 * 60;
+        }
+        const response = new Response(payload, {
+                status: 200,
+                headers: {
+                        'content-type': 'application/json',
+                        'cache-control': `public, max-age=${ttl}`,
+                        ...corsHeaders(),
+                },
+        });
+        try {
+                await caches.default.put(cacheKey, response.clone());
+        } catch {
+                /* cache unavailable — serve uncached */
+        }
+        return response;
+}
+
 export default {
         async fetch(request: Request, env: WorkerEnv = {}, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
                 // Never let an exception escape: Cloudflare would replace it with an
@@ -547,9 +827,19 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 const tokenArmed = tokenSecret.length >= 16;
                 let tokenOk = true;
                 if (tokenArmed && request.method !== 'OPTIONS') {
-                        const params = new URL(request.url).searchParams;
+                        const requestUrl = new URL(request.url);
+                        const params = requestUrl.searchParams;
                         const mediaUrl = params.get('u') ?? decodeBase64Url(params.get('e') ?? '');
-                        tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
+                        if (requestUrl.pathname.startsWith('/vidmov/')) {
+                                // 2026-12-24 — the /vidmov JSON route carries the
+                                // same SESSION token the app mints for every
+                                // server→Worker call (`&t=<exp>.<sig>`, expiry-only
+                                // signature). verifyWorkerToken ignores the media
+                                // URL by design, so '' is the correct first arg.
+                                tokenOk = await verifyWorkerToken('', params.get('t'), tokenSecret);
+                        } else {
+                                tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
+                        }
                         if (!tokenOk) {
                                 tokenFailureCount += 1;
                                 if (tokenFailureCount === 50) {
@@ -613,6 +903,18 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are supported.');
                 }
                 const isHead = request.method === 'HEAD';
+
+                // ── 2026-12-24 — VIDMOV (vidsrc.sh / vidsrc.mov) JSON route ──
+                // GET /vidmov/movie/{tmdbId}  ·  GET /vidmov/tv/{tmdbId}/{s}/{e}
+                // → 200 JSON { ok: true, url, type: 'hls' | 'dash' | 'mp4' }
+                //   failure → 200 JSON { ok: false, error, detail } (cacheable).
+                // Runs INSIDE this Worker because every hop of the chain sits
+                // behind Cloudflare, which challenges plain Node/browser TLS
+                // fingerprints (the owner's audit: Node got the 403 challenge
+                // page) — the Worker's own Cloudflare egress passes.
+                if (url.pathname.startsWith('/vidmov/')) {
+                        return handleVidMovRoute(url, request);
+                }
                 // 2026-11 round 36 — opaque target param: ?e=<base64url(url)>
                 // keeps the real upstream URL out of plain sight in DevTools
                 // (Rivestream/CDN URLs). ?u= (plain) is unchanged.

@@ -281,55 +281,6 @@ export const VIDPHANTOM_CAPABILITIES: ProviderPlaybackCapabilities = {
 };
 
 /**
- * VidStuck — vidstuck.cc (2026-10 domain migration) + live/code verification
- * (originally verified 2026-09-26 at the .xyz era; RE-VERIFIED 2026-10-16).
- *
- * 2026-10-16 RE-VERIFICATION (live probes): the provider moved from
- * vidstuck.xyz to **vidstuck.cc**. The .cc embed URLs (movie + tv) return
- * HTTP 200 with ZERO redirects — the player STAYS on vidstuck.cc, so the
- * embed origin and the postMessage origin are the SAME host. The old
- * vidstuck.xyz / embed.vidstuck.xyz hosts are DEAD (connection failures).
- * The documented query parameters (branding/server/dubLang/dubType/loading/
- * back) are consumed by the .cc app bundle — none rejected.
- *
- * VERIFIED (live postMessage capture AND provider player bundle code):
- *   VIDEO_PROGRESS — posted as an OBJECT (the provider's own docs describe
- *   an outdated JSON-string form; the live/bundle contract is
- *   {type:"VIDEO_PROGRESS", payload:{currentTime,duration,tmdbId,
- *   media_type,season,episode}}). The adapter accepts both shapes.
- *   Message origin: https://vidstuck.cc (the only verified origin — no
- *   redirect target exists anymore).
- * VERIFIED (live): ?progress= seeds playback position (currentTime started
- *   at exactly 120 with progress=120) — the resume parameter.
- * VERIFIED (documentation): ?branding= (loading-screen text),
- *   ?server= (internal server by name — centaurus verified in the player
- *   bundle as "Centaurus · Multi Audio Support"; internal selector stays
- *   enabled), ?color= (accent color, hex WITHOUT '#'),
- *   ?subtitle=, ?nextEpisode=, ?episodeSelector=, ?autoplayNextEpisode=,
- *   ?overlay=, allowfullscreen in the documented iframe snippet.
- * NOT VERIFIED: play/pause/ended/seek events or commands (no such events
- *   documented or observed — completion therefore stays Mavero's explicit
- *   ended-event semantics; no heuristic), quality, PiP.
- */
-export const VIDSTUCK_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: true,
-  currentTime: true,
-  duration: true,
-  seek: false,
-  startAt: true,
-  play: false,
-  pause: false,
-  volume: false,
-  subtitles: true,
-  quality: false,
-  fullscreen: true,
-  pictureInPicture: false,
-  postMessage: true,
-  expects_postmessage: false,
-  nextEpisode: true,
-};
-
-/**
  * VidRift — embed.vidrift.net (https://vidrift.net/docs, official documentation).
  *
  * VERIFIED (official documentation):
@@ -441,95 +392,6 @@ export const TGVID_CAPABILITIES: ProviderPlaybackCapabilities = {
   nextEpisode: false,
 };
 
-/**
- * ZXCStream — zxcstream.cc (official in-site API documentation, extracted
- * from the site's own embed builder, verified 2026-10-16).
- *
- * VERIFIED (official documentation):
- *   URL:   https://zxcstream.cc/player/movie/{tmdbId}
- *          https://zxcstream.cc/player/tv/{tmdbId}/{season}/{episode}
- *          (the site's own URL builder emits exactly this host + routes;
- *           its own embed example uses a plain iframe + allowFullScreen).
- *   Params: server ("Set your favorite server as default.", example `1`),
- *          color ("Changes the accent color … Pass a hex code without the
- *          #"), dubLang (NEW UPDATE section: "Sets the audio dub language
- *          when the player loads" — values en|fr|hi|id|pt|ru|es|tl|ta|te|
- *          esla|ptbr; "If the requested dubLang is not available, the
- *          player falls back to the original audio"), domainAd ("Displays
- *          a domain intro splash" — deliberately NOT sent by Mavero),
- *          autoplay ("Automatically plays the movie but muted" —
- *          deliberately NOT sent: muted autoplay conflicts with Mavero's
- *          player UX), back ("Shows a back button inside the player" —
- *          OMITTED: the documented default hides it and Mavero owns
- *          navigation chrome).
- * NOT DOCUMENTED: any postMessage/event protocol, any startAt/resume URL
- *   parameter, any parent→player command. The adapter is therefore a
- *   black-box embed with ONE verified runtime hook: the `color` accent
- *   parameter (same pattern as VidStuck). All capabilities are
- *   conservatively false except fullscreen.
- */
-export const ZXCSTREAM_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: false,
-  currentTime: false,
-  duration: false,
-  seek: false,
-  startAt: false,
-  play: false,
-  pause: false,
-  volume: false,
-  subtitles: false,
-  quality: false,
-  fullscreen: true,
-  pictureInPicture: false,
-  postMessage: false,
-  expects_postmessage: false,
-  nextEpisode: false,
-};
-
-/**
- * Vidly — vidly.pro (https://vidly.pro/, official documentation, read
- * 2026-11-17). DOCS-LEVEL contract: the URL patterns and the postMessage
- * event list below are documented by the provider; end-to-end playback in a
- * Mavero browser session is NOT yet verified, so nothing here is upgraded
- * beyond what the docs state.
- *
- * VERIFIED (official documentation):
- *   URL:   https://vidly.pro/movie/{tmdbId}
- *          https://vidly.pro/tv/{tmdbId}/{season}/{episode}
- *          (no API key required)
- *   Params: theme (aurora|slate|retro), color (hex without '#'),
- *          t (start position, seconds), autoplay (0|1, default 0),
- *          nextEpisode (0|1, default 1), audioPicker (0|1, default 0).
- *   postMessage (origin https://vidly.pro):
- *     VIDLY_PLAYER_EVENT {data:{event:'play'|'pause'|'timeupdate'|
- *       'ended', currentTime, duration, tmdbId, mediaType, season,
- *       episode}} — timeupdate every 10 s while playing.
- *     SYNC_HISTORY {data:{media_id, media_type, title, duration, watched}}
- *       — the `watched` unit is undocumented, so it is NOT normalized.
- *   Documented in-player features (provider-owned, NOT Mavero-controlled):
- *     multi-language subtitles, adaptive HLS/DASH, manual quality up to 4K,
- *     and an internal 3-server selector.
- *   NOT documented: any seek / volume / play / pause / quality COMMAND
- *   protocol, and any next-up signal → those capabilities stay false.
- */
-export const VIDLY_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: true,
-  currentTime: true,
-  duration: true,
-  seek: false,
-  startAt: true,
-  play: false,
-  pause: false,
-  volume: false,
-  subtitles: true,
-  quality: false,
-  fullscreen: true,
-  pictureInPicture: false,
-  postMessage: true,
-  expects_postmessage: false,
-  nextEpisode: false,
-};
-
 // VidVault ("Vibranium", 2026-12-09 integration): documented
 // VIDVAULT_PLAYER_EVENT stream (play/pause/timeupdate/ended) from origin
 // https://vidvault.tech. No parent→player command protocol is documented, so
@@ -591,16 +453,8 @@ export const PROVIDER_CAPABILITY_MAP: Record<string, ProviderPlaybackCapabilitie
   'cinemaos': CINEMAOS_CAPABILITIES,
   'vidapi-qzz': VIDAPI_QZZ_CAPABILITIES,
   'vidphantom': VIDPHANTOM_CAPABILITIES,
-  'vidstuck': VIDSTUCK_CAPABILITIES,
   'vidrift': VIDRIFT_CAPABILITIES,
   'tgvid': TGVID_CAPABILITIES,
-  // ZXCStream (2026-10): no documented message protocol — black-box embed
-  // with the verified `color` accent hook only.
-  'zxcstream': ZXCSTREAM_CAPABILITIES,
-  // Vidly (2026-11): documented VIDLY_PLAYER_EVENT stream (play/pause/
-  // timeupdate/ended) + documented t= resume and color= accent hooks —
-  // see VIDLY_CAPABILITIES above.
-  'vidly': VIDLY_CAPABILITIES,
   // VidVault ("Vibranium", 2026-12): documented VIDVAULT_PLAYER_EVENT stream
   // from https://vidvault.tech — see VIDVAULT_CAPABILITIES above.
   'vidvault': VIDVAULT_CAPABILITIES,

@@ -212,7 +212,7 @@ export interface PlayerProviderAdapter {
   /**
    * Phase 4: the URL query parameter name this provider uses for startAt
    * (e.g. 'startAt' for VidSrc/VidAPI.qzz.io,
-   * 'progress' for VidStuck). Returns `null` if the provider does not
+   * 'progress' for providers that seed the resume position that way). Returns `null` if the provider does not
    * support startAt. The manager uses this to append `?param=N` to the resolved
    * embed URL when a resume position exists and the adapter supports it.
    */
@@ -222,7 +222,7 @@ export interface PlayerProviderAdapter {
    * Optional final URL hook (applied AFTER the startAt param is appended).
    *
    * Lets an adapter inject DYNAMIC, runtime-derived query parameters that the
-   * static DB source template cannot express — e.g. VidStuck's `color=`
+   * static DB source template cannot express — e.g. a provider's `color=`
    * accent parameter, which must be read from the live Mavero theme token at
    * load time rather than hardcoded into the template.
    *

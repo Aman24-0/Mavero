@@ -16,7 +16,7 @@ import { PostMessageAdapterBase, extractNumber, safeParseMessage } from './post-
  *            the saved resume position." Mavero's resume position wins over
  *            the provider-side saved position (never the reverse).
  *   Theming: ?color=<hex without '#'> — applied at load time from the live
- *            Mavero accent token (same pattern as VidStuck/VidRift).
+ *            Mavero accent token (same pattern as VidRift).
  *   Language: ?lang=hi is baked into the seeded templates — the docs define
  *            lang as the preferred audio language and note Hindi-dub
  *            servers are listed first. Hindi availability per title is the
@@ -31,7 +31,7 @@ import { PostMessageAdapterBase, extractNumber, safeParseMessage } from './post-
  *            episode, corrupting resume state. With the internal switchers
  *            off, episode navigation stays Mavero's (existing UI + route).
  *            back=false hides the provider's internal back button for the
- *            same reason Mavero hides ZXCStream's: navigation chrome is
+ *            same reason Mavero hides every black-box embed's: navigation chrome is
  *            Mavero's shell (documented parameter, behavior verified by
  *            the docs' own example `?back=false`).
  *

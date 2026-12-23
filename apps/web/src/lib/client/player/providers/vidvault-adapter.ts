@@ -27,7 +27,7 @@ import { PostMessageAdapterBase, extractNumber, safeParseMessage } from './post-
  *       timeupdate fires periodically while playing (throttled by the
  *       provider). The payload fields are carried DIRECTLY on the message
  *       object (not nested under `data`); this adapter ALSO tolerates the
- *       Vidly-style `{ type, data: {…} }` shape so a future docs tweak or a
+ *       `{ type, data: {…} }` shape so a future docs tweak or a
  *       nested variant cannot silently break progress sync.
  *     SYNC_HISTORY — acknowledged, DROPPED. Mavero's own ProgressWriter is
  *       authoritative (it applies the COMPLETION_TAIL_SECONDS rule, the

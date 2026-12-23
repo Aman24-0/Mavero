@@ -2581,8 +2581,7 @@
   // Reveal conditions (whichever arrives first):
   //   1. First provider playback signal — normalized 'play' (VidRift,
   //      VidSrc) or 'timeupdate'/'ready' (the
-  //      timeupdate-only adapters: VidStuck, Viduki,
-  //      VidApiQzz). Fully event-driven; no timer decides the reveal.
+  //      timeupdate-only adapters: Viduki, VidApiQzz). Fully event-driven; no timer decides the reveal.
   //   2. An observable tap into the embed (the cross-origin-safe window
   //      blur/focus signal) — the user interacting with the provider UI
   //      (e.g. pressing its play button when autoplay is blocked).
@@ -2743,7 +2742,7 @@
   // the watch route from the PlaybackManager. 'play'/'pause'/'ended' drive
   // the wake lock + completion mirroring as before. MAVP-4 Issue 1: the
   // forward now also carries 'timeupdate'/'ready' (emitted by the
-  // timeupdate-only adapters — VidStuck, Viduki, VidApiQzz),
+  // timeupdate-only adapters — Viduki, VidApiQzz),
   // which are presentation signals for the embed presentation gate.
   function handleEmbedPlaybackEvent(event: { type: 'play' | 'pause' | 'ended' | 'timeupdate' | 'ready' | 'error'; sourceId?: string; code?: string }) {
     if (source?.type !== 'embed') return;

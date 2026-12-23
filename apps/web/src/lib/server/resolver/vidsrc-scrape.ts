@@ -78,9 +78,16 @@ import { scrapeVidsrc, ScraperError, DEFAULT_SCRAPER_CONFIG } from '$lib/server/
 // Gated by direct_stream_vidmovies_enabled in app_config (default true).
 // 2026-12-24 — the three dead providers REMOVED (confirmed dead in production:
 // Netlify logs): their adapters, toggles, budgets and merge blocks are purged.
-// The concurrent fan-out is EXACTLY vidsrc + vidstream (rivestream) + vidmovies.
+// 2026-12-24 — VidMov (vidsrc.sh / vidsrc.mov via the Worker's /vidmov JSON
+// route) joins the SAME concurrent merge as the FOURTH member, appended LAST.
+// The chain runs inside the Cloudflare Worker (upstream challenges plain Node
+// TLS fingerprints); the route caches 30 min / 5 min negative, so the adapter
+// is always-on — no app_config toggle (no DB column; DB is owner-managed).
+// The concurrent fan-out is EXACTLY vidsrc + vidstream (rivestream) + vidmovies
+// + vidmov.
 import { rivestreamAdapter } from './rivestream';
 import { vidmoviesAdapter } from './vidmovies';
+import { vidmovAdapter } from './vidmov';
 
 export const VIDSRC_SCRAPE_ADAPTER_ID = 'vidsrc-scrape' as const;
 
@@ -319,8 +326,11 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       });
     };
 
-    // 2026-12-24 — the fan-out is EXACTLY: vidsrc, vidstream, vidmovies.
-    const [vidsrcOut, rivOut, vmvOut] = await Promise.allSettled([
+    // 2026-12-24 — the fan-out is EXACTLY: vidsrc, vidstream, vidmovies, vidmov.
+    // VidMov runs with the SAME per-adapter budget as every other member and
+    // is always-on (no app_config toggle — its Worker route caches + the
+    // adapter fails soft; see vidmov.ts).
+    const [vidsrcOut, rivOut, vmvOut, vidmovOut] = await Promise.allSettled([
       vidsrcEnabled
         ? timed('vidsrc', withBudget(scrapeVidsrc(
             tmdbId,
@@ -332,6 +342,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
         : Promise.resolve(null),
       vidstreamEnabled ? timed('vidstream', withBudget(rivestreamAdapter.resolve(context), 'vidstream')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
+      timed('vidmov', withBudget(vidmovAdapter.resolve(context), 'vidmov')),
     ]);
 
     // Vidsrc outcome — the primary source/referer come from the FULFILLED
@@ -451,15 +462,39 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
+    // VidMov (vidsrc.sh / vidsrc.mov via the Worker's /vidmov route) — the
+    // FOURTH fan-out member (2026-12-24), appended LAST. One server row
+    // ('VidMov') with the Worker-derived protocol ('hls' | 'dash' | 'mp4').
+    // The adapter fails soft (returns null on any hop failure); a rejected
+    // promise (budget exceeded) logs one warn line and never blocks the
+    // other groups. No app_config toggle — see vidmov.ts.
+    const vidmovResult = vidmovOut.status === 'fulfilled' ? vidmovOut.value : null;
+    if (vidmovResult?.metadata?.servers) {
+      for (const srv of vidmovResult.metadata.servers) {
+        if (servers.length >= 28) break;
+        servers.push({
+          url: srv.url,
+          label: srv.label,
+          server: srv.server,
+          protocol: srv.protocol,
+        });
+      }
+    }
+    if (vidmovOut.status === 'rejected') {
+      const reason = vidmovOut.reason;
+      console.warn('[direct-stream] vidmov merge failed —', reason instanceof Error ? reason.message : String(reason));
+    }
+
 
     // Round 36 A4 / Round 41/42/45/50/51 — temporary diagnostic: log the server
-    // count + group breakdown (three groups — Vidsrc, Vidstream, VidMovies —
-    // after the 2026-12-24 dead-provider removal; the filter matches the
+    // count + group breakdown (FOUR groups — Vidsrc, Vidstream, VidMovies,
+    // VidMov — after the 2026-12-24 VidMov addition; the filter matches the
     // RENAMED server tags).
     const vidsrcCount = servers.filter((s) => (s.server || 'Vidsrc') === 'Vidsrc').length;
     const vidstreamCount = servers.filter((s) => s.server === 'Vidstream').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, ')');
+    const vidmovCount = servers.filter((s) => s.server === 'VidMov').length;
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, 'VidMov:', vidmovCount, ')');
 
     // Item 3 — PER-PLAY TELEGRAM SUMMARY (owner request). One short info
     // alert per successful DirectStream resolve, fired from the SAME place
@@ -477,7 +512,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       `Play OK — ${context.content.title}`,
       [
         `Source: ${context.config.source.name} · ${servers[0]?.server ?? 'primary'}`,
-        `DirectStream resolved: ${servers.length} server(s) (Vidsrc:${vidsrcCount} Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount})`,
+        `DirectStream resolved: ${servers.length} server(s) (Vidsrc:${vidsrcCount} Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount} VidMov:${vidmovCount})`,
         `Resolve: ${Date.now() - resolveStartedAt} ms`,
       ].join('\n'),
       'info',
@@ -498,7 +533,13 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       primaryUrl = buildPlaybackUrl(firstSource.url, resultReferer);
     } else if (servers.length > 0) {
       primaryUrl = servers[0].url;
+      // The primary's PROTOCOL follows its group (never hardcoded): VidMovies
+      // rows are 'mp4' (round 42/50 contract — pinned by
+      // vidmovies_scraper_test §8.10), VidMov rows carry the Worker-derived
+      // 'hls' | 'dash' | 'mp4'. Vidstream rows carry no protocol (→ default
+      // 'hls', as before) — every pre-existing branch is byte-identical.
       if (servers[0].server === 'VidMovies') primaryProtocol = 'mp4';
+      if (servers[0].server === 'VidMov') primaryProtocol = servers[0].protocol ?? 'hls';
     } else {
       throw new ResolverError('RESOLUTION_UNAVAILABLE');
     }

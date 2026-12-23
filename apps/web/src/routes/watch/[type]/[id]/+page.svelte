@@ -410,7 +410,7 @@
     // PlayerShell reject stale events from an old source after a source switch.
     // MAVP-4 Issue 1: 'timeupdate' and 'ready' are forwarded as PRESENTATION
     // signals for the embed presentation gate — the timeupdate-only adapters
-    // (VidStuck, Viduki, VidApiQzz) never emit play/pause, so
+    // (Viduki, VidApiQzz) never emit play/pause, so
     // their first progress/ready event is the earliest reliable proof that
     // the provider surface is presenting. Direct sources never emit manager
     // events, so everything forwarded here is embed-only by construction.
@@ -584,7 +584,7 @@
     //
     // Previous behavior (movies): saved → default → fallback. A stale
     // local savedSourceId from an old session on Device B
-    // would override the admin-configured default (VidStuck), causing
+    // would override the admin-configured default, causing
     // the user to see the wrong provider on cross-device resume.
     //
     // New behavior: default → saved → fallback.
@@ -932,7 +932,7 @@
       // without a parent-driven Up Next contract ignore it.
       request.nextEpisode = nextEpisodeForCurrent;
       // P9: For SERIES/ANIME, ALWAYS forward the content-type default
-      // source (e.g. VidZee) — the series default must always win.
+      // source — the series default must always win.
       // For MOVIES, preserve the saved-source resume protection from BUG #3.
       const isSeriesLike = contentType === 'series' || contentType === 'anime';
       const isResumeWithSavedSource = !isSeriesLike && sourceId === savedSourceId && savedSourceId !== defaultSourceId;
@@ -1222,8 +1222,8 @@
     // selectedSourceId on every episode change so the content-type DEFAULT
     // was re-selected for the new episode. That rule is SUPERSEDED by the
     // MAVP-5 source-preservation contract (documented intentional contract
-    // change): a user watching episode 7 through a NON-default source (e.g.
-    // VidStuck) who opens the episode sheet and selects episode 8 MUST
+    // change): a user watching episode 7 through a NON-default source who
+    // opens the episode sheet and selects episode 8 MUST
     // stay on the SAME source. The active source is preserved by keeping
     // selectedSourceId set — the reactive selection block only runs when
     // selectedSourceId is empty, so the default/saved re-selection cannot

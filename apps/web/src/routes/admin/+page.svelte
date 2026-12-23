@@ -28,7 +28,7 @@
       <div>
         <div class="mav-stat-num">{data.embedSourceCount}</div>
         <div class="mav-stat-lbl">Embed sources</div>
-        <div class="mav-stat-hint">CinemaOS · VidRift · VidStuck …</div>
+        <div class="mav-stat-hint">CinemaOS · VidRift · Tgvid …</div>
       </div>
     </div>
     <div class="mav-stat">

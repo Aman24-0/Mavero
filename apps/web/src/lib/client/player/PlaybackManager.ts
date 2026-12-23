@@ -448,7 +448,8 @@ export class PlaybackManager {
 
       // Provider final-URL hook (applied AFTER startAt): lets the adapter
       // inject runtime-dynamic query parameters the static DB template
-      // cannot express (e.g. VidStuck's `color=` accent parameter, read
+      // cannot express (e.g. the `color=` accent parameter a provider's
+      // adapter reads
       // from the live Mavero theme token). The result is re-validated as an
       // absolute http(s) URL; anything invalid falls back to the input URL.
       if (adapter.finalizeEmbedUrl && resolvedSource.type === 'embed' && resolvedSource.url) {
