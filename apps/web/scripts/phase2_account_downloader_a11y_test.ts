@@ -83,7 +83,7 @@ ok(/showDownloadButton = \$derived\(isMovieLike\)/.test(detail), '2K-1b (Phase E
 
 // retryDownloadProviders function is still defined + wired to the sheet's Retry button.
 ok(/function retryDownloadProviders\(\)/.test(detail), '2K-2a. retryDownloadProviders function defined');
-ok(/onRetryProviders={retryDownloadProviders}/.test(detail), '2K-2b. retryDownloadProviders is wired to the sheet via onRetryProviders prop (the Retry button is INSIDE the sheet)');
+ok(/onRetryProviders=\{retryDownloadProviders\}/.test(detail), '2K-2b. retryDownloadProviders is wired to the sheet via onRetryProviders prop (the Retry button is INSIDE the sheet)');
 
 // The retry actually re-attempts the prefetch (not a fake action).
 ok(/retryDownloadProviders\(\) \{[\s\S]*?loadDownloadProviders\(\)/.test(detail), '2K-3a. retryDownloadProviders calls loadDownloadProviders (re-attempts the prefetch)');
@@ -100,7 +100,13 @@ ok(/Downloader temporarily unavailable/.test(sheet), '2K-4e (Phase E final). Dow
 ok(/Retry/.test(sheet), '2K-4f (Phase E final). DownloadSheet renders Retry button (calls onRetryProviders)');
 
 // The normal Download button is always shown for movie-like items (no regression).
-ok(/onclick=\{openDownloadSheet\}/.test(detail), '2K-5b. normal Download button still opens the sheet (always wired, no prefetch gating)');
+// 2026-12 repair: the button now routes through the SINGLE pre-download ad
+// entry point (handleDownloadClick → interstitial → onDownloadInterstitialDone
+// → openDownloadSheet) — the sheet is still ALWAYS openable, no prefetch gating.
+ok(
+  /onclick=\{handleDownloadClick\}/.test(detail) && /function onDownloadInterstitialDone\(\) \{[\s\S]*?openDownloadSheet\(\);/.test(detail),
+  '2K-5b. normal Download button still opens the sheet (always wired, no prefetch gating — via the pre-download interstitial)'
+);
 
 // No leaking of server errors (the label is generic, not the raw error message).
 ok(!/\{errorMessage\}.*Download/.test(detail) && !/error\.message.*Download/.test(detail), '2K-7a. no server error message leaked in the download affordance (generic label)');

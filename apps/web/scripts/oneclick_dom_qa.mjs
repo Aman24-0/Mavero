@@ -225,24 +225,34 @@ await remount({});
 await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
 check('header reads "1 link"', ((await page.locator('.oc-head-count').textContent()) ?? '').trim() === '1 link');
 
-// 4 — poster background: layers render with the artwork, scrim gradient on
-// top, content above; and the no-poster fallback keeps the plain surface.
+// 4 — poster background (2026-12-23 sheet-wide architecture): the PANEL no
+// longer carries its own background layers — the SHEET renders the title
+// artwork sheet-wide (.dl-artwork + .dl-artwork-scrim) and the panel must
+// never double-background it.
 await mockScrape(FULL_PAYLOAD);
 await remount({ posterUrl: 'https://image.tmdb.org/t/p/w780/dune-poster.jpg' });
 await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
-check('poster layer renders with the artwork URL', ((await page.locator('.oc-bg').getAttribute('style')) ?? '').includes('dune-poster.jpg'));
-const bgStyle = await page.locator('.oc-bg').evaluate((el) => { const s = getComputedStyle(el); return { size: s.backgroundSize, pos: s.backgroundPosition, filter: s.filter }; });
-check('poster layer covers, centred, blurred', bgStyle.size === 'cover' && (bgStyle.pos.includes('center') || bgStyle.pos.includes('50%')) && bgStyle.filter.startsWith('blur('), JSON.stringify(bgStyle));
-const scrimImage = await page.locator('.oc-scrim').evaluate((el) => getComputedStyle(el).backgroundImage);
-check('scrim is the dark readability gradient (0.55 → 0.92)', scrimImage.includes('0.55') && scrimImage.includes('0.92'), scrimImage);
-const contentZ = await page.locator('.oc-content').evaluate((el) => getComputedStyle(el).zIndex);
-check('interactive content rides above the background layers', contentZ === '1' || contentZ === 'auto' && (await page.locator('.oc-content').evaluate((el) => el.getBoundingClientRect().width)) > 0, `z-index=${contentZ}`);
-check('poster layers are static (no animation)', (await page.locator('.oc-bg').evaluate((el) => getComputedStyle(el).animationName)) === 'none');
+check('panel renders NO background layers (the sheet owns the artwork)', (await page.locator('.oc-bg').count()) === 0 && (await page.locator('.oc-scrim').count()) === 0);
 
-// 4 — fallback: without posterUrl no background layers render at all.
-await remount({});
+// Sheet-level artwork: mount the REAL DownloadSheet with a palette carrying
+// --dp-artwork-url (native provider → the sheet renders the layers).
+await page.evaluate(() => { document.getElementById('host').innerHTML = ''; });
+await page.evaluate((ps) => window.mountSheet({ paletteStyle: ps }), '--dp-artwork-url: https://image.tmdb.org/t/p/w780/dune-poster.jpg');
 await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
-check('no-poster fallback: no background layers', (await page.locator('.oc-bg').count()) === 0 && (await page.locator('.oc-scrim').count()) === 0);
+check('sheet artwork layer renders with the artwork URL', ((await page.locator('.dl-artwork').getAttribute('style')) ?? '').includes('dune-poster.jpg'));
+const bgStyle = await page.locator('.dl-artwork').evaluate((el) => { const s = getComputedStyle(el); return { size: s.backgroundSize, pos: s.backgroundPosition, filter: s.filter }; });
+check('poster layer covers, centred, blurred', bgStyle.size === 'cover' && (bgStyle.pos.includes('center') || bgStyle.pos.includes('50%')) && bgStyle.filter.startsWith('blur('), JSON.stringify(bgStyle));
+const scrimImage = await page.locator('.dl-artwork-scrim').evaluate((el) => getComputedStyle(el).backgroundImage);
+check('scrim is the dark readability gradient (0.55 → 0.92)', scrimImage.includes('0.55') && scrimImage.includes('0.92'), scrimImage);
+const headerZ = await page.locator('.dl-header').evaluate((el) => getComputedStyle(el).zIndex);
+check('sheet content (header) rides above the artwork layers', headerZ === '1', `z=${headerZ}`);
+check('poster layers are static (no animation)', (await page.locator('.dl-artwork').evaluate((el) => getComputedStyle(el).animationName)) === 'none');
+
+// 4 — fallback: without --dp-artwork-url no sheet background layers render at all.
+await page.evaluate(() => { document.getElementById('host').innerHTML = ''; });
+await page.evaluate(() => window.mountSheet({}));
+await page.waitForSelector('.oc-row:not(.oc-skeleton-row)', { timeout: 5000 });
+check('no-artwork fallback: no sheet background layers', (await page.locator('.dl-artwork').count()) === 0 && (await page.locator('.dl-artwork-scrim').count()) === 0);
 
 await browser.close();
 server.close();

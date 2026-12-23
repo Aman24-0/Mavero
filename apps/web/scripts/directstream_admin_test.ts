@@ -15,13 +15,10 @@ function ok(condition: boolean, label: string) {
   else { failed += 1; console.log(`  FAIL - ${label}`); }
 }
 
-const page = read('src/routes/admin/embed/+page.svelte');
-const server = read('src/routes/admin/embed/+page.server.ts');
 const nxsha = read('src/lib/server/resolver/nxsha.ts');
 const migration = read('supabase/migrations/20261203000000_nxsha_scrapers.sql');
 
 // ===========================================================================
-}
 
 // ===========================================================================
 console.log('\n§3 — all 14 Nxsha scrapers rendered');
@@ -36,8 +33,12 @@ console.log('\n§3 — all 14 Nxsha scrapers rendered');
   const scraperCount = Object.keys(expectedNames).length;
   ok(scraperCount === 14, '3a. exactly 14 scrapers expected');
   for (const [id, name] of Object.entries(expectedNames)) {
-    // Keys with hyphens (em-8, showbox-online) are quoted in JS object literals.
-    const found = page.includes(`${id}: '${name}'`) || page.includes(`'${id}': '${name}'`);
+    // The scraper registry moved OUT of the embed page into the resolver
+    // module (NXSHA_NAMES in nxsha.ts) — that is the file the rendered
+    // contract now lives in.
+    const found = nxsha.includes(`${id}: '${name}'`) || nxsha.includes(`'${id}': '${name}'`);
+    ok(found, `3b. ${name} (${id}) is rendered in the nxsha scraper registry`);
+  }
 }
 
 // ===========================================================================
