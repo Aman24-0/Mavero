@@ -41,8 +41,8 @@ import { ResolverError } from './errors';
  * 2026-12-04 — Part 5: lowered from 8s to 5.5s.
  * 2026-12-05 — Bug 2: raised from 5.5s to 7s. A cold resolve at 6010ms
  * timed out and alerted, but the resolve was HEALTHY — it succeeded ~2s
- * after the deadline fired. The parallel fan-out (vidsrc 2.5s + vidstream 2.5s +
- * vidmovies 2.5s) fits in 7s; 5.5s was too tight for a cold Lambda that
+ * after the deadline fired. The parallel fan-out (vidstream 2.5s + vidmovies 2.5s +
+ * vidgrid 2.5s) fits in 7s; 5.5s was too tight for a cold Lambda that
  * also pays boot + DB + Redis connect on top of the adapter budgets.
  * Netlify kills a function at ~10s; 7s leaves headroom and still returns
  * before the client gives up (15s client-side timeout).

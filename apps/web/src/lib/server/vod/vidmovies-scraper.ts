@@ -61,7 +61,28 @@
  *   * The scraper NEVER logs MP4 URLs.
  */
 
-import { ScraperError, type ScraperErrorCode } from './vidsrc-scraper';
+/**
+ * The scraper error vocabulary — previously shared with the (now removed)
+ * vidsrc scraper module. VidMovies is the only scraper left, so the class
+ * lives here. Codes map 1:1 to the resolver's typed error vocabulary
+ * (vidmovies.ts `mapScraperError`).
+ */
+export type ScraperErrorCode =
+	| 'INVALID_PARAMS'
+	| 'UPSTREAM_TIMEOUT'
+	| 'CLOUDFLARE_BLOCKED'
+	| 'REGEX_PARSE_FAILED'
+	| 'SCRAPE_FAILED'
+	| 'NO_SOURCES';
+
+export class ScraperError extends Error {
+	readonly code: ScraperErrorCode;
+	constructor(code: ScraperErrorCode, message: string) {
+		super(message);
+		this.name = 'ScraperError';
+		this.code = code;
+	}
+}
 
 /** The scraper's config — sourced from `app_config` (admin-editable). */
 export type VidMoviesConfig = {
@@ -489,5 +510,3 @@ export async function scrapeVidMovies(
         return { sources, referer: VIDMOVIES_REFERER, provider: 'ski245raja' };
 }
 
-// Re-export ScraperError so callers can import everything from this module.
-export { ScraperError, type ScraperErrorCode };

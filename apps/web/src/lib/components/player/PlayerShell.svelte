@@ -2497,7 +2497,7 @@
     // Round 58 (J1) — the SERVER WALK runs FIRST for EVERY failure (a fatal
     // engine error, STREAM_NOT_FOUND / expired-token manifests, a failed
     // resolve of the active entry): while untried entries remain in `servers`
-    // order (Vidsrc → Vidstream → VidMovies as merged), playback
+    // order (Vidstream → VidMovies → VidGrid as merged), playback
     // moves to the next one and NO terminal error renders — this now covers
     // pre-establishment failures too (round 45 previously went straight to
     // the error card there, dead-ending a player whose other groups were

@@ -16,7 +16,7 @@ import { BENCHMARK_TITLES, runBenchmarkTitle } from '$lib/server/resolver/benchm
  * nothing is simulated or estimated.
  */
 
-const DIRECT_STREAM_SOURCE_SLUG = 'direct-stream-vidsrc';
+const DIRECT_STREAM_SOURCE_SLUG = 'direct-stream';
 
 export const GET: RequestHandler = async ({ locals }) => {
   await requireAdmin(locals, { redirectTo: '/admin/directstream' });

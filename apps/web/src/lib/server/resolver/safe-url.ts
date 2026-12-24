@@ -154,10 +154,10 @@ export function allowDynamicEmbedOriginsFromCapabilities(capabilities: Json): bo
  * (protocol-only contexts) keeps its exact Phase 10 behavior.
  */
 export function protocolForUrl(raw: string, metadata?: { name?: string; title?: string; description?: string; filename?: string }): PlaybackProtocol {
-  // 2026-12-24 — DASH WRAPPER PATHS. Vidsrc serves DASH behind
-  // `https://vidsrc.party/dash-proxy?url=<inner>` — the pathname is
-  // `/dash-proxy`, so the old `.mpd`-suffix check classified it `unknown`, no
-  // engine was selected and the player sat on "PREPARING STREAM" forever.
+  // 2026-12-24 — DASH WRAPPER PATHS. Some providers serve DASH behind
+  // path wrappers like `https://host/dash-proxy?url=<inner>` — the pathname
+  // is `/dash-proxy`, so the old `.mpd`-suffix check classified it `unknown`,
+  // no engine was selected and the player sat on "PREPARING STREAM" forever.
   // Checked BEFORE the HLS signal because the wrapped inner URL may itself
   // contain `.m3u8` text in its query string.
   let pathname = '';

@@ -20,8 +20,8 @@
   // blocking the main thread on a full browsing-context destruction.
   import { registerEmbedIframe, unregisterEmbedIframe } from '$lib/client/player/embed-teardown';
   // 2026-10 round 19 — DirectStream VOD proxy routing: when the resolver
-  // returns a raw vidsrc.party URL (no Worker configured), the client-side
-  // HLS engine can't fetch it directly (CORS — vidsrc.party sends no
+  // returns a raw upstream CDN URL (no Worker configured), the client-side
+  // HLS engine can't fetch it directly (CORS — most stream CDNs send no
   // Access-Control-Allow-Origin header). Route it through the in-app proxy
   // (same as Live TV does). The Worker case is already wrapped server-side.
   import { isLivetvProxyUrl, livetvStreamProxyUrl, isInAppProxyOnlyUrl } from '$lib/shared/livetv-proxy';
@@ -124,8 +124,8 @@
   $: iframeKey = `${source?.sourceId ?? 'empty'}:${source?.url ?? ''}:${effectiveSandbox}`;
 
   // 2026-10 round 19 — DirectStream VOD proxy routing. When the resolver
-  // returns a raw vidsrc.party URL (no Worker configured), the browser
-  // can't fetch it directly (CORS — vidsrc.party sends no ACAO header).
+  // returns a raw upstream CDN URL (no Worker configured), the browser
+  // can't fetch it directly (CORS — most stream CDNs send no ACAO header).
   // Route it through the in-app proxy (same as Live TV). Worker URLs are
   // already wrapped server-side and pass through unchanged. This derived
   // value is used for BOTH the <video src> binding (native HLS path) AND

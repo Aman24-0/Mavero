@@ -3,14 +3,14 @@
   // server pill. Part 1 data mapping (2026-12):
   //
   //   ┌ SERVER ─────┬ SOURCE ──────┬ QUALITY ─────┐
-  //   │ Vidsrc   ●  │ Auto         │ Auto (1080p) │
+  //   │ Vidstream ● │ Auto         │ Auto (1080p) │
   //   │ Vidstream ● │ English      │ 1080p        │
   //   │ VidMovies ● │ Hindi        │ 720p …       │
   //   └─────────────┴──────────────┴──────────────┘
   //
   //   * SERVER  — the actual ADAPTERS that produced URLs for this title, flat
   //     (NO group headers, NEVER "DirectStream" — that is the native player's
-  //     name, not a source). Derived from `servers[].server` (Vidsrc,
+  //     name, not a source). Derived from `servers[].server` (Vidstream,
   //     Vidstream, VidMovies — the resolver's merged groups).
   //     The field already exists on the resolver result — no hardcoded list,
   //     no resolver change needed. Choosing an adapter switches playback to

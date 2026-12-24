@@ -118,40 +118,6 @@ export function defaultCapabilitiesForSource(source: PlayerSource | null): Provi
 //     (not just a `seeked` event). Only verified providers have this.
 
 /**
- * VidSrc — vidsrc.io/vidsrc/docs.
- *
- * VERIFIED: PLAYER_EVENT postMessage with player_progress (currentTime),
- * player_duration, player_status (playing/paused/completed/seeked).
- * VERIFIED: ?startAt= URL param.
- * VERIFIED: autonext=1 (next episode).
- * VERIFIED: ?sub_url= / ?sub_lang= / ?sub_label= (subtitles via URL).
- * VERIFIED: fullscreen (allowfullscreen).
- * NOT VERIFIED: seek command (only a `seeked` event, no parent→player seek).
- * NOT VERIFIED: quality as parent command (in-player only).
- * NOT VERIFIED: PiP.
- *
- * play/pause as COMMANDS = false (VidSrc posts play/pause as EVENTS, but
- * the parent cannot command VidSrc to play/pause).
- */
-export const VIDSRC_CAPABILITIES: ProviderPlaybackCapabilities = {
-  progressEvents: true,
-  currentTime: true,
-  duration: true,
-  seek: false,
-  startAt: true,
-  play: false,
-  pause: false,
-  volume: false,
-  subtitles: true,
-  quality: false,
-  fullscreen: true,
-  pictureInPicture: false,
-  postMessage: true,
-  expects_postmessage: false,
-  nextEpisode: true,
-};
-
-/**
  * Viduki — viduki.net homepage #api.
  *
  * VERIFIED: `viduki:all-servers-failed` postMessage (server-failover signal).
@@ -448,7 +414,6 @@ export const VIDVAULT_CAPABILITIES: ProviderPlaybackCapabilities = {
 // DB. Do not confuse these two capability systems.
 
 export const PROVIDER_CAPABILITY_MAP: Record<string, ProviderPlaybackCapabilities> = {
-  'vidsrc': VIDSRC_CAPABILITIES,
   'viduki': VIDUKI_CAPABILITIES,
   'cinemaos': CINEMAOS_CAPABILITIES,
   'vidapi-qzz': VIDAPI_QZZ_CAPABILITIES,

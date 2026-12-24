@@ -278,7 +278,7 @@
   let serverKind: 'split' | 'hls';
   $: serverKind = audioTracks.length > 1 ? 'hls' : 'split';
   // Part 1 — the pill name is the ADAPTER of the currently-playing source
-  // row (servers[].server: Vidsrc, Vidstream, VidCat, …). Falls back to the
+  // row (servers[].server: Vidstream, VidMovies, VidGrid, …). Falls back to the
   // provider name (activeSourceOption) when no adapter is resolved yet, then
   // to 'Server'. NEVER 'DirectStream' (that is the native player name).
   // Item 5 fix (Dec-21): when the resolve returned EXACTLY ONE server, the

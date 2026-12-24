@@ -11,9 +11,9 @@
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
   const nativeAdapters = $derived([
-    { name: 'Vidsrc', key: 'vidsrcEnabled', enabled: data.dsConfig.vidsrcEnabled, meta: 'Direct adapter · HLS' },
     { name: 'Vidstream', key: 'vidstreamEnabled', enabled: data.dsConfig.vidstreamEnabled, meta: 'Direct adapter · per-language URLs' },
     { name: 'VidMovies', key: 'vidmoviesEnabled', enabled: data.dsConfig.vidmoviesEnabled, meta: 'Direct adapter · MP4' },
+    { name: 'VidGrid', key: 'vidgridEnabled', enabled: data.dsConfig.vidgridEnabled, meta: 'Direct adapter · HLS' },
   ]);
 
   const enabledAdapters = $derived(nativeAdapters.filter(a => a.enabled).length);
@@ -119,9 +119,9 @@
     const current = adapterToggle.states[key] ?? false;
     await adapterToggle.run(key, current, async () => {
       const form = new FormData();
-      form.set('ds_vidsrc_enabled', String(adapterToggle.states.vidsrcEnabled ?? data.dsConfig.vidsrcEnabled));
       form.set('ds_vidstream_enabled', String(adapterToggle.states.vidstreamEnabled ?? data.dsConfig.vidstreamEnabled));
       form.set('ds_vidmovies_enabled', String(adapterToggle.states.vidmoviesEnabled ?? data.dsConfig.vidmoviesEnabled));
+      form.set('ds_vidgrid_enabled', String(adapterToggle.states.vidgridEnabled ?? data.dsConfig.vidgridEnabled));
       const res = await fetch('?/saveConfig', { method: 'POST', body: form });
       return unwrapAction(res);
     });

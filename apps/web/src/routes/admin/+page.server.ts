@@ -32,9 +32,9 @@ export const load: PageServerLoad = async ({ locals }) => {
   // Compute DirectStream source count from live data (Part 7: auto-includes future adapters)
   const cfg = dsConfigResult.data as Record<string, unknown> | null;
   const adapterCount = [
-    cfg?.direct_stream_vidsrc_enabled,
     cfg?.direct_stream_vidstream_enabled,
     cfg?.direct_stream_vidmovies_enabled,
+    cfg?.direct_stream_vidgrid_enabled,
   ].filter(Boolean).length;
 
   const elapsed = Date.now() - started;

@@ -94,8 +94,23 @@
 // the HLS signal rides the query (`?f=.m3u8`), so the host must be proxied for
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
+// 2026-12-25 — the vidsrc family (vidsrc.party + its four CDN hosts) is
+// REMOVED from the allowlist together with the vidsrc adapter/scraper (dead
+// in production). VidGrid (yapgrid.com) joins: the /vidgrid JSON route fetches
+// the embed + embed-session + stream API on the yapgrid hosts, and playback
+// flows through the standard media proxy (?u=), so the hosts the resolved
+// .m3u8 lives on must be allowed here. Verified by a live probe (2026-12-25):
+//   * movie  → img.hscow.com (already allowlisted — the Rivestream CDN)
+//   * tv     → srvNNN.recommet.cfd (rotating sub-domain; suffix covers it)
+//   * vtt    → lmscript.xyz (the subtitle host, CORS-open)
+// No forced identity for the new hosts: both CDNs serve the manifest with
+// no Referer check (verified — plain UA fetch returns 200 m3u8).
 
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'cloudnestra.com', 'stellarconductornexus.com', 'vidsrc.party', 'cookiebakers23blog.xyz', 'cno.to', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
+        // 2026-12-25 — VidGrid (yapgrid.com): the /vidgrid JSON route runs the
+        // 3-step cookie/token chain against the embed + API hosts, and the
+        // resolved .m3u8 / .vtt hosts must be proxied for playback.
+        'yapgrid.com', 'play.yapgrid.com', 'recommet.cfd', 'lmscript.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -105,13 +120,6 @@ const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'jio.com', referer: 'https://jioplus2plugx.lovable.app/' },
         { suffix: 'jiocinema.com', referer: 'https://www.jiocinema.com/' },
         { suffix: 'premiumplugx.com', referer: 'https://premiumplugx.com/' },
-        // 2026-11 round 35 — the VidSrc family is pinned to the vidsrc.party
-        // identity (the API's own origin; the CDN domains rotate under it).
-        { suffix: 'cloudnestra.com', referer: 'https://vidsrc.party/' },
-        { suffix: 'stellarconductornexus.com', referer: 'https://vidsrc.party/' },
-        { suffix: 'vidsrc.party', referer: 'https://vidsrc.party/' },
-        { suffix: 'cookiebakers23blog.xyz', referer: 'https://vidsrc.party/' },
-        { suffix: 'cno.to', referer: 'https://vidsrc.party/' },
         { suffix: 'vidcore.org', referer: 'https://vidcore.org/' }
 ];
 
@@ -130,19 +138,11 @@ const ORIGIN_BY_HOST: ReadonlyArray<{ suffix: string; origin: string }> = [
  * 2026-11 round 35 — FORCED per-host identity (Referer + Origin together).
  * For these hosts BOTH headers are pinned REGARDLESS of the `&r=` passthrough:
  * the request's own `r` param is ignored and the identity below is sent.
- * VidSrc's CDN and VidCore's API reject anything that does not look like
+ * VidCore's API rejects anything that does not look like
  * their own site — a missing, stale or foreign `&r=` (player-proxied segment,
  * older client) must never reach them with the wrong identity.
  */
 const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; origin: string }> = [
-        // The whole VidSrc family — the API (vidsrc.party) AND every stream
-        // CDN the API hands out. Round 35 verified the block against the
-        // vidsrc.party identity.
-        { suffix: 'vidsrc.party', referer: 'https://vidsrc.party/', origin: 'https://vidsrc.party' },
-        { suffix: 'cookiebakers23blog.xyz', referer: 'https://vidsrc.party/', origin: 'https://vidsrc.party' },
-        { suffix: 'cno.to', referer: 'https://vidsrc.party/', origin: 'https://vidsrc.party' },
-        { suffix: 'cloudnestra.com', referer: 'https://vidsrc.party/', origin: 'https://vidsrc.party' },
-        { suffix: 'stellarconductornexus.com', referer: 'https://vidsrc.party/', origin: 'https://vidsrc.party' },
         // VidCore — the API + its manifests must carry the vidcore.org
         // identity (Referer https://vidcore.org/ + Origin https://vidcore.org).
         { suffix: 'vidcore.org', referer: 'https://vidcore.org/', origin: 'https://vidcore.org' },
@@ -502,6 +502,269 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
         return result;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 2026-12-25 — VIDGRID (yapgrid.com) — the audited 3-step cookie/token chain.
+//
+// The chain runs INSIDE the Worker (the /vidgrid JSON route) for the same
+// reason VidMov ran there: the Worker's Cloudflare egress carries the desktop
+// profile the origin expects (the chain was verified end-to-end on
+// 2026-12-25 — embed 200 → embed-session {ok,token} → stream {ok,url}).
+//
+//   1. GET https://yapgrid.com/embed/{movie|tv}/{tmdbId}?autoplay=1
+//      headers: desktop-Chrome UA, Referer https://yapgrid.com/,
+//      document-navigation Sec-Fetch-* (the origin 403s bare-UA fetches on
+//      the /embed/ path). Save the Set-Cookie header(s).
+//   2. GET https://yapgrid.com/player/api/embed-session
+//      headers: same UA, Referer = the embed URL, Accept: application/json,
+//      Cookie = the saved cookies
+//      → JSON { ok, token: 'v1.<exp>.<sig>', exp }
+//   3. GET https://play.yapgrid.com/api/stream?tmdb={tmdbId}&type={type}
+//          &src=auto&yg_t={token}   (+ &season={s}&episode={e} for tv)
+//      headers: same UA, Referer = the embed URL, Accept: application/json,
+//      Cookie = the saved cookies
+//      → JSON { ok, kind: 'hls', url, subtitles: [{lang, label, url}] }
+//
+// The API ONLY accepts a NUMERIC TMDB id (/^[1-9][0-9]{0,9}$/). The final
+// `url` is a direct HLS .m3u8 (verified hosts: img.hscow.com for movies,
+// srvNNN.recommet.cfd for TV — both allowlisted; subtitles on lmscript.xyz).
+//
+// FAIL SOFT: any hop failure → { ok:false } JSON, never a throw.
+// LOGGING: hop failures log status + a 200-char snippet with the yg_t token
+// REDACTED. Playback URLs are never logged.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const VIDGRID_HOP_TIMEOUT_MS = 8_000;
+
+/** Redacts `yg_t=` values (and any v1.<exp>.<sig> token) from a log snippet. */
+function vidgridRedact(text: string): string {
+        return text
+                .replace(/(yg_t=)[A-Za-z0-9._-]+/g, '$1[REDACTED]')
+                .replace(/v1\.\d+\.[A-Za-z0-9_-]+/g, 'v1.[REDACTED]');
+}
+
+function vidgridHopLog(hop: number, label: string, status: number | 'error', body?: string): void {
+        const snippet = body === undefined ? '' : ` body=${JSON.stringify(vidgridRedact(body.slice(0, 200)))}`;
+        console.warn(`[vidgrid] hop ${hop} (${label}) status=${status}${snippet}`);
+}
+
+/**
+ * Joins the response's Set-Cookie header(s) into ONE Cookie header value.
+ * Only the `name=value` pair survives (Path/Expires/HttpOnly attributes are
+ * dropped); duplicate names keep the LAST value (a refresh wins). Cloudflare's
+ * runtime exposes `headers.getSetCookie()`; the defensive fallback covers a
+ * runtime without it (single-value get() only).
+ */
+function vidgridCollectCookies(response: Response, previous: string): string {
+        const headers = response.headers as Headers & { getSetCookie?: () => string[] };
+        const raw = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+        const jar = new Map<string, string>();
+        if (previous) {
+                for (const pair of previous.split('; ')) {
+                        const eq = pair.indexOf('=');
+                        if (eq > 0) jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+                }
+        }
+        for (const line of raw) {
+                const pair = line.split(';', 1)[0] ?? '';
+                const eq = pair.indexOf('=');
+                if (eq > 0 && pair.slice(0, eq).trim()) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1));
+        }
+        return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+async function vidgridFetch(url: string, headers: Record<string, string>): Promise<Response> {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), VIDGRID_HOP_TIMEOUT_MS);
+        try {
+                return await fetch(url, { headers, redirect: 'follow', signal: controller.signal });
+        } finally {
+                clearTimeout(timer);
+        }
+}
+
+/**
+ * The audited 3-hop chain. Throws on any hop failure (the route turns that
+ * into a cached negative JSON) — it never logs a full token or playback URL.
+ */
+async function vidgridResolveStream(
+        mediaType: 'movie' | 'tv',
+        tmdbId: string,
+        season: number | undefined,
+        episode: number | undefined,
+): Promise<{ url: string; type: 'hls' | 'dash' | 'mp4'; subtitles: Array<{ url: string; lang?: string; label?: string }> }> {
+        const embedUrl = mediaType === 'movie'
+                ? `https://yapgrid.com/embed/movie/${tmdbId}?autoplay=1`
+                : `https://yapgrid.com/embed/tv/${tmdbId}/${season}/${episode}?autoplay=1`;
+
+        // HOP 1 — the embed page (document navigation). Saves the cookie jar.
+        const embedResp = await vidgridFetch(embedUrl, {
+                'user-agent': BROWSER_UA,
+                referer: 'https://yapgrid.com/',
+                accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                'accept-language': 'en-US,en;q=0.9',
+                'upgrade-insecure-requests': '1',
+                'sec-fetch-dest': 'document',
+                'sec-fetch-mode': 'navigate',
+                'sec-fetch-site': 'same-origin',
+                'sec-fetch-user': '?1',
+        });
+        if (!embedResp.ok) {
+                vidgridHopLog(1, 'embed page', embedResp.status, (await embedResp.text().catch(() => '')) || undefined);
+                throw new Error(`hop 1 failed: embed page HTTP ${embedResp.status}`);
+        }
+        const cookieJar = vidgridCollectCookies(embedResp, '');
+
+        // HOP 2 — the embed-session API → the yg_t token.
+        const sessionResp = await vidgridFetch('https://yapgrid.com/player/api/embed-session', {
+                'user-agent': BROWSER_UA,
+                referer: embedUrl,
+                accept: 'application/json',
+                'sec-fetch-dest': 'empty',
+                'sec-fetch-mode': 'cors',
+                'sec-fetch-site': 'same-origin',
+                ...(cookieJar ? { cookie: cookieJar } : {}),
+        });
+        const sessionText = await sessionResp.text().catch(() => '');
+        if (!sessionResp.ok) {
+                vidgridHopLog(2, 'embed-session', sessionResp.status, sessionText);
+                throw new Error(`hop 2 failed: embed-session HTTP ${sessionResp.status}`);
+        }
+        let sessionData: { ok?: unknown; token?: unknown; exp?: unknown };
+        try {
+                sessionData = JSON.parse(sessionText) as typeof sessionData;
+        } catch {
+                vidgridHopLog(2, 'embed-session', sessionResp.status, sessionText);
+                throw new Error('hop 2 failed: embed-session returned non-JSON');
+        }
+        const token = typeof sessionData.token === 'string' ? sessionData.token : '';
+        if (sessionData.ok !== true || !token) {
+                vidgridHopLog(2, 'embed-session', sessionResp.status, sessionText);
+                throw new Error('hop 2 failed: session token missing');
+        }
+
+        // HOP 3 — the stream API → the final direct URL (+ subtitles).
+        const streamQuery = mediaType === 'movie'
+                ? `tmdb=${tmdbId}&type=movie&src=auto&yg_t=${encodeURIComponent(token)}`
+                : `tmdb=${tmdbId}&type=tv&season=${season}&episode=${episode}&src=auto&yg_t=${encodeURIComponent(token)}`;
+        const streamResp = await vidgridFetch(`https://play.yapgrid.com/api/stream?${streamQuery}`, {
+                'user-agent': BROWSER_UA,
+                referer: embedUrl,
+                accept: 'application/json',
+                'sec-fetch-dest': 'empty',
+                'sec-fetch-mode': 'cors',
+                'sec-fetch-site': 'cross-site',
+                ...(cookieJar ? { cookie: cookieJar } : {}),
+        });
+        const streamText = await streamResp.text().catch(() => '');
+        if (!streamResp.ok) {
+                vidgridHopLog(3, 'stream api', streamResp.status, streamText);
+                throw new Error(`hop 3 failed: stream api HTTP ${streamResp.status}`);
+        }
+        let streamData: { ok?: unknown; kind?: unknown; url?: unknown; subtitles?: unknown };
+        try {
+                streamData = JSON.parse(streamText) as typeof streamData;
+        } catch {
+                vidgridHopLog(3, 'stream api', streamResp.status, streamText);
+                throw new Error('hop 3 failed: stream api returned non-JSON');
+        }
+        if (streamData.ok !== true || typeof streamData.url !== 'string' || !streamData.url) {
+                vidgridHopLog(3, 'stream api', streamResp.status, streamText);
+                throw new Error('hop 3 failed: stream url missing');
+        }
+
+        // OPS LOG — the resolved .m3u8 host. The suffix must be in
+        // ALLOWED_HOST_SUFFIXES for the media proxy to serve it; when it is
+        // not, log it loudly so the operator adds it (host only — never the
+        // full playback URL).
+        let host = '';
+        try {
+                host = new URL(streamData.url).hostname;
+        } catch {
+                throw new Error('hop 3 failed: stream url is not a valid URL');
+        }
+        if (!isAllowedHost(host)) {
+                console.warn(`[vidgrid] stream host NOT in ALLOWED_HOST_SUFFIXES: ${host} — add the suffix`);
+        }
+
+        const type = streamData.kind === 'dash' ? 'dash' : streamData.kind === 'mp4' ? 'mp4' : 'hls';
+        const subtitles = Array.isArray(streamData.subtitles)
+                ? (streamData.subtitles as Array<Record<string, unknown>>)
+                        .filter((entry): entry is { url: string; lang?: string; label?: string } =>
+                                !!entry && typeof entry.url === 'string' && !!entry.url)
+                        .map((entry) => ({
+                                url: entry.url,
+                                ...(typeof entry.lang === 'string' ? { lang: entry.lang } : {}),
+                                ...(typeof entry.label === 'string' ? { label: entry.label } : {}),
+                        }))
+                : [];
+        return { url: streamData.url, type, subtitles };
+}
+
+/**
+ * The /vidgrid route handler. Result caching per the task spec: SUCCESS 30 min
+ * per (type, tmdbId[, s, e]) via caches.default (so we do not hammer the
+ * chain); NEGATIVE results 5 min. Negatives are stored as HTTP 200 bodies —
+ * the Cache API reliably stores 200s — the app adapter treats `ok: false`
+ * as "no sources", so the status only matters for humans.
+ */
+async function handleVidGridRoute(url: URL, request: Request): Promise<Response> {
+        if (request.method !== 'GET') {
+                return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET is supported.');
+        }
+        const segments = url.pathname.split('/').filter(Boolean);
+        // segments: ['vidgrid', 'movie'|'tv', tmdbId, (s, e)]
+        const mediaType = segments[1];
+        const tmdbId = segments[2] ?? '';
+        if ((mediaType !== 'movie' && mediaType !== 'tv') || !/^[1-9][0-9]{0,9}$/.test(tmdbId)) {
+                return jsonError(400, 'INVALID_REQUEST', 'Route is /vidgrid/{movie|tv}/{tmdbId}[/{season}/{episode}].');
+        }
+        let season: number | undefined;
+        let episode: number | undefined;
+        if (mediaType === 'tv') {
+                season = Number(segments[3]);
+                episode = Number(segments[4]);
+                if (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) {
+                        return jsonError(400, 'INVALID_REQUEST', 'TV route is /vidgrid/tv/{tmdbId}/{season}/{episode}.');
+                }
+        }
+
+        const cacheKey = new Request(`https://cache.mavero/vidgrid/${mediaType}/${tmdbId}${season !== undefined ? `/${season}/${episode}` : ''}`);
+        try {
+                const cached = await caches.default.match(cacheKey);
+                if (cached) {
+                        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+                }
+        } catch {
+                /* cache miss on error — run the chain */
+        }
+
+        let payload: string;
+        let ttl: number;
+        try {
+                const resolved = await vidgridResolveStream(mediaType as 'movie' | 'tv', tmdbId, season, episode);
+                payload = JSON.stringify({ ok: true, url: resolved.url, type: resolved.type, subtitles: resolved.subtitles });
+                ttl = 30 * 60;
+        } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error);
+                payload = JSON.stringify({ ok: false, error: 'VIDGRID_RESOLVE_FAILED', detail });
+                ttl = 5 * 60;
+        }
+        const response = new Response(payload, {
+                status: 200,
+                headers: {
+                        'content-type': 'application/json',
+                        'cache-control': `public, max-age=${ttl}`,
+                        ...corsHeaders(),
+                },
+        });
+        try {
+                await caches.default.put(cacheKey, response.clone());
+        } catch {
+                /* cache unavailable — serve uncached */
+        }
+        return response;
+}
+
 export default {
         async fetch(request: Request, env: WorkerEnv = {}, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
                 // Never let an exception escape: Cloudflare would replace it with an
@@ -547,9 +810,19 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 const tokenArmed = tokenSecret.length >= 16;
                 let tokenOk = true;
                 if (tokenArmed && request.method !== 'OPTIONS') {
-                        const params = new URL(request.url).searchParams;
+                        const requestUrl = new URL(request.url);
+                        const params = requestUrl.searchParams;
                         const mediaUrl = params.get('u') ?? decodeBase64Url(params.get('e') ?? '');
-                        tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
+                        if (requestUrl.pathname.startsWith('/vidgrid/')) {
+                                // 2026-12-25 — the /vidgrid JSON route carries the
+                                // same SESSION token the app mints for every
+                                // server→Worker call (`&t=<exp>.<sig>`, expiry-only
+                                // signature). verifyWorkerToken ignores the media
+                                // URL by design, so '' is the correct first arg.
+                                tokenOk = await verifyWorkerToken('', params.get('t'), tokenSecret);
+                        } else {
+                                tokenOk = Boolean(mediaUrl) && (await verifyWorkerToken(mediaUrl, params.get('t'), tokenSecret));
+                        }
                         if (!tokenOk) {
                                 tokenFailureCount += 1;
                                 if (tokenFailureCount === 50) {
@@ -613,6 +886,16 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are supported.');
                 }
                 const isHead = request.method === 'HEAD';
+
+                // ── 2026-12-25 — VIDGRID (yapgrid.com) JSON route ────────────
+                // GET /vidgrid/movie/{tmdbId}  ·  GET /vidgrid/tv/{tmdbId}/{s}/{e}
+                // → 200 JSON { ok: true, url, type: 'hls' | 'dash' | 'mp4', subtitles }
+                //   failure → 200 JSON { ok: false, error, detail } (cacheable).
+                // Dispatched BEFORE the media-URL parse below — the route takes
+                // its identity from the PATH, not from a ?u= target.
+                if (url.pathname.startsWith('/vidgrid/')) {
+                        return handleVidGridRoute(url, request);
+                }
                 // 2026-11 round 36 — opaque target param: ?e=<base64url(url)>
                 // keeps the real upstream URL out of plain sight in DevTools
                 // (Rivestream/CDN URLs). ?u= (plain) is unchanged.

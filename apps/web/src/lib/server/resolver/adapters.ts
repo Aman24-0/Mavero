@@ -3,7 +3,6 @@ import { resolveTemplate, templateForContext } from './template';
 import { validatePlaybackUrl, allowedEmbedOriginsFromCapabilities, allowDynamicEmbedOriginsFromCapabilities, protocolForUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import type { IntegrationType } from '$lib/server/streaming/types';
-import { vidsrcProviderAdapter } from './vidsrc';
 import { vidsrcScrapeProviderAdapter, VIDSRC_SCRAPE_ADAPTER_ID } from './vidsrc-scrape';
 import type { Json } from '$lib/server/supabase/database.types';
 
@@ -92,12 +91,11 @@ export function createDefaultAdapters(): Record<IntegrationType, ProviderAdapter
 }
 
 export function createDefaultAdapterIds(): Record<string, ProviderAdapter> {
-  // The registry covers: VidSrc + the DirectStream vidsrc scraper.
+  // The registry covers the DirectStream shared adapter only. The vidsrc-embed
+  // adapter was REMOVED (2026-12-25) together with the vidsrc provider. The
+  // per-source groups (Vidstream / VidMovies / VidGrid) run INSIDE the
+  // DirectStream adapter's fan-out — they have no registry entry of their own.
   return {
-    [vidsrcProviderAdapter.adapterId ?? 'vidsrc-embed']: vidsrcProviderAdapter,
-    // DirectStream (2026-10 round 13): vidsrc scraper — extracts the real
-    // .m3u8 from vidsrc's 3-hop embed chain and returns it as a direct HLS
-    // source proxied through the Cloudflare Worker.
     [VIDSRC_SCRAPE_ADAPTER_ID]: vidsrcScrapeProviderAdapter,
   };
 }

@@ -1,7 +1,7 @@
 /**
  * VidMovies (ski245raja MP4) resolver adapter — round 50 (2026-11).
  *
- * THIRD DirectStream server group (after Vidsrc, Vidstream/Rivestream).
+ * SECOND DirectStream server group (fan-out order: Vidstream → VidMovies → VidGrid).
  * Scrapes
  * `https://ski245raja.bar/fast/{imdbId}` for direct MP4 URLs and exposes ONE
  * SERVER ROW PER AUDIO LANGUAGE in the player's Server sheet — exactly the way
@@ -153,7 +153,7 @@ export const vidmoviesAdapter: ProviderAdapter = {
   integrationType: 'api',
   adapterId: VIDMOVIES_ADAPTER_ID,
   async resolve(context): Promise<AdapterResult | null> {
-    // 1. Defensive media-type gate (mirrors vidsrc).
+    // 1. Defensive media-type gate (mirrors the other direct adapters).
     if (context.request.mediaType !== 'movie' && context.request.mediaType !== 'series') {
       throw new ResolverError('UNSUPPORTED_MEDIA_TYPE');
     }

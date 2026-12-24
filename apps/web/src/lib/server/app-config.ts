@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/server/supabase/database.types';
-import { DEFAULT_SCRAPER_CONFIG, type ScraperConfig } from '$lib/server/vod/vidsrc-scraper';
 import {
         DEFAULT_VIDMOVIES_CONFIG,
         normalizeVidMoviesBaseDomain,
@@ -92,31 +91,25 @@ export async function getLivetvIndianProxyUrl(client: SupabaseClient<Database>):
 }
 
 /**
- * Reads the DirectStream scraper config from `app_config`. Falls back to
- * DEFAULT_SCRAPER_CONFIG on any read error or missing values — the scraper
- * is always usable (the admin can override the defaults at runtime).
+ * Reads the DirectStream global enable flag from `app_config`.
  *
- * @returns `{ config: ScraperConfig, enabled: boolean }` — `enabled` is the
- *          global on/off toggle (app_config.scraper_enabled).
+ * @returns `{ enabled: boolean }` — the global on/off toggle
+ *          (app_config.scraper_enabled). The per-adapter toggles
+ *          (direct_stream_*_enabled) are read by the DirectStream adapter
+ *          itself; the vidsrc scraper config columns are retired with the
+ *          vidsrc adapter (2026-12-25).
  */
-export async function getScraperConfig(client: SupabaseClient<Database>): Promise<{ config: ScraperConfig; enabled: boolean }> {
+export async function getScraperConfig(client: SupabaseClient<Database>): Promise<{ enabled: boolean }> {
         try {
                 const { data, error } = await client
                         .from('app_config')
-                        .select('scraper_vidsrc_embed_domain, scraper_vidsrc_cdn_domains, scraper_enabled')
+                        .select('scraper_enabled')
                         .eq('id', 1)
                         .maybeSingle();
-                if (error || !data) return { config: DEFAULT_SCRAPER_CONFIG, enabled: false };
-                const embedDomain = typeof data.scraper_vidsrc_embed_domain === 'string' && data.scraper_vidsrc_embed_domain.trim()
-                        ? data.scraper_vidsrc_embed_domain.trim()
-                        : DEFAULT_SCRAPER_CONFIG.embedDomain;
-                const cdnDomains = typeof data.scraper_vidsrc_cdn_domains === 'string' && data.scraper_vidsrc_cdn_domains.trim()
-                        ? data.scraper_vidsrc_cdn_domains.split(',').map((d) => d.trim()).filter((d) => d.length > 0)
-                        : DEFAULT_SCRAPER_CONFIG.cdnDomains;
-                const enabled = data.scraper_enabled === true;
-                return { config: { embedDomain, cdnDomains }, enabled };
+                if (error || !data) return { enabled: false };
+                return { enabled: data.scraper_enabled === true };
         } catch {
-                return { config: DEFAULT_SCRAPER_CONFIG, enabled: false };
+                return { enabled: false };
         }
 }
 
