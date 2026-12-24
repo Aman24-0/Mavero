@@ -18,9 +18,10 @@
  *
  * The Worker route returns JSON `{ ok, url, type: 'hls'|'dash'|'mp4', subtitles }`
  * and caches the result itself (30 min positive / 5 min negative) — this adapter
- * is a thin caller: it wraps the returned URL through the SAME Worker media
- * proxy helper the other adapters use (playback = manifest rewrite + Referer
- * + CORS), validates it, and exposes ONE server row:
+ * is a thin caller: it validates the returned URL and exposes ONE server row.
+ * 2026-12-25 — the URL is NOT wrapped through the Worker media proxy: the
+ * yapgrid CDN 403s Cloudflare-Worker (datacenter) egress, so the browser
+ * fetches it directly (owner-approved exception).
  *   * `server` is ALWAYS the literal 'VidGrid' → the LEFT-RAIL group button in
  *     the Server sheet (same pattern as Vidstream / VidMovies).
  *   * `label` is 'Auto' (the chain exposes a single stream of unknown
@@ -52,7 +53,6 @@ import { ResolverError } from './errors';
 import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import { env as publicEnv } from '$env/dynamic/public';
-import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url';
 import { mintWorkerToken } from '$lib/server/stream/token';
 
 export const VIDGRID_ADAPTER_ID = 'vidgrid' as const;
@@ -180,12 +180,16 @@ export const vidgridAdapter: ProviderAdapter = {
       return null;
     }
 
-    // 7. Wrap the raw URL through the Worker media proxy (opaque form — the
-    //    same helper rivestream uses; the token mint is session-scoped) and
-    //    validate. Anything that fails validation is dropped, never coerced.
+    // 7. 2026-12-25 — NO WORKER MEDIA PROXY FOR VIDGRID (owner-approved
+    //    exception to the "every source goes through the Worker" rule).
+    //    The yapgrid CDN (srvNNN.recommet.cfd) 403s every Cloudflare-Worker
+    //    fetch (datacenter egress) — verified with 15 header/cookie variants,
+    //    while the same URL returns 200 from a residential IP. yapgrid's own
+    //    player fetches the CDN directly from the browser for the same
+    //    reason, so the RAW URL goes to hls.js. Validate and drop on failure.
     const protocol: 'hls' | 'dash' | 'mp4' =
       payload.type === 'dash' ? 'dash' : payload.type === 'mp4' ? 'mp4' : 'hls';
-    const candidateUrl = buildWorkerUrl(payload.url, { opaque: true });
+    const candidateUrl = payload.url;
     try {
       validatePlaybackUrl(candidateUrl, 'direct');
     } catch {
