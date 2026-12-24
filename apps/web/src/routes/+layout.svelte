@@ -21,6 +21,8 @@
   import { recordInAppNavigation } from '$lib/shared/navigation';
   import { track, consumePendingAuthEvent } from '$lib/client/analytics/track';
   import { initPostHog, phIdentify, phPageview, phReset } from '$lib/client/analytics/posthog';
+  // GA4 (2026-12-24) — runs alongside PostHog while GA4 is being evaluated.
+  import { gaIdentify, gaPageview, gaReset, initGA } from '$lib/client/analytics/ga';
 
   let { children: pageChildren, data }: { children: Snippet; data: LayoutData } = $props();
   const title = 'Mavero — Movies, TV shows & anime';
@@ -85,13 +87,17 @@
     // autocapture — explicit events only, so the free tier lasts).
     void initPostHog();
     phPageview(page.url.pathname, page.url.search, document.title);
+    initGA();
+    gaPageview(page.url.pathname, page.url.search, document.title);
     if (data.isAuthenticated && data.user) {
       // The distinct id is the Supabase user id; the email stays OUT of PostHog.
       phIdentify(data.user.id, { name: data.user.displayName ?? undefined });
+      gaIdentify(data.user.id);
     }
     if (!data.user) {
       // Signed out (or guest) — clear the PostHog identity so the next session
       phReset();
+      gaReset();
       return;
     }
     if (!isLibraryAwareRoute(page.url.pathname)) return;
@@ -126,6 +132,7 @@
     // navigation (suppressed() already excludes /admin, bots and non-prod hosts).
     if (to && to.url) {
       phPageview(to.url.pathname, to.url.search, typeof document !== 'undefined' ? document.title : undefined);
+      gaPageview(to.url.pathname, to.url.search, typeof document !== 'undefined' ? document.title : undefined);
     }
   });
 

@@ -20,7 +20,7 @@
   import { env as publicEnv } from '$env/dynamic/public';
   import {
     LayoutGrid, Code, Play, FolderTree, Tv, Download, Layers,
-    Puzzle, Bell, BarChart3, Eye, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send
+    Puzzle, Bell, BarChart3, Eye, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send, TrendingUp
   } from 'lucide-svelte';
 
   type NavItem = {
@@ -117,6 +117,7 @@
     return {
       posthog: phProject ? `${phHost}/project/${phProject}` : phHost,
       clarity: clarityId ? `https://clarity.microsoft.com/projects/view/${clarityId}/dashboard` : 'https://clarity.microsoft.com/',
+      ga: 'https://analytics.google.com/',
     };
   });
 
@@ -156,6 +157,7 @@
       id: 'analytics',
       label: 'Analytics',
       items: [
+        { id: 'ga', label: 'Google Analytics', href: analyticsProviders.ga, icon: TrendingUp, external: true },
         { id: 'posthog', label: 'PostHog', href: analyticsProviders.posthog, icon: BarChart3, external: true },
         { id: 'clarity', label: 'Clarity', href: analyticsProviders.clarity, icon: Eye, external: true },
       ]

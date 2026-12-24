@@ -12,6 +12,7 @@
  */
 
 import { phTrack } from './posthog';
+import { gaEvent } from './ga';
 
 const PENDING_AUTH_EVENT_KEY = 'mavero:analytics-pending-auth-event';
 
@@ -65,6 +66,9 @@ export function track(eventName: string, data?: Record<string, unknown>): void {
     return;
   }
   phTrack(eventName, data);
+  // GA4 (2026-12-24) — same event name and flat params; gaEvent drops nested
+  // values and enforces the GA4 naming rules itself.
+  gaEvent(eventName, data);
 }
 
 /**
