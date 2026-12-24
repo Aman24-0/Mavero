@@ -838,6 +838,16 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
 
                 // 2026-10 round 6 — Task 2: DASH (.mpd) manifest rewriting.
                 if (isDashManifest) {
+                        // 2026-12-24 — CACHE THE DASH MANIFEST (60s), like the HLS
+                        // master. vidsrc.party's dash-proxy rate-limits hard (429)
+                        // and the player re-requests the manifest on every reload /
+                        // quality switch — without a cache each one hit the origin
+                        // and the stream sat on "PREPARING STREAM" / buffered.
+                        const dashCacheKey = new Request(`https://cache.mavero/dash/${encodeURIComponent(target.toString())}`, request);
+                        const dashCached = await caches.default.match(dashCacheKey);
+                        if (dashCached) {
+                                return new Response(dashCached.body, { status: 200, headers: dashCached.headers });
+                        }
                         if (!upstream.ok) {
                                 return new Response(null, { status: upstream.status, headers: corsHeaders() });
                         }
@@ -866,10 +876,16 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         } else {
                                 text = rewriteDashManifest(text, target.toString(), url.origin, referer);
                         }
-                        return new Response(text, {
+                        const dashResp = new Response(text, {
                                 status: 200,
-                                headers: { 'content-type': 'application/dash+xml', ...corsHeaders() }
+                                headers: {
+                                        'content-type': 'application/dash+xml',
+                                        ...corsHeaders(),
+                                        'cache-control': 'public, max-age=60',
+                                }
                         });
+                        try { await caches.default.put(dashCacheKey, dashResp.clone()); } catch { /* cache full or unavailable */ }
+                        return dashResp;
                 }
 
                 if (isHlsManifest) {

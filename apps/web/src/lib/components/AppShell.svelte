@@ -41,7 +41,7 @@
     void (async () => {
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5_000);
+        const timer = setTimeout(() => controller.abort(), 8_000);
         try {
           const response = await fetch('/api/livetv/availability', { signal: controller.signal, headers: { accept: 'application/json' } });
           if (response.ok) {
@@ -58,10 +58,13 @@
           clearTimeout(timer);
         }
       } catch {
-        // Fail-open — but only AFTER the request settles (never optimistically):
-        // a failed/timed-out probe keeps the link visible; the /live-tv route
-        // guard remains the authority.
-        if (!cancelled) { liveTvAvailable = true; livetvNavVisible = true; livetvResolved = true; }
+        // 2026-12-24 — FAIL CLOSED, not open. The probe can exceed the abort
+        // budget (measured 1-3 s, sometimes >5 s), and the old fail-open turned
+        // that timeout into a VISIBLE Live TV entry — the owner's "button comes
+        // back" flash. A timeout is NOT evidence that Live TV is available: when
+        // the registry cannot be read, hide the entry. The /live-tv route guard
+        // is still the authority (a direct visit keeps working).
+        if (!cancelled) { liveTvAvailable = false; livetvNavVisible = false; livetvResolved = true; }
       }
     })();
     return () => { cancelled = true; };
