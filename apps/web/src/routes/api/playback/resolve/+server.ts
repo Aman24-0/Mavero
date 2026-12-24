@@ -6,6 +6,7 @@ import { resolveSource } from '$lib/server/resolver/service';
 import { maskSourceUrls } from '$lib/server/stream/mask-source';
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimitShared, clientIdentity } from '$lib/server/http/rate-limit';
 import { alertFailure, alertSlowRequest } from '$lib/server/alerts/telegram';
+import { RESOLVER_OVERALL_DEADLINE_MS } from '$lib/server/resolver/deadline';
 import { maybeAlertFailureRate, recordResolveOutcome, recordResolveExcluded } from '$lib/server/alerts/metrics';
 import { captureResolveFailure } from '$lib/server/analytics/posthog-server';
 import type { ResolverRequest } from '$lib/server/resolver/types';
@@ -55,13 +56,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // source is visible in the Netlify function logs instead of guessed at.
     const totalMs = Date.now() - startedAt;
     console.info('[resolve-timing]', JSON.stringify({ totalMs, fast: wantsFast, ok: true }));
-    alertSlowRequest('POST /api/playback/resolve', totalMs);
+    // 2026-12-25 — the alert threshold FOLLOWS the resolver deadline (one
+    // constant) instead of an independent 9s default, so a healthy resolve
+    // that legitimately runs to the deadline never alerts.
+    alertSlowRequest('POST /api/playback/resolve', totalMs, RESOLVER_OVERALL_DEADLINE_MS);
     // Part A — skip counting for prefetch/warm probes.
     if (isInternalProbe) void recordResolveExcluded();
     else void recordResolveOutcome('ok');
     return json({ ok: true, source: maskSourceUrls(source) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
-    alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt);
+    alertSlowRequest('POST /api/playback/resolve', Date.now() - startedAt, RESOLVER_OVERALL_DEADLINE_MS);
     const resolverError = asResolverError(error);
     // 2026-12-01 — the alert now says WHO hit it and on WHICH source, because a
     // bare 'Request failed' is impossible to act on (the operator cannot tell a

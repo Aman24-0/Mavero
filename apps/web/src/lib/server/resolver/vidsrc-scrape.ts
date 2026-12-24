@@ -139,8 +139,14 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // 2.5s, and the old shared budget dropped the adapter (seen live:
     // "[vidgrid] Worker route call failed — This operation was aborted" →
     // VidGrid missing, present only after the Worker cache warmed). It gets
-    // its own budget, still inside the 9s resolver deadline.
-    const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = { vidgrid: 8_000 };
+    // its own budget. 2026-12-25 (providers sweep) — 8s -> 7s: the budget must
+    // sit BELOW the resolver overall deadline (10s) with ~3s headroom for
+    // boot + DB + serialization, or the resolve lands at 8.5-9.4s and trips
+    // the "Slow request ... limit" alert every play. The sweep itself is
+    // bounded by the Worker's per-hop timeout (8s) and its caches, so a
+    // slower-than-7s chain simply appears on the next resolve (the Worker
+    // cache warms regardless of the race outcome).
+    const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = { vidgrid: 7_000 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
       const budget = ADAPTER_BUDGET_OVERRIDES_MS[label] ?? ADAPTER_BUDGET_MS;
       return Promise.race([

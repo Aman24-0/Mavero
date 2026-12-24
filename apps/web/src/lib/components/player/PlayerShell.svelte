@@ -268,28 +268,39 @@
   let selectedServerEntry: { url: string; label: string; server?: string; language?: string; qualities?: Array<{ label: string; url: string }>; protocol?: 'hls' | 'dash' | 'mp4' } | undefined;
   let serverQualities: Array<{ label: string; url: string }> = [];
   let serverFallbackTried: string[] = [];
-  // A) SMART AUTO-SWITCH — per-server health ledger. A server that doesn't
-  // start playing within SERVER_START_BUDGET_MS (6s) is marked RED for the
-  // rest of this title's session and never retried. The ledger resets on a
-  // new title (content.id change) or a manual source switch.
-  const SERVER_START_BUDGET_MS = 6_000;
+  // A) SMART AUTO-SWITCH — per-server health ledger. A server that fails for
+  // real is marked RED for the rest of this title's session and never
+  // retried. The ledger resets on a new title (content.id change) or a manual
+  // source switch.
+  // 2026-12-25 (owner-reported error-timing bug) — the FIXED 6s start budget
+  // (SERVER_START_BUDGET_MS) was replaced by a PROGRESS-BASED watchdog: while
+  // the engine is genuinely LOADING (manifest fetched/parsed, fragment
+  // requests succeeding, buffered advance — every real progress signal RESETS
+  // the timer) the player stays in the loading state, NEVER shows the error
+  // card and never marks the server red. The error path fires only on a REAL
+  // failure: a fatal engine error (the viewport error path, unchanged) or a
+  // genuine stall — NO progress signal at all for NO_PROGRESS_STALL_MS (25s).
+  // The old 12s DIRECT_LOAD_TIMEOUT backstop and the direct-branch 10s safety
+  // net folded into the same watchdog (they fired on fixed clocks too and
+  // errored healthy-but-slow loads the same way).
+  const NO_PROGRESS_STALL_MS = 25_000;
   type ServerHealth = 'untried' | 'green' | 'red';
   let serverHealthLedger: Record<string, 'untried' | 'green' | 'red'> = {};
-  let serverStartTimer: ReturnType<typeof setTimeout> | undefined;
-  let serverStartKey = '';
-  // FIX 2a/4 — the sourceId the armed server-start budget belongs to (used by
-  // the alert path so a stale budget can never report for a departed source).
-  let serverStartSourceId = '';
+  let noProgressTimer: ReturnType<typeof setTimeout> | undefined;
+  // The (sourceId:url) session the armed watchdog belongs to — a stale timer
+  // from a departed source/server can never act (FIX 2a contract).
+  let noProgressKey = '';
+  let noProgressSourceId = '';
 
   function resetServerHealthLedger() {
     serverHealthLedger = {};
-    clearServerStartTimer();
+    clearNoProgressWatchdog();
   }
 
-  function clearServerStartTimer() {
-    if (serverStartTimer) { clearTimeout(serverStartTimer); serverStartTimer = undefined; }
-    serverStartKey = '';
-    serverStartSourceId = '';
+  function clearNoProgressWatchdog() {
+    if (noProgressTimer) { clearTimeout(noProgressTimer); noProgressTimer = undefined; }
+    noProgressKey = '';
+    noProgressSourceId = '';
   }
 
   function markServerGreen() {
@@ -297,7 +308,7 @@
     if (key && serverHealthLedger[key] !== 'green') {
       serverHealthLedger[key] = 'green';
     }
-    clearServerStartTimer();
+    clearNoProgressWatchdog();
   }
 
   function markServerRed(url: string) {
@@ -308,36 +319,60 @@
     }
   }
 
-  function startServerStartTimer(key: string) {
-    clearServerStartTimer();
-    serverStartKey = key;
-    // FIX 2a — capture the ACTIVE source at ARM time; a timer whose source
+  /** (Re)arms the no-progress window. Called by start + every progress reset. */
+  function armNoProgressTimer() {
+    if (noProgressTimer) clearTimeout(noProgressTimer);
+    // FIX 2a — capture (sourceId, url) at ARM time; a timer whose session
     // has changed by FIRE time is stale and must do nothing.
-    const armedSourceId = source?.sourceId ?? '';
-    serverStartSourceId = armedSourceId;
-    serverStartTimer = setTimeout(() => {
-      serverStartTimer = undefined;
-      if (serverStartKey !== key) return;
-      // FIX 2a — stale-source guard (the key above covers sourceId+url; this
-      // is the belt-and-braces id check for the alert path).
+    const armedSourceId = noProgressSourceId;
+    const armedKey = noProgressKey;
+    noProgressTimer = setTimeout(() => {
+      noProgressTimer = undefined;
+      // Stale guards — the key (sourceId:url) must be unchanged: a reset
+      // keeps the key, a clear/switch empties it, so only a genuinely
+      // silent session reaches past this point.
+      if (!armedKey || noProgressKey !== armedKey) return;
       if ((source?.sourceId ?? '') !== armedSourceId) return;
-      if (state === 'playing' || state === 'paused') return; // already started
+      if (state === 'playing' || state === 'paused' || state === 'error' || state === 'completed') return;
       // NOTE: state === 'switching-source' is the NORMAL state of a
       // mid-playback server walk (tryServerFallbackWalk sets it and re-arms
-      // this budget) — it must NOT early-return here or the walk chain would
-      // hang. Only playing/paused (success) stops the walk.
+      // this watchdog) — it must NOT early-return here or the walk chain
+      // would hang. Only playing/paused (success) stops the walk.
+      console.warn(`[PlayerShell] no media progress for ${NO_PROGRESS_STALL_MS / 1000}s on "${servers.find((s) => s.url === (selectedServer || source?.url || ''))?.label ?? 'source'}" — marking RED and walking`);
+      reportPlayerFailure('timeout', `No media progress for ${NO_PROGRESS_STALL_MS / 1000}s (genuine stall)`, armedSourceId);
       // A) Mark this server RED and try the next one.
       markServerRed(selectedServer || source?.url || '');
       if (tryServerFallbackWalk()) return;
       // All direct servers exhausted → fall back to an embed source.
-      // REAL evidence: the server-start budget expired on the active direct
-      // source and every exposed server is red — 'direct-exhausted'.
+      // REAL evidence: 25s of ZERO progress on the active direct source —
+      // 'direct-exhausted'.
       if (tryEmbedFallback('direct-exhausted')) return;
       // Everything failed → show error.
       state = 'error';
-      fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
+      fatalError = 'The video is not loading. Try again or choose another source.'; errorMessage = fatalError;
       revealControls();
-    }, SERVER_START_BUDGET_MS);
+    }, NO_PROGRESS_STALL_MS);
+  }
+
+  /** Arms the watchdog for one (sourceId:url) prepare session. */
+  function startNoProgressWatchdog(key: string) {
+    clearNoProgressWatchdog();
+    noProgressKey = key;
+    noProgressSourceId = source?.sourceId ?? '';
+    armNoProgressTimer();
+  }
+
+  /**
+   * PROGRESS SINK — every real progress signal calls this. It RESETS the
+   * no-progress window; while signals keep arriving the error path can
+   * never fire. A no-op when the watchdog is not armed (playing/paused/
+   * embed sessions — disarmServerStartTimer already cleared it).
+   */
+  function resetNoProgressWatchdog() {
+    if (!noProgressTimer) return; // not armed — success/teardown session
+    // Belt-and-braces state gate: only a still-loading session resets.
+    if (state !== 'preparing' && state !== 'switching-source' && state !== 'buffering' && state !== 'seeking') return;
+    armNoProgressTimer();
   }
 
   // A) Embed fallback — when every DirectStream server is RED, automatically
@@ -2093,8 +2128,9 @@
       seekFeedback = null;
       // Phase 8: clear embed load timeout on destroy.
       clearEmbedLoadTimeout();
-      // Focused fixes (Issue 4): clear the direct load timeout on destroy.
-      clearDirectLoadTimeout();
+      // Focused fixes (Issue 4): clear the no-progress watchdog on destroy
+      // (it subsumed the old direct-load timeout).
+      clearNoProgressWatchdog();
       // Player UI V2 (Phase 2) teardown:
       gestureController?.destroy();
       gestureController = null;
@@ -2267,6 +2303,10 @@
   }
 
   function handleLoadedMetadata() {
+    // 2026-12-25 — REAL PROGRESS: the manifest parsed and media metadata is
+    // ready. Reset the no-progress watchdog so a slow-but-alive load is never
+    // errored (the fixed 6s/12s budgets used to kill exactly this case).
+    resetNoProgressWatchdog();
     if (!videoElement) return;
     pictureInPictureSupported = Boolean(document.pictureInPictureEnabled && 'requestPictureInPicture' in videoElement);
     duration = Number.isFinite(videoElement.duration) ? videoElement.duration : duration;
@@ -2340,11 +2380,20 @@
 
   /** Retry sink for durationchange/loadeddata/canplay/progress. */
   function handleSeekOpportunity() {
+    // 2026-12-25 — REAL PROGRESS: durationchange/loadeddata/canplay/progress
+    // all mean the engine fetched and appended media (manifest parsed, buffer
+    // advancing). Reset the no-progress watchdog BEFORE the pending-seek
+    // early return — the reset must run for every signal, not only while a
+    // seek is pending.
+    resetNoProgressWatchdog();
     if (!pendingSeekState.token) return;
     applyPendingSeekToElement();
   }
 
   function handleTimeUpdate(event: CustomEvent<{ currentTime: number; duration: number }>) {
+    // 2026-12-25 — REAL PROGRESS: the playhead moved. Reset the no-progress
+    // watchdog (a no-op once 'playing' disarmed it).
+    resetNoProgressWatchdog();
     currentTime = event.detail.currentTime;
     // Player UI V2 (Part 2, Phase 5): the shell duration is the ACTUAL media
     // duration only — finite and positive. A 0/NaN/Infinity report (source
@@ -2397,7 +2446,8 @@
 
   // handleWaiting arms the STALL RECOVERY timer when playback was already
   // established (mid-playback buffering). The initial-load buffering (before
-  // playbackEstablished) is owned by the server-start / direct-load budgets.
+  // playbackEstablished) is owned by the no-progress watchdog (2026-12-25 —
+  // the fixed 6s/12s budgets were replaced by a progress-based window).
   function handleWaiting() { state = 'buffering'; armStallRecovery(); }
   // FIX 3b: handlePlaying ALWAYS sets state to 'playing' — idempotent.
   function handlePlaying() { state = 'playing'; playing = true; castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError; playbackEstablished = true; hlsAutoRetryCount = 0; serverFallbackTried = []; markServerGreen(); disarmServerStartTimer(); stallReconnecting = false; disarmStallRecovery(); }
@@ -2472,7 +2522,18 @@
     // A) Mark the failed server RED in the health ledger.
     markServerRed(failedUrl);
     // A) Skip servers that are already RED in the ledger.
-    const nextServer = servers.find((server) => server.url && !serverFallbackTried.includes(server.url) && serverHealthLedger[server.url] !== 'red');
+    // 2026-12-25 (VidGrid provider rows) — the walk is GROUP-AWARE: it first
+    // tries the next untried row of the FAILED row's own server group (the
+    // VidGrid 'Auto' row falls to the 'xpass'/'lookmovie' provider rows
+    // BEFORE any other adapter is touched), then any other untried non-red
+    // row. Rows key on their URL — every VidGrid provider row is a distinct
+    // url, so the ledger and the tried-list never collapse two providers.
+    const failedGroup = servers.find((server) => server.url === failedUrl)?.server ?? '';
+    const isCandidate = (server: { url: string }) =>
+      !!server.url && !serverFallbackTried.includes(server.url) && serverHealthLedger[server.url] !== 'red';
+    const nextServer =
+      servers.find((server) => isCandidate(server) && !!failedGroup && (server.server ?? '') === failedGroup) ??
+      servers.find(isCandidate);
     if (!nextServer) {
       // Every exposed server failed — reset the ledger and fall through to
       // the existing error / re-resolve paths (a fresh token may revive them).
@@ -2961,6 +3022,10 @@
    * to the stream list. Audio tracks alone keep the state alive (GOAL 18).
    */
   function handleEngineQuality(event: CustomEvent<{ options: PlayerInternalQualityOption[]; selected: string | null; audioTracks: AudioTrackHandle[]; selectedAudioTrack: number | null }>) {
+    // 2026-12-25 — REAL PROGRESS: an engine event fired (manifest parsed,
+    // level switch, audio tracks discovered) — the stream is alive. Reset the
+    // no-progress watchdog.
+    resetNoProgressWatchdog();
     engineQuality = event.detail.options.length || event.detail.audioTracks.length > 1 ? event.detail : null;
   }
 
@@ -3342,61 +3407,19 @@
     embedLoadTimeoutSourceId = '';
   }
 
-  // ----- Focused fixes (Issue 4): direct-source load timeout -----
+  // ----- 2026-12-25 — DIRECT-LOAD TIMEOUT FOLDED INTO THE WATCHDOG -----
   //
-  // A DIRECT stream that never reaches loadedmetadata AND never errors
-  // (hung origin, dead HLS publication) would leave the loading indicator
-  // up forever. The embed path already bounds this (EMBED_LOAD_TIMEOUT_MS);
-  // direct playback now gets the same contract: a bounded 20 s window per
-  // (sourceId, mediaUrl) prepare session, with the SAME captured-key guard
-  // — a stale timer from a previous source/stream can never error the
-  // current one, and a ready/error arrival always disarms it first.
-  // Round 45 — the switching state is bounded SEPARATELY: a failed switch
-  // never sits in the fallback/auto-retry walk anymore (handleMediaError
-  // shows the terminal error card when no playback was established), and
-  // the mid-playback walk always wires hls.js/the DASH engine, which
-  // surface their failures through the viewport error path — so the
-  // switching overlay can no longer hang on a silent URL.
-  // Phase 3: lowered from 20s to 12s. The resolver caps at 9s
-  // (RESOLVER_OVERALL_DEADLINE_MS); 12s gives 3s for hls.js/engine init.
-  // The previous 20s wasted 8s on a dead URL before the player tried the
-  // next server — the pre-flight validation in the resolver now drops dead
-  // URLs before they reach the player, so 12s is generous.
-  // A) The 6s SERVER_START_BUDGET_MS now catches hung servers BEFORE this
-  // 12s backstop fires — the 6s timer marks the server RED and moves on,
-  // so this 12s timer only fires when the 6s timer missed (e.g. the media
-  // element itself is stuck after loadedmetadata but before 'playing').
-  const DIRECT_LOAD_TIMEOUT_MS = 12000;
-  let directLoadTimer: ReturnType<typeof setTimeout> | undefined;
-  let directLoadKey = '';
-  // FIX 2a/4 — the sourceId the armed 12s backstop belongs to (alert path).
-  let directLoadSourceId = '';
-  function startDirectLoadTimeout(key: string) {
-    clearDirectLoadTimeout();
-    directLoadKey = key;
-    // FIX 2a/4 — capture the sourceId this backstop belongs to (alert path).
-    directLoadSourceId = source?.sourceId ?? '';
-    directLoadTimer = setTimeout(() => {
-      directLoadTimer = undefined;
-      // Stale-key guard: only the session that ARMED this timer may act.
-      if (directLoadKey !== key) return;
-      // FIX 2a — the source must still be the one this timer was armed for.
-      if ((source?.sourceId ?? '') !== directLoadSourceId) return;
-      // Only a genuine still-preparing session transitions — ready/error
-      // already flipped the state before firing.
-      if (state !== 'preparing') return;
-      // Round 58 (J1) — a hung stream is a failure too: before the terminal
-      // error card, try the next untried server entry (the same walk the
-      // engine-error path takes). Single-server sources and exhausted ledgers
-      // keep the existing terminal behaviour.
-      if (tryServerFallbackWalk()) return;
-      // Everything failed → show error + report telemetry.
-      reportPlayerFailure('timeout', 'Direct stream did not start within budget', directLoadSourceId);
-      state = 'error';
-      fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
-      revealControls();
-    }, DIRECT_LOAD_TIMEOUT_MS);
-  }
+  // The old fixed 12s DIRECT_LOAD_TIMEOUT backstop is GONE. It raced the
+  // same fixed-clock problem as the 6s budget: it errored a healthy-but-slow
+  // load (progress arriving, media still buffering) at 12s flat. The
+  // no-progress watchdog at the top of this file owns the whole contract now:
+  // progress resets the window (25s), genuine silence fires the walk. A
+  // DIRECT stream that never reaches loadedmetadata AND never errors (hung
+  // origin, dead HLS publication) still lands in the SAME fallback walk —
+  // just on real stall evidence instead of a fixed clock. The switching
+  // state stays bounded: a failed switch surfaces through the viewport error
+  // path (hls.js/the DASH engine always wire), and handleMediaError shows
+  // the terminal card when no playback was established.
   // C) Error telemetry helper — fires trackPlaybackFailure with the current
   // title/source/server context. Used by the timeout + error + stall-recovery paths.
   // 2026-12-21 — the server field is a SHORT LABEL (adapter name or host),
@@ -3433,14 +3456,6 @@
       elapsedMs: 0,
     });
   }
-  function clearDirectLoadTimeout() {
-    if (directLoadTimer) {
-      clearTimeout(directLoadTimer);
-      directLoadTimer = undefined;
-    }
-    directLoadKey = '';
-    directLoadSourceId = '';
-  }
   // BUG 1 FIX: the timer arming is now IMPERATIVE, not reactive. The
   // original reactive arming created a cyclical dependency when the state
   // was 'switching-source' (because tryServerFallbackWalk sets both state
@@ -3450,16 +3465,17 @@
   // and the source-switch reactive block.
   function armServerStartTimer() {
     if (source?.type === 'direct' && mediaUrl && (state === 'preparing' || state === 'switching-source')) {
-      startDirectLoadTimeout(`${source.sourceId}:${mediaUrl}`);
-      startServerStartTimer(`${source.sourceId}:${mediaUrl}`);
-      armSafetyNet();
+      // 2026-12-25 — ONE progress-based watchdog per (sourceId, mediaUrl)
+      // prepare session (replaces the 6s budget + 12s backstop + direct-branch
+      // 10s safety net — all fixed clocks). Every real progress signal resets
+      // it; 25s of genuine silence marks the server red and walks.
+      startNoProgressWatchdog(`${source.sourceId}:${mediaUrl}`);
     } else if (source?.type === 'embed' && source.url && state === 'embed-loading') {
-      // 2026-12-21 (embed auto-fallback fix): the 6s server-start budget is a
-      // DIRECT-source concept — a server that hasn't produced media frames in
-      // 6s is real evidence. For an EMBED, 6s without a presentation signal
-      // is silence (the iframe may still be loading/booting; most providers
-      // never postMessage), and silence must never mark the embed RED or
-      // switch it away (FIX 1a/3a). Embed sessions are bounded by:
+      // 2026-12-21 (embed auto-fallback fix): the start budget was a
+      // DIRECT-source concept — a server that hasn't produced media frames is
+      // evidence. For an EMBED, silence (the iframe may still be loading/
+      // booting; most providers never postMessage) must never mark the embed
+      // RED or switch it away (FIX 1a/3a). Embed sessions are bounded by:
       //   * the 8s EMBED_LOAD_TIMEOUT — real evidence (iframe `load` event);
       //   * the presentation fail-open (~3s after load) — reveals the surface;
       //   * the VidVault-only documented-contract watchdog (FIX 1c);
@@ -3469,8 +3485,7 @@
     }
   }
   function disarmServerStartTimer() {
-    clearDirectLoadTimeout();
-    clearServerStartTimer();
+    clearNoProgressWatchdog();
     disarmSafetyNet();
   }
   // BUG 1e: 10s safety net — moved to imperative (called from armServerStartTimer)
@@ -3566,7 +3581,8 @@
   //
   // Trigger: state === 'buffering' continuously for STALL_RECOVERY_BUDGET_MS
   // (20s) AFTER playback was established (mid-playback stall, NOT the initial
-  // load — the SERVER_START_BUDGET_MS / DIRECT_LOAD_TIMEOUT_MS paths own that).
+  // load — the no-progress watchdog owns that; 2026-12-25 it replaced the
+  // fixed SERVER_START_BUDGET_MS / DIRECT_LOAD_TIMEOUT_MS clocks).
   //
   // Flow:
   //   1. capture currentTime → pendingSeekState (handleLoadedMetadata restores it

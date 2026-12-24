@@ -46,8 +46,16 @@ import { ResolverError } from './errors';
  * also pays boot + DB + Redis connect on top of the adapter budgets.
  * Netlify kills a function at ~10s; 7s leaves headroom and still returns
  * before the client gives up (15s client-side timeout).
+ *
+ * 2026-12-25 — raised from 9s to 10s (VidGrid providers sweep). With the
+ * VidGrid budget at 8s the resolve landed at 8.5-9.4s — past the 9s deadline
+ * and inside the "Slow request ... limit 9000 ms" alert on EVERY play. The
+ * numbers must stay consistent: vidgrid budget 7s < deadline 10s, ~3s
+ * headroom for boot + DB + serialization. Netlify's ~10s function kill is
+ * guarded by the deadline itself firing first (the typed RESOLUTION_TIMEOUT
+ * response ships before the platform can).
  */
-export const RESOLVER_OVERALL_DEADLINE_MS = 9_000;
+export const RESOLVER_OVERALL_DEADLINE_MS = 10_000;
 
 export type ResolutionDeadline = {
   /** True once the deadline has fired. */

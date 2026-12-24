@@ -13,19 +13,42 @@
  *   3. GET https://play.yapgrid.com/api/stream?tmdb={tmdbId}&type={type}
  *        &src=auto&yg_t={token} [+ &season/&episode for tv]         → { url }
  *
+ * The Worker exposes TWO routes:
+ *   GET /vidgrid/{movie|tv}/{tmdbId}[/{s}/{e}]                    — ONE stream
+ *   GET /vidgrid/{movie|tv}/{tmdbId}[/{s}/{e}]/providers          — the sweep
+ * The sweep authenticates once and calls hop 3 for `auto` AND every allowlisted
+ * provider in parallel, returning `{ ok, entries: [{ src, url, type, subtitles }] }`.
+ * 2026-12-25 — the adapter prefers the /providers sweep and returns ONE row
+ * PER WORKING PROVIDER so the player's fallback walk has real alternatives:
+ *   * row 0: label 'Auto' (the auto url — the API's best-provider pick);
+ *   * one row per provider that returned a url, label = the provider name
+ *     ('xpass', 'lookmovie', …);
+ *   * every row keeps `server: 'VidGrid'` — the ServerSheet groups rows by
+ *     `server` (left rail) and shows `label` in the SOURCE column, so the
+ *     provider names appear as switchable rows under ONE VidGrid group;
+ *   * dedupe: a provider whose url EQUALS the auto url is dropped (the Auto
+ *     row already plays it).
+ * When the sweep fails or returns no entries the adapter falls back to the
+ * single-stream route (the pre-sweep behaviour — one 'Auto' row).
+ *
+ * The API's real `src` allowlist (2026-12-25, from the API's own 400 error):
+ * auto|vixsrc|xpass|cine|lookmovie|cinemarip|vidrock|vidspar — validated
+ * Worker-side; the adapter trusts the sweep's returned entries only.
+ *
  * The API ONLY accepts a NUMERIC TMDB id (/^[1-9][0-9]{0,9}$/) — the resolver
  * context always carries tmdbId, so no IMDb conversion is needed.
  *
  * The Worker route returns JSON `{ ok, url, type: 'hls'|'dash'|'mp4', subtitles }`
- * and caches the result itself (30 min positive / 5 min negative) — this adapter
- * is a thin caller: it validates the returned URL and exposes ONE server row.
- * 2026-12-25 — the URL is NOT wrapped through the Worker media proxy: the
- * yapgrid CDN 403s Cloudflare-Worker (datacenter) egress, so the browser
- * fetches it directly (owner-approved exception).
+ * (single) / `{ ok, entries: [...] }` (sweep) and caches the result itself
+ * (30 min success / 2 min negative) — this adapter is a thin caller: it
+ * validates the returned URLs and exposes the rows. The URL is NOT wrapped
+ * through the Worker media proxy: the yapgrid CDN 403s Cloudflare-Worker
+ * (datacenter) egress, so the browser fetches it directly (owner-approved
+ * exception).
  *   * `server` is ALWAYS the literal 'VidGrid' → the LEFT-RAIL group button in
  *     the Server sheet (same pattern as Vidstream / VidMovies).
- *   * `label` is 'Auto' (the chain exposes a single stream of unknown
- *     quality; the sheet already prints `server` as the row's subtitle).
+ *   * `label` is the row's provider tag — 'Auto' for row 0, then the provider
+ *     names; the sheet prints `server` as the row's subtitle.
  *   * `protocol` carries the Worker-derived type so the right engine (hls.js /
  *     shaka DASH / native MP4) owns playback — never extension-sniffed (the
  *     Worker URL has no media extension).
@@ -74,7 +97,7 @@ function requirePositiveInt(raw: number | undefined): number {
   return raw;
 }
 
-/** Server-to-server fetch timeout (the fan-out's 2.5s budget decides the wall clock). */
+/** Server-to-server fetch timeout (the fan-out budget race bounds the wall clock). */
 const VIDGRID_FETCH_TIMEOUT_MS = 10_000;
 
 type VidGridPayload = {
@@ -82,8 +105,18 @@ type VidGridPayload = {
   url?: unknown;
   type?: unknown;
   subtitles?: unknown;
+  /** /providers sweep payload — the Worker returns entries: [{ src, url, ... }]. */
+  entries?: unknown;
   error?: unknown;
   detail?: unknown;
+};
+
+/** One /providers sweep entry — the Worker's `{ src, url, type, subtitles? }`. */
+type VidGridProviderEntryPayload = {
+  src?: unknown;
+  url?: unknown;
+  type?: unknown;
+  subtitles?: unknown;
 };
 
 /** Normalizes the Worker route's subtitles list into the shared SubtitleSource shape. */
@@ -124,7 +157,7 @@ export const vidgridAdapter: ProviderAdapter = {
       episode = requirePositiveInt(context.request.episode);
     }
 
-    // 4. The Worker base — the /vidgrid route lives on the same Worker the
+    // 4. The Worker base — the /vidgrid routes live on the same Worker the
     //    media proxy uses. Without it there is no route to call: fail soft.
     const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
     if (!workerBase) {
@@ -132,46 +165,73 @@ export const vidgridAdapter: ProviderAdapter = {
       return null;
     }
 
-    // 5. Call the Worker route. The session token (`&t=`) is the same
-    //    server→Worker credential every other call carries (mintWorkerToken
-    //    returns null when the feature is dark — the param is then omitted
-    //    and the Worker's token gate stays closed exactly as for the rest).
-    const route =
+    // 5. The route paths — the sweep (preferred) and the single-stream
+    //    fallback. The session token (`&t=`) is the same server→Worker
+    //    credential every other call carries (mintWorkerToken returns null
+    //    when the feature is dark — the param is then omitted and the
+    //    Worker's token gate stays closed exactly as for the rest).
+    const singleRoute =
       context.request.mediaType === 'movie'
         ? `/vidgrid/movie/${tmdbId}`
         : `/vidgrid/tv/${tmdbId}/${season}/${episode}`;
-    const token = mintWorkerToken(route);
-    const requestUrl = `${workerBase}${route}${token ? `?t=${encodeURIComponent(token)}` : ''}`;
+    const providersRoute = `${singleRoute}/providers`;
 
-    let payload: VidGridPayload;
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), VIDGRID_FETCH_TIMEOUT_MS);
+    // 6. ONE fetch helper for both routes — 200 → parsed JSON; anything else
+    //    (401 token / 400 route / 429 burst / transport failure) → null. The
+    //    Worker caches 200 bodies for its own negatives, so a non-200 here is
+    //    transport-level. Fail soft, never throw into the resolver.
+    const callWorkerRoute = async (route: string): Promise<VidGridPayload | null> => {
+      const token = mintWorkerToken(route);
+      const requestUrl = `${workerBase}${route}${token ? `?t=${encodeURIComponent(token)}` : ''}`;
       try {
-        const response = await fetch(requestUrl, {
-          signal: controller.signal,
-          headers: { accept: 'application/json' },
-        });
-        if (!response.ok) {
-          // A non-200 (401 token / 400 route / 429 burst) is a negative — the
-          // Worker caches 200 bodies for its own negatives, so a non-200 here
-          // is transport-level. Fail soft.
-          console.warn('[vidgrid] Worker route failed — HTTP', response.status);
-          return null;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), VIDGRID_FETCH_TIMEOUT_MS);
+        try {
+          const response = await fetch(requestUrl, {
+            signal: controller.signal,
+            headers: { accept: 'application/json' },
+          });
+          if (!response.ok) {
+            console.warn('[vidgrid] Worker route failed — HTTP', response.status);
+            return null;
+          }
+          return (await response.json()) as VidGridPayload;
+        } finally {
+          clearTimeout(timer);
         }
-        payload = (await response.json()) as VidGridPayload;
-      } finally {
-        clearTimeout(timer);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.warn('[vidgrid] Worker route call failed —', msg);
+        return null;
       }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn('[vidgrid] Worker route call failed —', msg);
-      return null;
+    };
+
+    // 7. THE PROVIDERS SWEEP (preferred). One AdapterResult, one row PER
+    //    WORKING PROVIDER (plus the Auto row) so the player's fallback walk
+    //    has real alternatives under the VidGrid group.
+    const providerEntries = await callWorkerRoute(providersRoute);
+    if (providerEntries?.ok === true && Array.isArray(providerEntries.entries)) {
+      const built = buildProviderRows(providerEntries.entries);
+      if (built.rows.length > 0) {
+        console.warn('[vidgrid] providers sweep — rows:', built.rows.map((r) => r.label).join(','));
+        return finishResult(context, built.rows, built.subtitles);
+      }
+      console.warn('[vidgrid] providers sweep returned no usable rows — falling back to the single route');
+    } else {
+      console.warn(
+        '[vidgrid] providers sweep unavailable —',
+        typeof providerEntries?.detail === 'string'
+          ? providerEntries.detail
+          : typeof providerEntries?.error === 'string'
+            ? providerEntries.error
+            : 'no payload',
+      );
     }
 
-    // 6. Negative / malformed payload → no sources (fail soft). The Worker
-    //    caches its negatives for 5 min, so a dead upstream does not re-hit
-    //    the chain on every resolve.
+    // 8. FALLBACK — the single-stream route (the pre-sweep behaviour): ONE
+    //    'Auto' row. The Worker caches its negatives for 2 min, so a dead
+    //    upstream does not re-hit the chain on every resolve.
+    const payload = await callWorkerRoute(singleRoute);
     if (payload?.ok !== true || typeof payload.url !== 'string' || !payload.url) {
       console.warn(
         '[vidgrid] negative result —',
@@ -180,7 +240,7 @@ export const vidgridAdapter: ProviderAdapter = {
       return null;
     }
 
-    // 7. 2026-12-25 — NO WORKER MEDIA PROXY FOR VIDGRID (owner-approved
+    // 9. 2026-12-25 — NO WORKER MEDIA PROXY FOR VIDGRID (owner-approved
     //    exception to the "every source goes through the Worker" rule).
     //    The yapgrid CDN (srvNNN.recommet.cfd) 403s every Cloudflare-Worker
     //    fetch (datacenter egress) — verified with 15 header/cookie variants,
@@ -197,32 +257,113 @@ export const vidgridAdapter: ProviderAdapter = {
       return null;
     }
 
-    // 8. Subtitles — pass the group's VTT list through in the same shape the
-    //    other adapters expose (AdapterResult.subtitles). Empty list → omit.
+    // 10. Subtitles — pass the group's VTT list through in the same shape the
+    //     other adapters expose (AdapterResult.subtitles). Empty list → omit.
     const subtitles = normalizeSubtitles(payload.subtitles);
 
-    // 9. One server row — the same normalized shape vidsrc-scrape.ts merges
-    //    (metadata.servers). `url` is rows[0].url (the player's Server menu
-    //    uses it as the highlighted default row).
-    return {
-      type: 'direct',
-      url: candidateUrl,
-      protocol,
-      metadata: {
-        adapterId: VIDGRID_ADAPTER_ID,
-        providerName: context.config.provider.name,
-        sourceName: context.config.source.name,
+    // 11. One server row — the same normalized shape vidsrc-scrape.ts merges
+    //     (metadata.servers). `url` is rows[0].url (the player's Server menu
+    //     uses it as the highlighted default row).
+    return finishResult(context, [
+      {
+        url: candidateUrl,
+        label: 'Auto',
+        server: 'VidGrid',
         protocol,
-        servers: [
-          {
-            url: candidateUrl,
-            label: 'Auto',
-            server: 'VidGrid',
-            protocol,
-          },
-        ],
       },
-      ...(subtitles.length > 0 ? { subtitles } : {}),
-    };
+    ], subtitles);
   },
 };
+
+// ── Sweep helpers (module scope — pure, unit-testable) ──────────────────────
+
+type VidGridRow = { url: string; label: string; server: 'VidGrid'; protocol: 'hls' | 'dash' | 'mp4' };
+
+/**
+ * Builds the server rows from a /providers sweep payload. Row 0 is the AUTO
+ * entry (the API's best-provider pick); every other provider that returned a
+ * url becomes one row labelled with its name. A provider whose url EQUALS the
+ * auto url is DROPPED (the Auto row already plays it); rows whose url fails
+ * playback validation are dropped too (fail soft per row). Subtitles are
+ * de-duplicated by track url across entries (auto first) and ride the
+ * result-level `subtitles` field.
+ */
+function buildProviderRows(entries: unknown): { rows: VidGridRow[]; subtitles: Array<{ url: string; language?: string; label?: string }> } {
+  if (!Array.isArray(entries)) return { rows: [], subtitles: [] };
+
+  // Split auto vs provider entries; keep the allowlist-independent ORDER the
+  // Worker returned (auto first, then providers in allowlist order).
+  let autoUrl: string | null = null;
+  let autoProtocol: 'hls' | 'dash' | 'mp4' = 'hls';
+  const rows: VidGridRow[] = [];
+  const seenUrls = new Set<string>();
+  const subtitleMap = new Map<string, { url: string; language?: string; label?: string }>();
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const record = entry as VidGridProviderEntryPayload;
+    const url = typeof record.url === 'string' ? record.url : '';
+    if (!url) continue;
+    const src = typeof record.src === 'string' ? record.src : '';
+    if (!src) continue;
+    const protocol: 'hls' | 'dash' | 'mp4' =
+      record.type === 'dash' ? 'dash' : record.type === 'mp4' ? 'mp4' : 'hls';
+
+    // Playback validation per row (the raw URL goes straight to the browser).
+    try {
+      validatePlaybackUrl(url, 'direct');
+    } catch {
+      console.warn(`[vidgrid] ${src} playback URL failed validation — dropped`);
+      continue;
+    }
+
+    // Subtitles de-dupe across entries (auto first wins).
+    for (const track of normalizeSubtitles(record.subtitles)) {
+      if (!subtitleMap.has(track.url)) subtitleMap.set(track.url, track);
+    }
+
+    if (src === 'auto') {
+      autoUrl = url;
+      autoProtocol = protocol;
+      continue;
+    }
+    // Provider row — skipped when it duplicates a url already exposed (the
+    // auto url, or an earlier provider's identical url).
+    if (seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    rows.push({ url, label: src, server: 'VidGrid', protocol });
+  }
+
+  // The auto row is ALWAYS row 0 when the sweep produced one, and any
+  // provider whose url equals the auto url is dropped — the Auto row already
+  // plays it (dedupe handles the auto entry arriving in ANY order).
+  if (autoUrl) {
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      if (rows[i].url === autoUrl) rows.splice(i, 1);
+    }
+    rows.unshift({ url: autoUrl, label: 'Auto', server: 'VidGrid', protocol: autoProtocol });
+  }
+  return { rows, subtitles: [...subtitleMap.values()] };
+}
+
+/** Wraps the built rows into the normalized AdapterResult (same shape as before). */
+function finishResult(
+  context: ResolverContext,
+  rows: VidGridRow[],
+  subtitles: Array<{ url: string; language?: string; label?: string }>,
+): AdapterResult {
+  const primary = rows[0];
+  return {
+    type: 'direct',
+    url: primary.url,
+    protocol: primary.protocol,
+    metadata: {
+      adapterId: VIDGRID_ADAPTER_ID,
+      providerName: context.config.provider.name,
+      sourceName: context.config.source.name,
+      protocol: primary.protocol,
+      servers: rows,
+    },
+    ...(subtitles.length > 0 ? { subtitles } : {}),
+  };
+}
