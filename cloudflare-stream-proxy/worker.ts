@@ -540,19 +540,40 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
 const VIDGRID_HOP_TIMEOUT_MS = 8_000;
 
 /**
- * 2026-12-25 — the `src` allowlist, taken from the API'S OWN validation error
- * (live: requesting an unknown src returns 400 "src must be
- * auto|vixsrc|xpass|cine|lookmovie|cinemarip|vidrock|vidspar"). The provider
- * names suggested earlier (arc/drip/fs/ophim/vix/citadel/map/mahalala) are
- * NOT part of the API — each 400s. Live sweep 2026-12-25 over 969681/693134/
- * 1003596 (movie) + 1399 (tv/1/1): `auto` + `lookmovie` resolved on all four,
- * `xpass` on three; vixsrc/cine/cinemarip/vidrock returned 200 "no source
- * found" (valid names, no stream for those titles) and vidspar 400s despite
- * being listed (upstream bug — it stays in the allowlist and simply yields a
- * negative entry).
+ * 2026-12-25 — the `src` allowlist for the ?src= PARAM, taken from the API'S
+ * OWN validation error. Live re-verification 2026-12-25 (later the same day):
+ * requesting an unknown src now answers 400 "src must be
+ * auto|vixsrc|xpass|cine|lookmovie|cinemarip|vidrock|vidspark|vidsrc" — the
+ * upstream RENAMED vidspar -> vidspark and ADDED vidsrc. The list below
+ * tracks that live message so a user-picked src always reaches the API.
  */
-const VIDGRID_PROVIDERS: ReadonlyArray<string> = ['auto', 'vixsrc', 'xpass', 'cine', 'lookmovie', 'cinemarip', 'vidrock', 'vidspar'];
+const VIDGRID_PROVIDERS: ReadonlyArray<string> = ['auto', 'vixsrc', 'xpass', 'cine', 'lookmovie', 'cinemarip', 'vidrock', 'vidspark', 'vidsrc'];
 const VIDGRID_PROVIDER_SET = new Set<string>(VIDGRID_PROVIDERS);
+
+/**
+ * 2026-12-25 (round 2) — the /providers sweep list. Live evidence: only
+ * `auto` + `lookmovie` resolve on every title and `xpass` on some; the other
+ * providers answer 200 "no source found" (~0.6-1.5s each) and never yield a
+ * stream. Sweeping all 8 made yapgrid's API CRAWL under parallel pressure
+ * (live: auto took 11.8-14.3s inside the 8-parallel sweep vs 0.4s inside the
+ * 3-parallel one) and the worker route took 6.5-15s — past the app's adapter
+ * budget, so VidGrid resolved as VidGrid:0 on every play (the Telegram
+ * alerts). The sweep now covers ONLY the providers that actually return a
+ * url; the full allowlist above stays available through ?src=.
+ */
+const VIDGRID_SWEEP_PROVIDERS: ReadonlyArray<string> = ['auto', 'lookmovie', 'xpass'];
+
+/**
+ * 2026-12-25 (round 2) — per-src deadline for the sweep's hop 3. Live
+ * evidence: yapgrid's API latency varies wildly by hour — the same title's
+ * `auto` answered 0.4s in one sweep and >4s in the next (evening load), and
+ * xpass's NEGATIVE ("no source found") ran 9.6-11.8s under parallel
+ * pressure. A src that cannot answer within this window is simply ABSENT
+ * from the entries (fail soft), so the sweep can never stall the worker
+ * route past auth + 5s (~7.5s worst case — inside the app's 10s adapter
+ * budget and the owner's "wait no more than ~8s" normal-case ceiling).
+ */
+const VIDGRID_SWEEP_HOP3_DEADLINE_MS = 5_000;
 
 /** Redacts `yg_t=` values (and any v1.<exp>.<sig> token) from a log snippet. */
 function vidgridRedact(text: string): string {
@@ -764,11 +785,12 @@ async function vidgridResolveStream(
 type VidGridProviderEntry = VidGridStream & { src: string };
 
 /**
- * 2026-12-25 — the /providers sweep: authenticate ONCE, then hop 3 for `auto`
- * AND every allowlisted provider IN PARALLEL (Promise.allSettled — pure IO,
- * no loops over data, inside the Worker's CPU budget). Only providers that
- * answered ok:true with a url become entries; anything else is simply absent
- * (fail soft — one dead provider never fails the sweep).
+ * 2026-12-25 — the /providers sweep: authenticate ONCE, then hop 3 for the
+ * SWEEP list in PARALLEL (Promise.allSettled — pure IO, no loops over data,
+ * inside the Worker's CPU budget). Only providers that answered ok:true with
+ * a url within VIDGRID_SWEEP_HOP3_DEADLINE_MS become entries; anything else
+ * (negative, transport error, deadline) is simply absent (fail soft — one
+ * dead provider never fails the sweep).
  */
 async function vidgridResolveProviders(
         mediaType: 'movie' | 'tv',
@@ -778,12 +800,20 @@ async function vidgridResolveProviders(
 ): Promise<VidGridProviderEntry[]> {
         const auth = await vidgridAuthenticate(mediaType, tmdbId, season, episode);
         const settled = await Promise.allSettled(
-                VIDGRID_PROVIDERS.map((src) => vidgridFetchStream(auth, mediaType, tmdbId, season, episode, src)),
+                VIDGRID_SWEEP_PROVIDERS.map((src) =>
+                        Promise.race([
+                                vidgridFetchStream(auth, mediaType, tmdbId, season, episode, src),
+                                // Per-src deadline: reject on expiry — the allSettled
+                                // pass keeps only fulfilled results, so a slow src is an
+                                // ABSENT src (never a failed sweep).
+                                new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`hop 3 (src=${src}) sweep deadline`)), VIDGRID_SWEEP_HOP3_DEADLINE_MS)),
+                        ]),
+                ),
         );
         const entries: VidGridProviderEntry[] = [];
         settled.forEach((result, index) => {
                 if (result.status === 'fulfilled') {
-                        entries.push({ ...result.value, src: VIDGRID_PROVIDERS[index] });
+                        entries.push({ ...result.value, src: VIDGRID_SWEEP_PROVIDERS[index] });
                 }
         });
         return entries;
@@ -890,7 +920,13 @@ async function handleVidGridRoute(url: URL, request: Request): Promise<Response>
                                         ...(entry.subtitles.length > 0 ? { subtitles: entry.subtitles } : {}),
                                 })),
                         });
-                        return await vidgridCacheResponse(cacheKey, payload, VIDGRID_CACHE_TTL_SUCCESS_S);
+                        // 2026-12-25 (round 2) — a PARTIAL sweep (auto absent — the API's
+                        // latency raced the sweep deadline) must not be frozen for 30
+                        // min: the surviving provider rows still play, but the next
+                        // resolve should retry the sweep for the full set. Only a
+                        // sweep that caught `auto` gets the success TTL.
+                        const hasAuto = entries.some((entry) => entry.src === 'auto');
+                        return await vidgridCacheResponse(cacheKey, payload, hasAuto ? VIDGRID_CACHE_TTL_SUCCESS_S : VIDGRID_CACHE_TTL_NEGATIVE_S);
                 } catch (error) {
                         // hop 1/2 failure (or an unexpected throw) — cached negative.
                         const detail = error instanceof Error ? error.message : String(error);
@@ -1109,12 +1145,24 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // document, sec-fetch-mode: navigate) — Cloudflare's bot detection
                 // 403s requests with sec-fetch-dest: video to an HTML page.
                 const pathLower = target.pathname.toLowerCase();
+                // 2026-12-25 (round 2) — yapgrid /xp/*: extensionless media-proxy
+                // paths (the xpass multi-quality master /xp/master, its variants
+                // /xp/playlist and the binary segments /xp/seg — the latter serves
+                // CT image/jpeg). Live-probed 2026-12-25: every identity variant
+                // (document headers, video headers, no referer) answers 200 for
+                // master+playlist; without this flag /xp/* would be sent
+                // document-style headers AND /xp/seg's binary body would fall into
+                // the ambiguous-text branch below, which UTF-8-mangles binary
+                // segments (corrupt video).
+                const isYapgridXpPath = target.hostname === 'play.yapgrid.com' && pathLower.startsWith('/xp/');
                 const isMediaPath = pathLower.endsWith('.m3u8') || pathLower.endsWith('.m3u') || pathLower.endsWith('.mpd')
                         || pathLower.endsWith('.ts') || pathLower.endsWith('.m4s') || pathLower.endsWith('.mp4')
                         || pathLower.endsWith('.m4a') || pathLower.endsWith('.aac')
                         // 2026-11 round 53 — extensionless playlist proxy shape
                         // (?f=.m3u8 in the query) is a media path too.
-                        || hasHlsQuerySignal(target);
+                        || hasHlsQuerySignal(target)
+                        // 2026-12-25 — yapgrid /xp/* (see the comment above).
+                        || isYapgridXpPath;
                 // 2026-10 round 23 — detect API paths (e.g. vidsrc.party/api/play/...)
                 // and send AJAX headers (Accept: application/json, sec-fetch-dest: empty)
                 // instead of document-navigation headers. Cloudflare's bot detection
@@ -1259,7 +1307,13 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         contentType.includes('octet-stream') ||
                         pathLower.endsWith('.ts') || pathLower.endsWith('.m4s') ||
                         pathLower.endsWith('.mp4') || pathLower.endsWith('.m4a') ||
-                        pathLower.endsWith('.aac');
+                        pathLower.endsWith('.aac') ||
+                        // 2026-12-25 — yapgrid /xp/seg: binary segments behind an
+                        // extensionless proxy path with an image/jpeg content-type.
+                        // Without this entry the ambiguous-text branch reads the
+                        // binary body as UTF-8 text (lossy — invalid byte pairs
+                        // become U+FFFD) and hands the player a CORRUPTED segment.
+                        (isYapgridXpPath && pathLower.startsWith('/xp/seg'));
                 let dashBody: string | null = null;
                 if (!dashHint && upstream.ok && !isHlsManifest && !isMediaSegment) {
                         // Ambiguous content-type — read as text to check for DASH.

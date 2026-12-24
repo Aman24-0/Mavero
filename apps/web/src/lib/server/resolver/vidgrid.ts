@@ -100,6 +100,48 @@ function requirePositiveInt(raw: number | undefined): number {
 /** Server-to-server fetch timeout (the fan-out budget race bounds the wall clock). */
 const VIDGRID_FETCH_TIMEOUT_MS = 10_000;
 
+/**
+ * 2026-12-25 (round 2) — UNPLAYABLE row shape, dropped before it ever reaches
+ * the player. Live pipeline evidence (measured 2026-12-25 from this sandbox
+ * AND through the production Netlify in-app proxy):
+ *
+ *   * `play.yapgrid.com/xp/*` (the xpass multi-quality master shape):
+ *       - browser-direct is CORS-BLOCKED — the /xp endpoints answer
+ *         `Access-Control-Allow-Origin: https://yapgrid.com` for our origin
+ *         (https://maveroweb.space), so hls.js can never fetch them;
+ *       - every server-side egress gets DECOYED or BLOCKED at the SEGMENT hop:
+ *         this sandbox (datacenter) receives 200 + `image/jpeg` + real JPEG
+ *         magic bytes for EVERY /xp/seg (first/middle/last) — not video —
+ *         while the production Netlify function receives 403 `{ok:false}`
+ *         JSON for the same segments; the inner CDN (tok.1x2.space) 403s
+ *         outright. So NEITHER the Worker media proxy NOR the Netlify
+ *         in-app proxy can deliver real /xp segments (the task's
+ *         "whichever works, wire it" rule: NEITHER works → wire NOTHING);
+ *       - exposing such a row would hand the user a source that 100% fails
+ *         at click time (garbage appended to the SourceBuffer → fatal
+ *         mediaError → fallback walk) and fire Telegram playback-failed
+ *         alerts for a row we KNEW was dead.
+ *
+ *   * EVERY OTHER host shape stays exposed as before:
+ *       - `srvNNN.recommet.cfd` (auto + lookmovie) — CORS-open (`ACAO: *`),
+ *         clear-HLS TS segments, browser-direct (the CSP now carries the
+ *         host — netlify.toml connect-src + media-src);
+ *       - `img.hscow.com`-class hosts keep flowing through the Worker media
+ *         proxy exactly like the Vidstream CDN (allowlisted).
+ *
+ * If yapgrid ever serves real /xp segments to server-side egress (or a
+ * residential-egress proxy joins the stack), delete this gate's single
+ * `true` arm — the sweep, rows, and fallback wiring all stay in place.
+ */
+function isUnplayableVidGridRowUrl(rawUrl: string): boolean {
+        try {
+                const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
+                return host === 'play.yapgrid.com' || host.endsWith('.play.yapgrid.com');
+        } catch {
+                return false;
+        }
+}
+
 type VidGridPayload = {
   ok?: boolean;
   url?: unknown;
@@ -256,6 +298,13 @@ export const vidgridAdapter: ProviderAdapter = {
       console.warn('[vidgrid] playback URL failed validation — dropped');
       return null;
     }
+    // 9b. Unplayable-shape gate (see isUnplayableVidGridRowUrl): the single
+    //     route's url may be the /xp master shape — never expose a row that
+    //     cannot play from our stack.
+    if (isUnplayableVidGridRowUrl(candidateUrl)) {
+      console.warn('[vidgrid] single-route url is the unplayable /xp shape — dropped (see adapter docs)');
+      return null;
+    }
 
     // 10. Subtitles — pass the group's VTT list through in the same shape the
     //     other adapters expose (AdapterResult.subtitles). Empty list → omit.
@@ -314,6 +363,17 @@ function buildProviderRows(entries: unknown): { rows: VidGridRow[]; subtitles: A
       validatePlaybackUrl(url, 'direct');
     } catch {
       console.warn(`[vidgrid] ${src} playback URL failed validation — dropped`);
+      continue;
+    }
+
+    // 2026-12-25 (round 2) — unplayable-shape gate (see isUnplayableVidGridRowUrl
+    // for the live evidence): the xpass /xp master shape cannot play from our
+    // stack (CORS-blocked browser-direct; decoyed/403 segments server-side),
+    // so it must never become a clickable row. Applies to the AUTO entry too —
+    // if the API's auto pick ever lands on /xp, the first PLAYABLE provider row
+    // becomes the primary instead.
+    if (isUnplayableVidGridRowUrl(url)) {
+      console.warn(`[vidgrid] ${src} returned the unplayable /xp master shape — row dropped (see adapter docs)`);
       continue;
     }
 
