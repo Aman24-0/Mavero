@@ -120,7 +120,11 @@ const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'jio.com', referer: 'https://jioplus2plugx.lovable.app/' },
         { suffix: 'jiocinema.com', referer: 'https://www.jiocinema.com/' },
         { suffix: 'premiumplugx.com', referer: 'https://premiumplugx.com/' },
-        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' }
+        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' },
+        // 2026-12-25 — VidGrid (yapgrid.com): the resolved .m3u8 / segments live
+        // on rotating srvNNN.recommet.cfd hosts which expect the embed site's
+        // Referer (not their own origin). Subtitles on lmscript.xyz are CORS-open.
+        { suffix: 'recommet.cfd', referer: 'https://yapgrid.com/' }
 ];
 
 /**
