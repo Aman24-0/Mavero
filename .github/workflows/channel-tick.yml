@@ -1,0 +1,49 @@
+# Telegram Channel auto-post — the scheduler tick.
+#
+# The tick endpoint (POST /api/channel/tick, x-channel-secret auth) scans
+# TMDB for today's releases (IST), inserts new pending rows and sends up to
+# 3 approval requests to the MaveroAlert chat. The channel post itself only
+# happens when the owner presses ✅ Approve in Telegram.
+#
+# Schedule: UTC 18:30 / 00:30 / 06:30 / 12:30 = IST 00:00 / 06:00 / 12:00 /
+# 18:00 — so a title releasing "today" (IST) is proposed at 00:00 IST.
+#
+# Requires the repo secret CHANNEL_TICK_SECRET (Netlify env already carries
+# it; add the same value to GitHub → Settings → Secrets → Actions).
+
+name: Channel tick
+
+on:
+  schedule:
+    - cron: '30 18 * * *'
+    - cron: '30 0 * * *'
+    - cron: '30 6 * * *'
+    - cron: '30 12 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: channel-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: POST /api/channel/tick
+        env:
+          TICK_SECRET: ${{ secrets.CHANNEL_TICK_SECRET }}
+        run: |
+          code=$(curl -sS -o /tmp/channel-tick.json -w '%{http_code}' \
+            -X POST https://maveroweb.space/api/channel/tick \
+            -H "x-channel-secret: $TICK_SECRET" \
+            --max-time 120) || code="curl-error"
+          echo "tick HTTP $code"
+          cat /tmp/channel-tick.json 2>/dev/null || true
+          echo
+          test "$code" = "200"
+      - name: Summarize
+        if: always()
+        run: echo "Channel tick finished — see the JSON above (ok/proposed/inserted/approvalsSent/errors)."

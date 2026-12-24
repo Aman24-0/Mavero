@@ -20,7 +20,7 @@
   import { env as publicEnv } from '$env/dynamic/public';
   import {
     LayoutGrid, Code, Play, FolderTree, Tv, Download, Layers,
-    Puzzle, Bell, BarChart3, Eye, Menu, X, ExternalLink, Megaphone, BadgeCheck
+    Puzzle, Bell, BarChart3, Eye, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send
   } from 'lucide-svelte';
 
   type NavItem = {
@@ -86,6 +86,7 @@
     '/admin/system/feature-control': { eyebrow: 'Mavero / System', title: 'Feature Control' },
     '/admin/system/integrations': { eyebrow: 'Mavero / System', title: 'Add-ons' },
     '/admin/notifications': { eyebrow: 'Mavero / System', title: 'Notifications' },
+    '/admin/channel': { eyebrow: 'Mavero / System', title: 'Channel' },
   };
 
   const currentPath = $derived(pageInfo.url.pathname);
@@ -148,6 +149,7 @@
         { id: 'notifications', label: 'Notifications', href: '/admin/notifications', icon: Bell, matchPrefix: '/admin/notifications' },
         { id: 'ads', label: 'Ads', href: '/admin/ads', icon: Megaphone, matchPrefix: '/admin/ads' },
         { id: 'subscriptions', label: 'Subscriptions', href: '/admin/subscriptions', icon: BadgeCheck, matchPrefix: '/admin/subscriptions' },
+        { id: 'channel', label: 'Channel', href: '/admin/channel', icon: Send, matchPrefix: '/admin/channel' },
       ]
     },
     {
