@@ -18,6 +18,7 @@
  */
 
 import { env } from '$env/dynamic/private';
+import { PRODUCTION_ORIGIN } from '$lib/shared/seo';
 
 const TG_TIMEOUT_MS = 10_000;
 /** sendPhoto caption limit (Telegram hard cap for media captions). */
@@ -166,17 +167,31 @@ export function approvalKeyboard(rowId: string): Record<string, unknown> {
  * top-airing digest get a single "Watch now" button; everything else gets
  * Trailer (when known) + Watch on Mavero in one row).
  */
+/**
+ * Telegram inline-button URLs MUST be absolute — a relative `/watch/...` is
+ * rejected with "Bad Request: inline keyboard button URL '...' is invalid:
+ * URL host is empty" (hit in production on the first Approve, 2026-12-24).
+ * The scanner stores app-relative paths, so normalise here — the single place
+ * every channel keyboard is built.
+ */
+function absoluteUrl(raw: string | null | undefined): string {
+  const url = (raw ?? '').trim();
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${PRODUCTION_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
+}
+
 export function channelKeyboard(
   kind: string,
   trailerUrl: string | null,
   watchUrl: string | null,
 ): Record<string, unknown> | null {
-  const watch = (watchUrl ?? '').trim();
+  const watch = absoluteUrl(watchUrl);
   if (!watch) return null;
   const single = kind === 'episode' || kind === 'anime_episode' || kind === 'anime_top_airing';
   if (single) return { inline_keyboard: [[{ text: '▶ Watch now', url: watch }]] };
   const row: Array<Record<string, string>> = [];
-  const trailer = (trailerUrl ?? '').trim();
+  const trailer = absoluteUrl(trailerUrl);
   if (trailer) row.push({ text: '▶ Watch Trailer', url: trailer });
   row.push({ text: '▶ Watch on Mavero', url: watch });
   return { inline_keyboard: [row] };
