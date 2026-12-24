@@ -61,7 +61,7 @@ export function posthogConfigured(): boolean {
  *      users. Clarity already drops them; PostHog does not.
  */
 const PROD_HOSTS = new Set(['maveroweb.space', 'www.maveroweb.space']);
-const BOT_UA = /bot|crawler|spider|headless|lighthouse|pagespeed|prerender|phantom|slurp|bingpreview|facebookexternalhit|whatsapp|telegram/i;
+const BOT_UA = /bot|crawler|spider|headless|lighthouse|pagespeed|prerender|phantom|slurp|bingpreview|facebookexternalhit|whatsapp|telegram|nexus 5x|googleother|google-inspectiontool/i;
 
 function suppressed(): boolean {
   if (typeof window === 'undefined') return true;

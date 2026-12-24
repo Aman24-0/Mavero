@@ -19,7 +19,10 @@ import { env as publicEnv } from '$env/dynamic/public';
 type Props = Record<string, unknown>;
 
 const PROD_HOSTS = new Set(['maveroweb.space', 'www.maveroweb.space']);
-const BOT_UA = /bot|crawler|spider|headless|lighthouse|pagespeed|prerender|phantom|slurp|bingpreview|facebookexternalhit|whatsapp|telegram/i;
+// `nexus 5x` is Googlebot's smartphone UA ("Linux; Android 6.0.1; Nexus 5X
+// Build/MMB29P ... Chrome/159 Mobile Safari") — it has NO "Googlebot" token, so
+// the old regex let it through and it appeared as a US "user" in GA4 (2026-12-24).
+const BOT_UA = /bot|crawler|spider|headless|lighthouse|pagespeed|prerender|phantom|slurp|bingpreview|facebookexternalhit|whatsapp|telegram|nexus 5x|googleother|google-inspectiontool/i;
 
 /** GA4 event-name rules: starts with a letter, [A-Za-z0-9_], ≤ 40 chars. */
 const GA_EVENT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
