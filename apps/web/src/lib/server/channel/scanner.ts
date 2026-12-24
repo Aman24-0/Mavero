@@ -56,6 +56,36 @@ export function istToday(): string {
   }).format(new Date());
 }
 
+// ── Daily-soap filter ───────────────────────────────────────────────────────
+// The owner: daily-soap TV serials (any country) must NEVER be proposed —
+// only theatre-release movies, OTT TV shows and anime. Two signals:
+//   1. TMDB genre Soap (10766) / News (10763) / Talk (10767).
+//   2. Cadence: a soap airs 4+ episodes within a week; a weekly show airs 1.
+//      (Genre alone misses shows TMDB has not tagged as Soap; cadence catches
+//      them. Long-running anime — One Piece etc. — air weekly, so they pass.)
+const SOAP_GENRE_IDS = new Set([10766, 10763, 10767]);
+
+function daysAgoIso(today: string, days: number): string {
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+function isDailySoap(
+  genreIds: number[] | undefined,
+  eps: Array<{ air_date?: string | null }>,
+  today: string,
+): boolean {
+  if (genreIds?.some((id) => SOAP_GENRE_IDS.has(id))) return true;
+  const from = daysAgoIso(today, 7);
+  let recent = 0;
+  for (const e of eps) {
+    const d = (e.air_date ?? '').slice(0, 10);
+    if (d && d >= from && d <= today) recent += 1;
+  }
+  return recent >= 4;
+}
+
 // ── TMDB payload shapes (minimal, local) ─────────────────────────────────────
 
 type TmdbListRow = {
@@ -472,7 +502,10 @@ export async function runChannelScan(): Promise<ScanSummary> {
 
   for (const details of showDetails) {
     if (!details) continue;
-    const isAnime = isAnimeTitle(details.genres?.map((g) => g.id), details.original_language);
+    const genreIds = details.genres?.map((g) => g.id);
+    // Daily-soap / news / talk — never proposed (owner rule).
+    if (genreIds?.some((id) => SOAP_GENRE_IDS.has(id))) continue;
+    const isAnime = isAnimeTitle(genreIds, details.original_language);
     // Series premiere today → ONE series_new row; suppress the episode rows
     // (the premiere IS the episode — two posts for one event would spam).
     if ((details.first_air_date ?? '').slice(0, 10) === today) {
@@ -485,6 +518,8 @@ export async function runChannelScan(): Promise<ScanSummary> {
     const season = await tmdbRequest<TmdbSeason>(`/tv/${details.id}/season/${seasonNumber}`).catch(() => null);
     const eps = season?.episodes ?? [];
     if (eps.length === 0) continue;
+    // Daily cadence (4+ episodes in the last 7 days) → soap, skip.
+    if (isDailySoap(genreIds, eps, today)) continue;
     const todayEps = eps.filter((e) => (e.air_date ?? '').slice(0, 10) === today);
     if (todayEps.length === 0) continue;
     // Full drop: EVERY episode of the season aired today → ONE season_new row.
