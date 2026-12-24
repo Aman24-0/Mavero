@@ -751,7 +751,9 @@ async function handleVidGridRoute(url: URL, request: Request): Promise<Response>
         } catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
                 payload = JSON.stringify({ ok: false, error: 'VIDGRID_RESOLVE_FAILED', detail });
-                ttl = 5 * 60;
+                // 2026-12-25 — 5 min -> 2 min: one transient hop failure hid VidGrid
+                // for five minutes; two minutes keeps the retry fast.
+                ttl = 2 * 60;
         }
         const response = new Response(payload, {
                 status: 200,

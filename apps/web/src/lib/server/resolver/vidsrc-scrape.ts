@@ -140,7 +140,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // "[vidgrid] Worker route call failed — This operation was aborted" →
     // VidGrid missing, present only after the Worker cache warmed). It gets
     // its own budget, still inside the 9s resolver deadline.
-    const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = { vidgrid: 6_000 };
+    const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = { vidgrid: 8_000 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
       const budget = ADAPTER_BUDGET_OVERRIDES_MS[label] ?? ADAPTER_BUDGET_MS;
       return Promise.race([
