@@ -523,6 +523,35 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
 // HOP LOGGING: every FAILED or ambiguous hop logs `status` + the first 200
 // chars with every JWT / api_token REDACTED, so production logs reveal
 // contract drift without ever printing a playable token.
+//
+// 2026-12-24 — PRODUCTION EVIDENCE (wrangler tail + sandbox cross-probes) that
+// OVERTURNS the audit's "the Worker's own Cloudflare egress passes" premise:
+//   1. HOP 1 IS UNREACHABLE FROM THIS WORKER. Every Worker subrequest to
+//      vidsrc.sh/vs_src.php (and the identical vidsrc.io mirror) gets a bare
+//      origin "403 Forbidden — nginx/1.24.0" page. Proven request shapes, all
+//      403: audit headers (mobile UA + vidsrc.mov referer) · mobile UA only ·
+//      desktop Chrome UA only · plain fetch with NO headers · explicit
+//      CF-Worker overrides ('' and 'vidsrc.sh' — the edge forces its own
+//      value). Plain non-Worker egress (curl / plain Node) returns the
+//      {"src":…} JSON with the same shapes — the origin blocks the
+//      Cloudflare-Worker subrequest signature itself, not any header we send.
+//   2. THE SITE'S HOP-4 CONTRACT CHANGED SINCE THE AUDIT. The player page now
+//      ships `"apiToken":""` plus a Turnstile/cstCaptcha gate (turnstile:true,
+//      castGate:true, gateTicket/castTicket, /embed/verify.php, cstVer
+//      ≈2026-12-20): `data.vidsrc.sh/api.php` answers "invalid api token" to
+//      the audited `&api_token=` flow — gated files need a real browser
+//      Turnstile solve (player.js: gates are per file; non-gated "cold" files
+//      would carry a direct token). Plain-egress probes of hot files: hops 1-3
+//      pass (CFG/CONFIG found; the playerUrl token is UA-bound — hop 3 must
+//      reuse hop 2's UA), hop 4 fails as above.
+//   3. A third edge layer exists: Cloudflare error 1010 (client-signature ban)
+//      for non-browser UAs (e.g. Python-urllib) — irrelevant to the Worker.
+// CONSEQUENCE: VidMov cannot resolve from any server-side runtime today (hop 1
+// blocks the Worker; the gate blocks every server at hop 4). Fixing it needs an
+// owner decision (e.g. run the chain from the app with the audited client
+// profile for non-gated files, or embed the player client-side) — it cannot be
+// patched by request headers here. Code left byte-identical to the audited
+// chain; only this documentation was added.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Mobile Chrome UA from the owner's audit (hop 1 requires the mobile UA). */
