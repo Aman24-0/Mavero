@@ -19,7 +19,7 @@ import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env as publicEnv } from '$env/dynamic/public';
 import { mintWorkerToken, unwrapWorkerUrl, verifyServerId } from '$lib/server/stream/token';
-import { isInAppProxyOnlyUrl, livetvStreamProxyUrl } from '$lib/shared/livetv-proxy';
+import { isInAppProxyOnlyUrl, isDirectCdnOnlyUrl, livetvStreamProxyUrl } from '$lib/shared/livetv-proxy';
 
 const NO_STORE = { 'cache-control': 'no-store' };
 
@@ -37,6 +37,13 @@ export const GET: RequestHandler = async ({ params }) => {
   // inner upstream URL so the Worker never receives its own host.
   const mediaUrl = unwrapWorkerUrl(verified.url);
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
+
+  // 2026-12-25 — VidGrid CDN (recommet.cfd): 403 for the Worker's egress, fine
+  // from the browser. Owner-approved exception — hand the raw URL straight to
+  // the player (hls.js), never the Worker media proxy.
+  if (isDirectCdnOnlyUrl(mediaUrl)) {
+    throw redirect(302, mediaUrl);
+  }
 
   // vidbolt-style CDNs: same-origin proxy only (the Worker's egress is 403'd).
   if (isInAppProxyOnlyUrl(mediaUrl) || !workerBase) {

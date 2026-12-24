@@ -68,6 +68,25 @@ export function isInAppProxyOnlyUrl(rawUrl: string): boolean {
         }
 }
 
+/**
+ * 2026-12-25 — VidGrid (yapgrid.com) CDNs. `srvNNN.recommet.cfd` returns 403 to
+ * every Cloudflare-Worker (datacenter) fetch, while the browser (residential
+ * IP) fetches the same URL fine — verified with 15 header/cookie variants.
+ * Owner-approved exception: these hosts redirect straight to the CDN, never
+ * through the Worker media proxy.
+ */
+export const DIRECT_CDN_ONLY_HOST_SUFFIXES: readonly string[] = ['recommet.cfd'];
+
+/** True when an absolute URL must be handed to the browser directly (no proxy). Safe on malformed input. */
+export function isDirectCdnOnlyUrl(rawUrl: string): boolean {
+        try {
+                const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
+                return DIRECT_CDN_ONLY_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+        } catch {
+                return false;
+        }
+}
+
 /** True when the URL carries an HLS signal in the QUERY or HASH instead of the path
  *  (the extensionless `…?f=.m3u8` playlist shape). */
 export function hasHlsQuerySignal(url: URL): boolean {
