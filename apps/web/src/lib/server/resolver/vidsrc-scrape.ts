@@ -134,8 +134,15 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // the per-adapter budget can be tighter without losing sources — a slow
     // source is simply absent from phase 1 and appears in phase 2.
     const ADAPTER_BUDGET_MS = 2_500;
+    // 2026-12-25 — VidGrid (yapgrid) runs a 3-hop chain inside the Worker
+    // (embed → embed-session → stream API). A cold chain takes longer than
+    // 2.5s, and the old shared budget dropped the adapter (seen live:
+    // "[vidgrid] Worker route call failed — This operation was aborted" →
+    // VidGrid missing, present only after the Worker cache warmed). It gets
+    // its own budget, still inside the 9s resolver deadline.
+    const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = { vidgrid: 6_000 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
-      const budget = ADAPTER_BUDGET_MS;
+      const budget = ADAPTER_BUDGET_OVERRIDES_MS[label] ?? ADAPTER_BUDGET_MS;
       return Promise.race([
         work,
         new Promise<T>((_resolve, reject) =>
