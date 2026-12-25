@@ -104,6 +104,12 @@
   // + the 8 source codes. The chosen source's code is appended to the built
   // "Watch now" URL so the button plays that exact source.
   let selectedSource = $state('auto');
+  // 2026-12-25 — the sheet's TITLE identity, set once when it opens. The
+  // POST TYPE options key off THIS (not `preview`): a failed preview used to
+  // flip `preview?.mediaType ?? 'movie'` to the movie kinds, blanking the
+  // select and showing options that did not include the current choice.
+  let manualTmdbId = $state<number | null>(null);
+  let manualMediaType = $state<'movie' | 'tv'>('movie');
 
   const KIND_OPTIONS: Record<'movie' | 'tv', Array<{ value: string; label: string }>> = {
     movie: [
@@ -160,6 +166,8 @@
 
   async function openSheet(result: SearchResult) {
     sheetOpen = true; preview = null; previewNote = '';
+    manualTmdbId = result.tmdbId;
+    manualMediaType = result.mediaType;
     selectedKind = result.mediaType === 'movie' ? 'movie_ott' : 'series_new';
     selectedSeason = 1;
     selectedEpisodes = [];
@@ -176,6 +184,16 @@
     loadingPreview = true; previewNote = '';
     try {
       const isEpisodeKind = kindNeedsEpisode(selectedKind);
+      // An episode kind needs at least one ticked episode — nothing to
+      // preview before that. Say so and keep the form alive (do NOT hit the
+      // API, which would answer with an error and previously nulled the
+      // preview, blanking the POST TYPE select).
+      if (isEpisodeKind && selectedEpisodes.length === 0) {
+        preview = null;
+        previewNote = 'Select at least one episode to build the preview.';
+        loadingPreview = false;
+        return;
+      }
       const res = await fetch('/api/admin/channel-lookup', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -199,23 +217,23 @@
   // one fetch per burst keeps the TMDB traffic bounded.
   let previewRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   function queuePreviewRefresh() {
-    if (!preview) return;
+    if (manualTmdbId === null) return;
     clearTimeout(previewRefreshTimer);
     previewRefreshTimer = setTimeout(() => { void refreshPreview(); }, 400);
   }
 
   async function refreshPreview() {
-    if (!preview) return;
+    if (manualTmdbId === null) return;
     clearTimeout(previewRefreshTimer);
-    await fetchPreview(preview.tmdbId);
+    await fetchPreview(manualTmdbId);
   }
 
   /** Season changed → reset the episode selection + reload the episode list. */
   async function onSeasonChange() {
     selectedEpisodes = [];
     manualEpisodesInput = '';
-    if (preview && kindNeedsEpisode(selectedKind) && Number.isInteger(selectedSeason) && selectedSeason >= 1) {
-      void fetchEpisodeOptions(preview.tmdbId, selectedSeason);
+    if (manualTmdbId !== null && kindNeedsEpisode(selectedKind) && Number.isInteger(selectedSeason) && selectedSeason >= 1) {
+      void fetchEpisodeOptions(manualTmdbId, selectedSeason);
     }
     await refreshPreview();
   }
@@ -224,8 +242,8 @@
   async function onKindChange() {
     selectedEpisodes = [];
     manualEpisodesInput = '';
-    if (preview && kindNeedsEpisode(selectedKind) && Number.isInteger(selectedSeason) && selectedSeason >= 1) {
-      void fetchEpisodeOptions(preview.tmdbId, selectedSeason);
+    if (manualTmdbId !== null && kindNeedsEpisode(selectedKind) && Number.isInteger(selectedSeason) && selectedSeason >= 1) {
+      void fetchEpisodeOptions(manualTmdbId, selectedSeason);
     }
     await refreshPreview();
   }
@@ -244,7 +262,7 @@
     sending = true; sendNote = '';
     try {
       const fd = new FormData();
-      fd.set('tmdbId', String(preview.tmdbId));
+      fd.set('tmdbId', String(manualTmdbId ?? preview.tmdbId));
       fd.set('kind', selectedKind);
       if (kindNeedsSeason(selectedKind) || kindNeedsEpisode(selectedKind)) fd.set('season', String(selectedSeason));
       if (kindNeedsEpisode(selectedKind)) fd.set('episodes', selectedEpisodes.join(','));
@@ -385,7 +403,7 @@
         <label class="mav-field">
           <span>Post type</span>
           <select bind:value={selectedKind} onchange={onKindChange}>
-            {#each KIND_OPTIONS[preview?.mediaType ?? 'movie'] as opt (opt.value)}
+            {#each KIND_OPTIONS[manualMediaType] as opt (opt.value)}
               <option value={opt.value}>{opt.label}</option>
             {/each}
           </select>
@@ -437,7 +455,7 @@
             {/each}
           </select>
         </label>
-        <button class="mav-run small" onclick={refreshPreview} disabled={loadingPreview || !preview}>
+        <button class="mav-run small" onclick={refreshPreview} disabled={loadingPreview || manualTmdbId === null}>
           {loadingPreview ? 'Loading…' : 'Update preview'}
         </button>
       </div>
