@@ -140,7 +140,12 @@ export function isSeasonStarted(
   const hasEpisodeList = episodes.length > 0 || (season.episodeCount ?? 0) > 0;
   if (!hasEpisodeList) return false;
   const seasonAirDate = parseDateOnlyUTC(season.airDate);
-  if (!seasonAirDate) return false;
+  // 2026-12-25 — a season that HAS episodes (episodeCount > 0 / a non-empty
+  // episode list) but no season-level airDate was hidden by the old
+  // `return false`. TMDB returns `air_date: null` for some REAL, long-aired
+  // seasons (e.g. Naruto Shippuden S19 — 20 episodes, 2015). The episode
+  // list itself is the proof the season exists, so treat it as started.
+  if (!seasonAirDate) return true;
   return now.getTime() >= seasonAirDate.getTime();
 }
 
