@@ -33,6 +33,7 @@
 
 import { tmdbRequest } from '$lib/server/content/adapters/tmdb';
 import { isAnimeTitle } from '$lib/shared/anime-classification';
+import { resolveSourceCode } from '$lib/shared/source-codes';
 import { buildCaption, type ChannelPostKind } from './caption';
 import {
   candidateKey,
@@ -194,6 +195,14 @@ export type EnrichedPost = {
   mediaType: 'movie' | 'tv';
   season: number | null;
   episode: number | null;
+  /**
+   * MULTI-EPISODE posts (owner rule, 2026-12-25): when several episodes of
+   * one (show, season, air_date) group share ONE post, this lists every
+   * covered episode number (ascending) and the caption names them all. The
+   * stored rows are ONE PER EPISODE sharing this caption + watch URL — see
+   * toCandidateInserts. A single-episode post carries exactly [episode].
+   */
+  episodeList: number[];
   title: string;
   releaseDate: string;
   caption: string;
@@ -217,25 +226,38 @@ function watchUrlFor(
   episodic: boolean,
   season: number | null,
   episode: number | null,
+  sourceCode?: string | null,
 ): string {
   const routeType = publicRouteTypeFor(isAnime, episodic);
   const base = `/watch/${routeType}/${tmdbId}`;
-  if (episodic) return `${base}/${season ?? 1}/${episode ?? 1}`;
-  return base;
+  const url = episodic ? `${base}/${season ?? 1}/${episode ?? 1}` : base;
+  // Forced-source code (owner spec, 2026-12-25): the built URL's last
+  // segment plays that exact source; absent/null keeps the code-less URL.
+  return sourceCode ? `${url}/${sourceCode}` : url;
 }
 
 /**
  * Fetches everything one post needs (details, videos, season episodes) and
- * builds the stored caption. Used by the scan (per NEW candidate) and by the
- * admin manual post (preview + send).
+ * builds the stored caption. Used by the scan (per NEW candidate), by the
+ * admin manual post (preview + send) and by the grouped multi-episode path.
+ *
+ * `opts.moreEpisodes` (episode kinds only) builds ONE multi-episode post for
+ * episodes that drop the same day — the caption lists every episode and
+ * `episodeList` carries them all (the "Watch now" button opens the FIRST
+ * episode; the player's next-episode flow covers the rest).
+ * `opts.sourceCode` (owner spec, 2026-12-25) appends the forced-source code
+ * to the built watch URL — every post type. Unknown codes are ignored
+ * (resolveSourceCode returns null → code-less URL, existing behaviour).
  */
 export async function buildEnrichedPost(
   kind: ChannelPostKind,
   tmdbId: number,
   season: number | null = null,
   episode: number | null = null,
+  opts: { moreEpisodes?: number[]; sourceCode?: string | null } = {},
 ): Promise<EnrichedPost> {
   const today = istToday();
+  const sourceCode = resolveSourceCode(opts.sourceCode);
 
   if (kind === 'movie_theatre' || kind === 'movie_ott') {
     const details = await tmdbRequest<TmdbMovieDetails>(`/movie/${tmdbId}`);
@@ -258,12 +280,13 @@ export async function buildEnrichedPost(
       mediaType: 'movie',
       season: null,
       episode: null,
+      episodeList: [],
       title,
       releaseDate: today,
       caption,
       backdropUrl: backdropUrl(details.backdrop_path),
       trailerUrl: trailerFromVideos(videos),
-      watchUrl: watchUrlFor(tmdbId, isAnime, false, null, null),
+      watchUrl: watchUrlFor(tmdbId, isAnime, false, null, null, sourceCode),
     };
   }
 
@@ -272,6 +295,13 @@ export async function buildEnrichedPost(
     const videos = await tmdbRequest<TmdbVideos>(`/tv/${tmdbId}/videos`).catch(() => null);
     const isAnime = isAnimeTitle(details.genres?.map((g) => g.id), details.original_language);
     const title = details.name ?? details.title ?? `TMDB ${tmdbId}`;
+    // Forced-source posts (owner spec, 2026-12-25): series/season posts link
+    // the show's DETAIL page; a DETAIL page cannot "play that exact source",
+    // so when a source is chosen the button deep-links the season's first
+    // episode (/watch/{routeType}/{id}/{season}/1/{code}) instead. Auto
+    // (no code) keeps the existing detail-page URL unchanged.
+    const forcedSourceWatchUrl = (seasonNumber: number): string =>
+      watchUrlFor(tmdbId, isAnime, true, seasonNumber, 1, sourceCode);
     let episodeCount: number | null = null;
     let overview = details.overview;
     let dateIso = kind === 'series_new' ? (details.first_air_date ?? today) : today;
@@ -299,12 +329,13 @@ export async function buildEnrichedPost(
         mediaType: 'tv',
         season: seasonNumber,
         episode: null,
+        episodeList: [],
         title,
         releaseDate: today,
         caption,
         backdropUrl: backdropUrl(details.backdrop_path),
         trailerUrl: trailerFromVideos(videos),
-        watchUrl: detailPageUrl(publicRouteTypeFor(isAnime, true), tmdbId),
+        watchUrl: sourceCode ? forcedSourceWatchUrl(seasonNumber) : detailPageUrl(publicRouteTypeFor(isAnime, true), tmdbId),
       };
     }
     const caption = buildCaption({
@@ -322,44 +353,65 @@ export async function buildEnrichedPost(
       mediaType: 'tv',
       season: null,
       episode: null,
+      episodeList: [],
       title,
       releaseDate: today,
       caption,
       backdropUrl: backdropUrl(details.backdrop_path),
       trailerUrl: trailerFromVideos(videos),
-      watchUrl: detailPageUrl(publicRouteTypeFor(isAnime, true), tmdbId),
+      watchUrl: sourceCode ? forcedSourceWatchUrl(1) : detailPageUrl(publicRouteTypeFor(isAnime, true), tmdbId),
     };
   }
 
   if (kind === 'episode' || kind === 'anime_episode') {
     if (!season || !episode) throw new Error('episode posts require season + episode');
+    // MULTI-EPISODE posts (owner rule, 2026-12-25): episodes of the same
+    // (show, season, air_date) that drop together share ONE post. The group
+    // is [episode, ...moreEpisodes] — deduped + ascending; the caption names
+    // EVERY episode; the "Watch now" button opens the FIRST one.
+    const groupEpisodes = [episode, ...(opts.moreEpisodes ?? [])]
+      .filter((n) => Number.isInteger(n) && n >= 1)
+      .filter((n, i, all) => all.indexOf(n) === i)
+      .sort((a, b) => a - b);
     const details = await tmdbRequest<TmdbTvDetails>(`/tv/${tmdbId}`);
     const videos = await tmdbRequest<TmdbVideos>(`/tv/${tmdbId}/videos`).catch(() => null);
     const isAnime = isAnimeTitle(details.genres?.map((g) => g.id), details.original_language) || kind === 'anime_episode';
     const seasonDetails = await tmdbRequest<TmdbSeason>(`/tv/${tmdbId}/season/${season}`);
-    const ep = (seasonDetails.episodes ?? []).find((e) => e.episode_number === episode);
+    const seasonEps = seasonDetails.episodes ?? [];
+    const ep = seasonEps.find((e) => e.episode_number === episode);
     const title = details.name ?? details.title ?? `TMDB ${tmdbId}`;
+    const multi = groupEpisodes.length > 1;
     const caption = buildCaption({
       kind,
       title,
       dateIso: ep?.air_date ?? today,
-      overview: ep?.overview || details.overview,
+      // Multi-episode overview: the first episode's, else the show's.
+      overview: (multi ? seasonEps.find((e) => e.episode_number === groupEpisodes[0])?.overview || details.overview : ep?.overview || details.overview),
       season,
       episode,
       episodeTitle: ep?.name ?? null,
+      ...(multi
+        ? {
+            episodes: groupEpisodes.map((n) => ({
+              episode: n,
+              title: seasonEps.find((e) => e.episode_number === n)?.name ?? null,
+            })),
+          }
+        : {}),
     });
     return {
       kind,
       tmdbId,
       mediaType: 'tv',
       season,
-      episode,
+      episode: groupEpisodes[0],
+      episodeList: groupEpisodes,
       title,
       releaseDate: today,
       caption,
       backdropUrl: backdropUrl(details.backdrop_path),
       trailerUrl: null,
-      watchUrl: watchUrlFor(tmdbId, isAnime, true, season, episode),
+      watchUrl: watchUrlFor(tmdbId, isAnime, true, season, groupEpisodes[0], sourceCode),
     };
   }
 
@@ -385,6 +437,7 @@ export async function buildEnrichedPost(
     mediaType: 'tv',
     season: null,
     episode: null,
+    episodeList: [],
     title: featured.title,
     releaseDate: today,
     caption,
@@ -394,13 +447,13 @@ export async function buildEnrichedPost(
   };
 }
 
-function toCandidateInsert(post: EnrichedPost): CandidateInsert {
+function toCandidateInsert(post: EnrichedPost, episode: number | null): CandidateInsert {
   return {
     kind: post.kind,
     tmdb_id: post.tmdbId,
     media_type: post.mediaType,
     season: post.season,
-    episode: post.episode,
+    episode,
     title: post.title,
     release_date: post.releaseDate,
     caption: post.caption,
@@ -408,6 +461,22 @@ function toCandidateInsert(post: EnrichedPost): CandidateInsert {
     trailer_url: post.trailerUrl,
     watch_url: post.watchUrl,
   };
+}
+
+/**
+ * MULTI-EPISODE storage (owner rule, 2026-12-25 — NO migration): one row
+ * PER covered episode, every row carrying the SAME caption / backdrop /
+ * watch URL / title, so
+ *   - the table's unique index (kind, tmdb_id, season, episode) records
+ *     EVERY episode of the group as already proposed → the next tick can
+ *     never re-post any of them, and
+ *   - the shared caption is the group key the pick/approve/post pipeline
+ *     collapses into ONE Telegram message (see store.ts pendingGroupSiblingIds).
+ * Non-grouped posts (empty episodeList) produce exactly one row.
+ */
+function toCandidateInserts(post: EnrichedPost): CandidateInsert[] {
+  const episodes = post.episodeList.length > 0 ? post.episodeList : [post.episode];
+  return episodes.map((episode) => toCandidateInsert(post, episode));
 }
 
 // ── Light candidate assembly ─────────────────────────────────────────────────
@@ -562,23 +631,63 @@ export async function runChannelScan(): Promise<ScanSummary> {
   const digestPending = lights.some((l) => l.kind === 'anime_top_airing');
 
   // ── Enrichment + insert (only NEW candidates pay TMDB detail calls) ─────
+  //
+  // MULTI-EPISODE GROUPING (owner rule, 2026-12-25): the day's episode-kind
+  // candidates are grouped by (tmdbId, season, air_date) — in this loop the
+  // air_date is `today` by construction, so the group key is
+  // (kind, tmdbId, season). A group with >1 fresh episode enriches ONCE and
+  // produces ONE caption listing every episode; the stored rows are one per
+  // episode (toCandidateInserts) so the dedup index covers the whole group
+  // and the pick/approve pipeline sends ONE Telegram message.
+  // The dedup pre-check above is per-episode, so a PARTIALLY existing day
+  // (e.g. E1 already proposed yesterday) degrades gracefully: the remaining
+  // fresh episodes group among themselves (or post as singletons).
+  const enrichUnits = (() => {
+    const units: Array<{ kind: ChannelPostKind; tmdbId: number; season: number | null; episodes: number[] }> = [];
+    const groups = new Map<string, { unit: (typeof units)[number] }>();
+    for (const light of fresh.filter((l) => l.kind === 'episode' || l.kind === 'anime_episode')) {
+      // Episode lights always carry a real episode number (the scanner pushes
+      // them from season episode rows); a defensive skip keeps a malformed
+      // light from producing a buildEnrichedPost throw later.
+      if (light.episode === null) continue;
+      const key = `${light.kind}:${light.tmdbId}:${light.season ?? 0}`;
+      const existingGroup = groups.get(key);
+      if (existingGroup) {
+        existingGroup.unit.episodes.push(light.episode);
+      } else {
+        const unit = {
+          kind: light.kind,
+          tmdbId: light.tmdbId,
+          season: light.season,
+          episodes: [light.episode],
+        };
+        groups.set(key, { unit });
+        units.push(unit);
+      }
+    }
+    const singles = fresh.filter((l) => l.kind !== 'episode' && l.kind !== 'anime_episode');
+    return { units, singles };
+  })();
+
   const inserts: CandidateInsert[] = [];
-  const enrichResults = await mapLimit(
-    fresh.filter((l) => l.kind !== 'anime_top_airing'),
-    6,
-    async (light) => {
-      const post = await buildEnrichedPost(light.kind, light.tmdbId, light.season, light.episode);
-      return toCandidateInsert(post);
-    },
-  );
-  for (const insert of enrichResults) if (insert) inserts.push(insert);
+  const enrichResults = await mapLimit(enrichUnits.units, 6, async (unit) => {
+    const [firstEpisode, ...moreEpisodes] = unit.episodes;
+    const post = await buildEnrichedPost(unit.kind, unit.tmdbId, unit.season, firstEpisode, { moreEpisodes });
+    return toCandidateInserts(post);
+  });
+  for (const groupInserts of enrichResults) if (groupInserts) inserts.push(...groupInserts);
+  const singleResults = await mapLimit(enrichUnits.singles, 6, async (light) => {
+    const post = await buildEnrichedPost(light.kind, light.tmdbId, light.season, light.episode);
+    return toCandidateInserts(post);
+  });
+  for (const singleInserts of singleResults) if (singleInserts) inserts.push(...singleInserts);
 
   if (digestPending) {
     const digest = await buildEnrichedPost('anime_top_airing', 0).catch((error) => {
       errors.push(`anime_top_airing: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     });
-    if (digest) inserts.push(toCandidateInsert(digest));
+    if (digest) inserts.push(...toCandidateInserts(digest));
   }
 
   let inserted = 0;

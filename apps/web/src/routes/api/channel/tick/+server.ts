@@ -33,7 +33,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
 import { pickForApproval, runChannelScan } from '$lib/server/channel/scanner';
-import { markApprovalSent, setRowError } from '$lib/server/channel/store';
+import { markApprovalSent, pendingGroupSiblingIds, setRowError } from '$lib/server/channel/store';
 import {
   alertChatId,
   approvalKeyboard,
@@ -105,7 +105,22 @@ export const POST: RequestHandler = async ({ request }) => {
           sent = await tgSendMessage(chat, caption, keyboard);
         }
         if (sent.ok) {
-          await markApprovalSent(row.id, sent.messageId);
+          // MULTI-EPISODE groups (owner rule, 2026-12-25): rows sharing the
+          // group caption are ONE post — ONE approval message covers every
+          // sibling row, so none of them is re-picked next tick.
+          let siblingIds: string[] = [row.id];
+          try {
+            siblingIds = await pendingGroupSiblingIds(row);
+          } catch (error) {
+            summary.errors.push(`group lookup failed for ${row.kind} #${row.tmdb_id}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          for (const siblingId of siblingIds) {
+            try {
+              await markApprovalSent(siblingId, sent.messageId);
+            } catch (error) {
+              await setRowError(siblingId, `approval mark failed: ${error instanceof Error ? error.message : String(error)}`).catch(() => {});
+            }
+          }
           summary.approvalsSent += 1;
         } else {
           await setRowError(row.id, `approval send failed: ${sent.description}`);

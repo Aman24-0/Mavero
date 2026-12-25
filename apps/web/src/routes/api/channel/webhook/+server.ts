@@ -32,7 +32,7 @@ import { json } from '@sveltejs/kit';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
-import { getPost, markPosted, markRejected, setRowError } from '$lib/server/channel/store';
+import { getPost, markPosted, markRejected, pendingGroupSiblingIds, setRowError } from '$lib/server/channel/store';
 import {
   alertChatId,
   channelKeyboard,
@@ -99,7 +99,10 @@ async function handleCallback(cb: TelegramCallbackQuery): Promise<void> {
 
   if (action === 'reject') {
     await deleteApprovalMessage().catch(() => {});
-    await markRejected(row.id);
+    // MULTI-EPISODE groups (owner rule, 2026-12-25): one reject covers every
+    // sibling row — the group is ONE post (same caption); rejecting only the
+    // pressed row would let the rest be re-proposed/re-approved next tick.
+    await rejectGroup(row);
     await tgAnswerCallbackQuery(cbId, '❌ Rejected — never auto-proposed again.');
     return;
   }
@@ -133,8 +136,49 @@ async function handleCallback(cb: TelegramCallbackQuery): Promise<void> {
     return;
   }
   await markPosted(row.id, sent.messageId);
+  // MULTI-EPISODE groups (owner rule, 2026-12-25): every sibling row is
+  // recorded as posted with the SAME channel message id — ONE Telegram
+  // message represents the whole group, and the unique index then has every
+  // covered episode recorded (the scanner can never re-propose any of them).
+  await postGroup(row, sent.messageId);
   await deleteApprovalMessage().catch(() => {});
   await tgAnswerCallbackQuery(cbId, '✅ Posted to the channel.');
+}
+
+/** Applies one approve/reject decision to every pending row of the group. */
+async function postGroup(row: NonNullable<Awaited<ReturnType<typeof getPost>>>, messageId: number): Promise<void> {
+  try {
+    const siblingIds = await pendingGroupSiblingIds(row);
+    for (const siblingId of siblingIds) {
+      if (siblingId === row.id) continue; // primary row already marked
+      try {
+        await markPosted(siblingId, messageId);
+      } catch (error) {
+        // A failed sibling flip must not fail the post — flag it for the admin.
+        await setRowError(siblingId, `group posted-mark failed: ${error instanceof Error ? error.message : String(error)}`).catch(() => {});
+      }
+    }
+  } catch (error) {
+    console.warn('[channel-webhook] group posted-mark failed:', error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** reject counterpart of postGroup. */
+async function rejectGroup(row: NonNullable<Awaited<ReturnType<typeof getPost>>>): Promise<void> {
+  try {
+    const siblingIds = await pendingGroupSiblingIds(row);
+    for (const siblingId of siblingIds) {
+      if (siblingId === row.id) continue;
+      try {
+        await markRejected(siblingId);
+      } catch (error) {
+        await setRowError(siblingId, `group reject failed: ${error instanceof Error ? error.message : String(error)}`).catch(() => {});
+      }
+    }
+  } catch (error) {
+    console.warn('[channel-webhook] group reject failed:', error instanceof Error ? error.message : String(error));
+  }
+  await markRejected(row.id);
 }
 
 export const POST: RequestHandler = async ({ request }) => {

@@ -6,9 +6,20 @@
 //   { mode: 'search', query }  → TMDB search (movie + tv rows, top 8) for the
 //                                manual-post picker. A pure-number query is
 //                                treated as a direct TMDB id (both types probed).
-//   { mode: 'preview', tmdbId, kind, season?, episode? } → the FULL enriched
-//                                post (caption HTML, backdrop, watch URL,
-//                                trailer) for the sheet preview + Send Post.
+//   { mode: 'list-episodes', tmdbId, season } → the season's episode list
+//                                (number, name, air date) for the EPISODE
+//                                MULTI-SELECT checkboxes (owner rule,
+//                                2026-12-25: one manual post can list several
+//                                episodes that drop together).
+//   { mode: 'preview', tmdbId, kind, season?, episodes? | episode?, source? }
+//                                → the FULL enriched post (caption HTML,
+//                                backdrop, watch URL, trailer) for the sheet
+//                                preview + Send Post. `episodes` (array) is
+//                                the multi-episode form; the legacy scalar
+//                                `episode` keeps working. `source` (code —
+//                                ts/pt/ds/mt/vb/ne/cp/cb) appends the
+//                                forced-source segment to the built watch
+//                                URL; unknown codes are ignored.
 //
 // The preview is built by the SAME builder the scanner uses, so what the
 // admin sees is byte-identical to what the channel will render. Requires
@@ -23,6 +34,7 @@ import { tmdbRequest } from '$lib/server/content/adapters/tmdb';
 import type { RequestHandler } from './$types';
 import { buildEnrichedPost } from '$lib/server/channel/scanner';
 import { isManualPostKind } from '$lib/server/channel/caption';
+import { SOURCE_CODES } from '$lib/shared/source-codes';
 
 type SearchResult = {
   tmdbId: number;
@@ -95,13 +107,29 @@ async function searchById(id: number): Promise<SearchResult[]> {
 function validateSeasonEpisode(
   kind: string,
   season: number | null,
-  episode: number | null,
+  episodes: number[],
 ): string | null {
   if (kind === 'season_new' && (!season || season < 1)) return 'season_new needs a season number.';
   if (kind === 'episode' || kind === 'anime_episode') {
-    if (!season || season < 1 || !episode || episode < 1) return 'episode posts need season + episode numbers.';
+    if (!season || season < 1 || episodes.length === 0) return 'episode posts need a season and at least one episode.';
+    if (episodes.some((n) => !Number.isInteger(n) || n < 1 || n > 9999)) return 'Episode numbers must be integers between 1 and 9999.';
+    if (episodes.length > 30) return 'A post can list at most 30 episodes.';
   }
   return null;
+}
+
+/** Normalizes the request's episode selection: scalar (legacy) + array → deduped ascending list. */
+function parseEpisodeSelection(body: Record<string, unknown>): number[] {
+  const out: number[] = [];
+  if (Array.isArray(body.episodes)) {
+    for (const value of body.episodes) {
+      const n = Number(value);
+      if (Number.isInteger(n) && n >= 1) out.push(n);
+    }
+  }
+  const scalar = body.episode === undefined || body.episode === null || body.episode === '' ? null : Number(body.episode);
+  if (scalar !== null && Number.isInteger(scalar) && scalar >= 1) out.push(scalar);
+  return [...new Set(out)].sort((a, b) => a - b);
 }
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -127,19 +155,49 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     }
   }
 
+  if (mode === 'list-episodes') {
+    const tmdbId = Number(body.tmdbId);
+    const season = Number(body.season);
+    if (!Number.isInteger(tmdbId) || tmdbId < 1 || tmdbId > 999999999999) {
+      return json({ ok: false, error: 'Invalid TMDB id.' }, { status: 400 });
+    }
+    if (!Number.isInteger(season) || season < 0 || season > 999) {
+      return json({ ok: false, error: 'Invalid season number.' }, { status: 400 });
+    }
+    try {
+      const payload = await tmdbRequest<{ episodes?: Array<{ episode_number: number; name?: string | null; air_date?: string | null }> }>(`/tv/${tmdbId}/season/${season}`);
+      const episodes = (payload.episodes ?? []).map((e) => ({
+        episode: e.episode_number,
+        name: e.name ?? null,
+        airDate: (e.air_date ?? '').slice(0, 10) || null,
+      }));
+      return json({ ok: true, episodes });
+    } catch (error) {
+      return json({ ok: false, error: error instanceof Error ? error.message : 'Could not load the episode list.' }, { status: 502 });
+    }
+  }
+
   if (mode === 'preview') {
     const tmdbId = Number(body.tmdbId);
     const kind = body.kind;
     const season = body.season === undefined || body.season === null || body.season === '' ? null : Number(body.season);
-    const episode = body.episode === undefined || body.episode === null || body.episode === '' ? null : Number(body.episode);
+    // MULTI-EPISODE (owner rule, 2026-12-25): `episodes` (array) is the
+    // multi-select form; the legacy scalar `episode` keeps working and both
+    // may arrive — merged, deduped, ascending.
+    const episodes = parseEpisodeSelection(body);
+    // Forced-source code (owner spec, 2026-12-25): 'auto'/absent → no code;
+    // an unknown code is ignored (code-less URL) — never an error.
+    const sourceRaw = typeof body.source === 'string' ? body.source : '';
+    const source = sourceRaw && sourceRaw !== 'auto' ? sourceRaw : null;
     if (!Number.isInteger(tmdbId) || tmdbId < 1 || tmdbId > 999999999999) {
       return json({ ok: false, error: 'Invalid TMDB id.' }, { status: 400 });
     }
     if (!isManualPostKind(kind)) return json({ ok: false, error: 'Unsupported post kind.' }, { status: 400 });
-    const invalid = validateSeasonEpisode(kind, season, episode);
+    const invalid = validateSeasonEpisode(kind, season, episodes);
     if (invalid) return json({ ok: false, error: invalid }, { status: 400 });
     try {
-      const post = await buildEnrichedPost(kind, tmdbId, season, episode);
+      const [firstEpisode, ...moreEpisodes] = episodes;
+      const post = await buildEnrichedPost(kind, tmdbId, season, firstEpisode ?? null, { moreEpisodes, sourceCode: source });
       return json({
         ok: true,
         preview: {
@@ -148,6 +206,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
           mediaType: post.mediaType,
           season: post.season,
           episode: post.episode,
+          episodeList: post.episodeList,
           title: post.title,
           caption: post.caption,
           backdropUrl: post.backdropUrl,
@@ -155,6 +214,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
           watchUrl: post.watchUrl,
           releaseDate: post.releaseDate,
         },
+        sourceCodes: SOURCE_CODES,
       });
     } catch (error) {
       return json({ ok: false, error: error instanceof Error ? error.message : 'Preview failed.' }, { status: 502 });

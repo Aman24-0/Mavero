@@ -79,17 +79,43 @@ export const actions: Actions = {
     const tmdbId = Number(form.get('tmdbId'));
     const kind = String(form.get('kind') ?? '');
     const season = form.get('season') ? Number(form.get('season')) : null;
-    const episode = form.get('episode') ? Number(form.get('episode')) : null;
+    // MULTI-EPISODE (owner rule, 2026-12-25): `episodes` carries the
+    // multi-select as a comma-separated list ("2,3,4"); the legacy scalar
+    // `episode` keeps working (single-episode behaviour intact). Merged,
+    // deduped, ascending — ONE post lists every selected episode.
+    const episodeValues: number[] = [];
+    const episodesField = String(form.get('episodes') ?? '').trim();
+    if (episodesField) {
+      for (const part of episodesField.split(',')) {
+        const n = Number(part.trim());
+        if (Number.isInteger(n) && n >= 1) episodeValues.push(n);
+      }
+    }
+    const episodeScalar = form.get('episode') ? Number(form.get('episode')) : null;
+    if (episodeScalar !== null && Number.isInteger(episodeScalar) && episodeScalar >= 1) episodeValues.push(episodeScalar);
+    const episodes = [...new Set(episodeValues)].sort((a, b) => a - b);
+    // Forced-source code (owner spec, 2026-12-25): 'auto'/absent → no code;
+    // unknown codes are ignored (code-less URL) — never an error.
+    const sourceRaw = String(form.get('source') ?? '').trim();
+    const sourceCode = sourceRaw && sourceRaw !== 'auto' ? sourceRaw : null;
 
     if (!Number.isInteger(tmdbId) || tmdbId < 1) return fail(400, { message: 'Invalid TMDB id.' });
     if (!isManualPostKind(kind)) return fail(400, { message: 'Unsupported post kind.' });
+    if ((kind === 'episode' || kind === 'anime_episode') && (!season || season < 1 || episodes.length === 0)) {
+      return fail(400, { message: 'Episode posts need a season and at least one selected episode.' });
+    }
+    if (episodes.length > 30) return fail(400, { message: 'A post can list at most 30 episodes.' });
     if (!channelPostConfigured()) {
       return fail(503, { message: 'TELEGRAM_BOT_TOKEN / TELEGRAM_CHANNEL_ID are not configured.' });
     }
 
     let post;
     try {
-      post = await buildEnrichedPost(kind as ChannelPostKind, tmdbId, season, episode);
+      const [firstEpisode, ...moreEpisodes] = episodes;
+      post = await buildEnrichedPost(kind as ChannelPostKind, tmdbId, season, firstEpisode ?? null, {
+        moreEpisodes,
+        sourceCode,
+      });
     } catch (error) {
       return fail(400, { message: error instanceof Error ? error.message : 'Could not build the post.' });
     }
@@ -104,22 +130,29 @@ export const actions: Actions = {
     if (!sent.ok) return fail(400, { message: `Telegram send failed: ${sent.description}` });
 
     try {
-      await recordPostedRow(
-        {
-          kind: post.kind,
-          tmdb_id: post.tmdbId,
-          media_type: post.mediaType,
-          season: post.season,
-          episode: post.episode,
-          title: post.title,
-          release_date: post.releaseDate ?? istToday(),
-          caption: post.caption,
-          backdrop_url: post.backdropUrl,
-          trailer_url: post.trailerUrl,
-          watch_url: post.watchUrl,
-        },
-        sent.messageId,
-      );
+      // MULTI-EPISODE storage (NO migration): ONE row PER covered episode,
+      // all rows sharing the SAME caption + telegram channel message id —
+      // the unique index records every covered episode as posted (the auto
+      // job can never propose/send any of them again).
+      const coveredEpisodes = post.episodeList.length > 0 ? post.episodeList : [post.episode];
+      for (const coveredEpisode of coveredEpisodes) {
+        await recordPostedRow(
+          {
+            kind: post.kind,
+            tmdb_id: post.tmdbId,
+            media_type: post.mediaType,
+            season: post.season,
+            episode: coveredEpisode,
+            title: post.title,
+            release_date: post.releaseDate ?? istToday(),
+            caption: post.caption,
+            backdrop_url: post.backdropUrl,
+            trailer_url: post.trailerUrl,
+            watch_url: post.watchUrl,
+          },
+          sent.messageId,
+        );
+      }
     } catch (error) {
       return fail(500, {
         message: `Sent to the channel (message ${sent.messageId}) but the DB record failed: ${error instanceof Error ? error.message : 'unknown'}`,

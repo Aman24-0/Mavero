@@ -115,12 +115,67 @@ export async function hasRecentTopAiring(hours = 72): Promise<boolean> {
 }
 
 /**
- * The tick's pick: up to `limit` pending rows whose approval message was
+ * MULTI-EPISODE POST GROUPING (owner rule, 2026-12-25 — NO migration):
+ * episodes that drop the same day share ONE post. Storage is one row per
+ * episode, every row carrying the SAME caption + watch URL, so rows of one
+ * group are exactly the pending rows sharing (kind, tmdb_id, season,
+ * caption). The whole pipeline treats a group as ONE unit:
+ *   - the pick (below) spends ONE approval slot per group,
+ *   - the tick marks approval-sent on every sibling,
+ *   - the webhook posts/rejects EVERY sibling with the SAME channel message
+ *     id (a single "Watch now" button per Telegram message).
+ * The unique index (kind, tmdb_id, season, episode) then has every covered
+ * episode recorded → the scanner can never re-propose any of them.
+ */
+function postGroupKey(row: ChannelPostRow): string | null {
+  // Caption equality IS the group identity: the caption names every episode
+  // of the group and is byte-identical across its rows (built once at scan
+  // / manual-post time). A null caption can never group (defensive).
+  if (!row.caption) return null;
+  return `${row.kind}:${row.tmdb_id}:${row.season ?? 0}:${row.caption}`;
+}
+
+/**
+ * All PENDING sibling rows of one multi-episode post group (the row itself
+ * included; singleton posts return just themselves). Bounded read — only
+ * the group's own (kind, tmdb_id, season) rows are fetched and caption
+ * equality is applied in JS (a caption may legitimately be very long, and
+ * PostgREST equality on it is awkward through the widened client).
+ */
+export async function pendingGroupSiblingIds(row: ChannelPostRow): Promise<string[]> {
+  const key = postGroupKey(row);
+  if (!key) return [row.id];
+  const c = client();
+  let query = c
+    .from('channel_posts')
+    .select('id,kind,tmdb_id,season,episode,caption,status')
+    .eq('kind', row.kind)
+    .eq('tmdb_id', row.tmdb_id)
+    .eq('status', 'pending')
+    .limit(50);
+  query = row.season === null ? query.is('season', null) : query.eq('season', row.season);
+  const { data, error } = await query;
+  if (error) throw new Error(`channel_posts group lookup failed: ${error.message}`);
+  const ids: string[] = [];
+  for (const sibling of (data ?? []) as ChannelPostRow[]) {
+    if (postGroupKey(sibling) === key) ids.push(sibling.id);
+  }
+  // The triggering row is always included (even if a concurrent writer just
+  // flipped its status — the caller already decided its fate).
+  if (!ids.includes(row.id)) ids.push(row.id);
+  return ids;
+}
+
+/**
+ * The tick's pick: up to `limit` pending GROUPS whose approval message was
  * never sent, LATEST release first. Rows arrive ordered by
- * `release_date DESC, created_at DESC`; ties within one release date are
- * re-sorted by TMDB popularity through `fetchPopularity` (capped — see the
- * scanner's pickForApproval for the budget). anime_top_airing rows are
- * skipped unless regular rows leave slots free.
+ * `release_date DESC, created_at DESC`; rows sharing one post-group key
+ * (same kind + show + season + caption — the multi-episode storage shape)
+ * are collapsed into ONE unit that spends ONE slot and is represented by
+ * its first row. Ties within one release date are re-sorted by TMDB
+ * popularity through `fetchPopularity` (capped — see the scanner's
+ * pickForApproval for the budget). anime_top_airing rows only fill slots
+ * regular groups leave free.
  */
 export async function pickPendingForApproval(
   limit: number,
@@ -138,33 +193,51 @@ export async function pickPendingForApproval(
     .limit(80);
   if (error) throw new Error(`channel_posts pending lookup failed: ${error.message}`);
   const rows = (data ?? []) as ChannelPostRow[];
-  const regular = rows.filter((r) => r.kind !== 'anime_top_airing');
-  const topAiring = rows.filter((r) => r.kind === 'anime_top_airing');
+
+  // Collapse multi-episode rows into one representative per group
+  // (first-appearance order — the fetch is already release/created DESC).
+  const groups: ChannelPostRow[][] = [];
+  const groupIndex = new Map<string, number>();
+  for (const row of rows) {
+    const key = postGroupKey(row);
+    if (key) {
+      const existingIndex = groupIndex.get(key);
+      if (existingIndex !== undefined) {
+        groups[existingIndex].push(row);
+        continue;
+      }
+      groupIndex.set(key, groups.length);
+    }
+    groups.push([row]);
+  }
+
+  const regular = groups.filter((g) => g[0].kind !== 'anime_top_airing');
+  const topAiring = groups.filter((g) => g[0].kind === 'anime_top_airing');
 
   const picked: ChannelPostRow[] = [];
   let budget = popularityBudget;
 
-  const pickFrom = async (pool: ChannelPostRow[]): Promise<void> => {
+  const pickFrom = async (pool: ChannelPostRow[][]): Promise<void> => {
     let i = 0;
     while (picked.length < limit && i < pool.length) {
-      const date = pool[i].release_date ?? '';
-      const group: ChannelPostRow[] = [];
-      while (i < pool.length && (pool[i].release_date ?? '') === date) {
-        group.push(pool[i]);
+      const date = pool[i][0].release_date ?? '';
+      const sameDate: ChannelPostRow[][] = [];
+      while (i < pool.length && (pool[i][0].release_date ?? '') === date) {
+        sameDate.push(pool[i]);
         i += 1;
       }
       const remaining = limit - picked.length;
-      if (group.length <= remaining) {
-        picked.push(...group);
+      if (sameDate.length <= remaining) {
+        picked.push(...sameDate.map((g) => g[0]));
         continue;
       }
       // Tie larger than the remaining slots → popularity decides (budgeted).
-      const probe = group.slice(0, Math.max(remaining, budget));
+      const probe = sameDate.slice(0, Math.max(remaining, budget));
       const scored = await Promise.all(
-        probe.map(async (row) => {
-          if (budget <= 0) return { row, pop: 0 };
+        probe.map(async (group) => {
+          if (budget <= 0) return { row: group[0], pop: 0 };
           budget -= 1;
-          return { row, pop: await fetchPopularity(row).catch(() => 0) };
+          return { row: group[0], pop: await fetchPopularity(group[0]).catch(() => 0) };
         }),
       );
       scored.sort((a, b) => b.pop - a.pop);

@@ -96,6 +96,36 @@ function joinBlocks(lines: string[]): string {
   return lines.filter((line, i, all) => !(line === '' && all[i - 1] === '')).join('\n').trim();
 }
 
+/** Multi-episode cap: past this many episodes the compact range line wins. */
+const MAX_EPISODE_LINES = 5;
+
+/**
+ * The `▶️` episode lines for episode / anime_episode captions.
+ *   1 episode (or no list)  → the original single-episode line (byte-identical)
+ *   2..5 episodes           → one line per episode (existing style, repeated)
+ *   > 5 consecutive         → compact `▶️ S1E1–E9` line (owner's suggested form)
+ *   > 5 non-consecutive     → first 5 lines + a compact `… +N more` tail
+ */
+function episodeCaptionLines(data: CaptionData): string[] {
+  const list = data.episodes ?? [];
+  if (list.length <= 1) {
+    return [`▶️ <b>S${data.season ?? 1}E${data.episode ?? 1}${data.episodeTitle ? ` · ${escHtml(data.episodeTitle)}` : ''}</b>`];
+  }
+  const singleLine = (ep: number, epTitle: string | null | undefined): string =>
+    `▶️ <b>S${data.season ?? 1}E${ep}${epTitle ? ` · ${escHtml(epTitle)}` : ''}</b>`;
+  const sorted = [...list].sort((a, b) => a.episode - b.episode);
+  if (sorted.length > MAX_EPISODE_LINES) {
+    const first = sorted[0].episode;
+    const last = sorted[sorted.length - 1].episode;
+    const consecutive = last - first + 1 === sorted.length;
+    if (consecutive) return [`▶️ <b>S${data.season ?? 1}E${first}–E${last}</b>`];
+    const lines = sorted.slice(0, MAX_EPISODE_LINES).map((e) => singleLine(e.episode, e.title));
+    lines.push(`▶️ <b>… +${sorted.length - MAX_EPISODE_LINES} more</b>`);
+    return lines;
+  }
+  return sorted.map((e) => singleLine(e.episode, e.title));
+}
+
 /** Every detail the caption builder needs for one post (scanner/preview supply it). */
 export type CaptionData = {
   kind: ChannelPostKind;
@@ -111,6 +141,16 @@ export type CaptionData = {
   season?: number | null;
   episode?: number | null;
   episodeTitle?: string | null;
+  /**
+   * MULTI-EPISODE posts (owner rule, 2026-12-25): episodes that drop the
+   * same day share ONE post. Every episode gets its own `▶️ S#E# · title`
+   * line (the existing single-episode style, repeated); a long consecutive
+   * run (> 5) collapses to the compact `S#E1–E9` line the owner suggested.
+   * When present and non-single, `episode`/`episodeTitle` are ignored for
+   * the episode lines (the list wins) — single-episode behaviour is intact
+   * when the list is absent or has exactly one entry.
+   */
+  episodes?: Array<{ episode: number; title?: string | null }>;
   /** Episode count for season_new. */
   episodeCount?: number | null;
   /** Top-airing list lines (built by the scanner, pre-escaped HTML). */
@@ -179,10 +219,10 @@ export function buildCaption(data: CaptionData): string {
 
     case 'episode':
     case 'anime_episode': {
-      const epLine = `▶️ <b>S${data.season ?? 1}E${data.episode ?? 1}${data.episodeTitle ? ` · ${escHtml(data.episodeTitle)}` : ''}</b>`;
+      const epLines = episodeCaptionLines(data);
       return joinBlocks([
         `📺 <b>${title} — Season ${data.season ?? 1}</b>`,
-        epLine,
+        ...epLines,
         dateLine,
         '',
         overview,

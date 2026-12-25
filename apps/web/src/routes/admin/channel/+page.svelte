@@ -6,6 +6,9 @@
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import { goto, invalidateAll } from '$app/navigation';
   import { unwrapAction } from '$lib/shared/action-response';
+  // Forced-source codes (owner spec, 2026-12-25) — the SOURCE selector's
+  // options (Auto + the 8 codes); the chosen code rides the watch URL.
+  import { SOURCE_CODES, SOURCE_CODE_VALUES } from '$lib/shared/source-codes';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -50,7 +53,7 @@
   // ── Manual post: search → preview → send ─────────────────────────────────
   type SearchResult = { tmdbId: number; mediaType: 'movie' | 'tv'; title: string; year: string | null; backdropPath: string | null };
   type PostPreview = {
-    kind: string; tmdbId: number; mediaType: 'movie' | 'tv'; season: number | null; episode: number | null;
+    kind: string; tmdbId: number; mediaType: 'movie' | 'tv'; season: number | null; episode: number | null; episodeList?: number[];
     title: string; caption: string; backdropUrl: string | null; trailerUrl: string | null; watchUrl: string; releaseDate: string;
   };
 
@@ -85,7 +88,22 @@
   let previewNote = $state('');
   let selectedKind = $state<string>('movie_ott');
   let selectedSeason = $state(1);
-  let selectedEpisode = $state(1);
+  // MULTI-EPISODE (owner rule, 2026-12-25): the EPISODE field is a
+  // MULTI-SELECT — one or more episodes of the chosen season (checkbox list
+  // fed by the lookup API's list-episodes mode). One manual post lists every
+  // selected episode; single-episode behaviour = tick exactly one box.
+  let selectedEpisodes = $state<number[]>([]);
+  type EpisodeOption = { episode: number; name: string | null; airDate: string | null };
+  let episodeOptions = $state<EpisodeOption[]>([]);
+  let loadingEpisodes = $state(false);
+  let episodeListNote = $state('');
+  // Free-text fallback (comma-separated episode numbers) when the season
+  // episode list cannot be loaded — the multi-select semantics survive.
+  let manualEpisodesInput = $state('');
+  // Forced-source selector (owner spec, 2026-12-25): Auto (default, no code)
+  // + the 8 source codes. The chosen source's code is appended to the built
+  // "Watch now" URL so the button plays that exact source.
+  let selectedSource = $state('auto');
 
   const KIND_OPTIONS: Record<'movie' | 'tv', Array<{ value: string; label: string }>> = {
     movie: [
@@ -103,10 +121,52 @@
   function kindNeedsSeason(kind: string): boolean { return kind === 'season_new'; }
   function kindNeedsEpisode(kind: string): boolean { return kind === 'episode' || kind === 'anime_episode'; }
 
+  function toggleEpisode(ep: number, checked: boolean) {
+    selectedEpisodes = checked
+      ? [...selectedEpisodes, ep].sort((a, b) => a - b)
+      : selectedEpisodes.filter((n) => n !== ep);
+  }
+
+  function applyManualEpisodes() {
+    const parsed = manualEpisodesInput
+      .split(',')
+      .map((part) => Number(part.trim()))
+      .filter((n) => Number.isInteger(n) && n >= 1);
+    selectedEpisodes = [...new Set(parsed)].sort((a, b) => a - b);
+  }
+
+  async function fetchEpisodeOptions(tmdbId: number, season: number) {
+    loadingEpisodes = true;
+    episodeListNote = '';
+    try {
+      const res = await fetch('/api/admin/channel-lookup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ mode: 'list-episodes', tmdbId, season }),
+      });
+      const body = await res.json();
+      if (body?.ok && Array.isArray(body.episodes)) {
+        episodeOptions = body.episodes as EpisodeOption[];
+      } else {
+        episodeOptions = [];
+        episodeListNote = body?.error ?? 'Could not load the episode list.';
+      }
+    } catch {
+      episodeOptions = [];
+      episodeListNote = 'Network error while loading the episode list.';
+    }
+    loadingEpisodes = false;
+  }
+
   async function openSheet(result: SearchResult) {
     sheetOpen = true; preview = null; previewNote = '';
     selectedKind = result.mediaType === 'movie' ? 'movie_ott' : 'series_new';
-    selectedSeason = 1; selectedEpisode = 1;
+    selectedSeason = 1;
+    selectedEpisodes = [];
+    episodeOptions = [];
+    episodeListNote = '';
+    manualEpisodesInput = '';
+    selectedSource = 'auto';
     await fetchPreview(result.tmdbId);
   }
 
@@ -115,13 +175,15 @@
   async function fetchPreview(tmdbId: number) {
     loadingPreview = true; previewNote = '';
     try {
+      const isEpisodeKind = kindNeedsEpisode(selectedKind);
       const res = await fetch('/api/admin/channel-lookup', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           mode: 'preview', tmdbId, kind: selectedKind,
-          season: kindNeedsSeason(selectedKind) || kindNeedsEpisode(selectedKind) ? selectedSeason : null,
-          episode: kindNeedsEpisode(selectedKind) ? selectedEpisode : null,
+          season: kindNeedsSeason(selectedKind) || isEpisodeKind ? selectedSeason : null,
+          episodes: isEpisodeKind ? selectedEpisodes : [],
+          source: selectedSource,
         }),
       });
       const body = await res.json();
@@ -133,9 +195,39 @@
     loadingPreview = false;
   }
 
+  // Debounced preview refresh — checkbox ticks fire change events rapidly;
+  // one fetch per burst keeps the TMDB traffic bounded.
+  let previewRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  function queuePreviewRefresh() {
+    if (!preview) return;
+    clearTimeout(previewRefreshTimer);
+    previewRefreshTimer = setTimeout(() => { void refreshPreview(); }, 400);
+  }
+
   async function refreshPreview() {
     if (!preview) return;
+    clearTimeout(previewRefreshTimer);
     await fetchPreview(preview.tmdbId);
+  }
+
+  /** Season changed → reset the episode selection + reload the episode list. */
+  async function onSeasonChange() {
+    selectedEpisodes = [];
+    manualEpisodesInput = '';
+    if (preview && kindNeedsEpisode(selectedKind) && Number.isInteger(selectedSeason) && selectedSeason >= 1) {
+      void fetchEpisodeOptions(preview.tmdbId, selectedSeason);
+    }
+    await refreshPreview();
+  }
+
+  /** Post type changed → episode kinds need the season's episode list loaded. */
+  async function onKindChange() {
+    selectedEpisodes = [];
+    manualEpisodesInput = '';
+    if (preview && kindNeedsEpisode(selectedKind) && Number.isInteger(selectedSeason) && selectedSeason >= 1) {
+      void fetchEpisodeOptions(preview.tmdbId, selectedSeason);
+    }
+    await refreshPreview();
   }
 
   let sending = $state(false);
@@ -144,13 +236,19 @@
 
   async function sendPost() {
     if (!preview || sending) return;
+    if (kindNeedsEpisode(selectedKind) && selectedEpisodes.length === 0) {
+      sendOk = false;
+      sendNote = 'Select at least one episode.';
+      return;
+    }
     sending = true; sendNote = '';
     try {
       const fd = new FormData();
       fd.set('tmdbId', String(preview.tmdbId));
       fd.set('kind', selectedKind);
       if (kindNeedsSeason(selectedKind) || kindNeedsEpisode(selectedKind)) fd.set('season', String(selectedSeason));
-      if (kindNeedsEpisode(selectedKind)) fd.set('episode', String(selectedEpisode));
+      if (kindNeedsEpisode(selectedKind)) fd.set('episodes', selectedEpisodes.join(','));
+      fd.set('source', selectedSource);
       const res = await fetch('?/sendPost', { method: 'POST', body: fd });
       const out = await unwrapAction(res);
       sendOk = out.ok; sendNote = out.message ?? (out.ok ? 'Sent.' : 'Failed.');
@@ -286,7 +384,7 @@
       <div class="mav-sheet-controls">
         <label class="mav-field">
           <span>Post type</span>
-          <select bind:value={selectedKind} onchange={refreshPreview}>
+          <select bind:value={selectedKind} onchange={onKindChange}>
             {#each KIND_OPTIONS[preview?.mediaType ?? 'movie'] as opt (opt.value)}
               <option value={opt.value}>{opt.label}</option>
             {/each}
@@ -295,15 +393,50 @@
         {#if kindNeedsSeason(selectedKind) || kindNeedsEpisode(selectedKind)}
           <label class="mav-field">
             <span>Season</span>
-            <input type="number" min="1" bind:value={selectedSeason} />
+            <input type="number" min="1" bind:value={selectedSeason} onchange={onSeasonChange} />
           </label>
         {/if}
         {#if kindNeedsEpisode(selectedKind)}
-          <label class="mav-field">
-            <span>Episode</span>
-            <input type="number" min="1" bind:value={selectedEpisode} />
-          </label>
+          <div class="mav-field mav-episodes-field">
+            <span>Episodes ({selectedEpisodes.length} selected)</span>
+            {#if loadingEpisodes}
+              <div class="mav-ep-note dim">Loading episode list…</div>
+            {:else if episodeOptions.length > 0}
+              <div class="mav-ep-list">
+                {#each episodeOptions as opt (opt.episode)}
+                  <label class="mav-ep-item">
+                    <input
+                      type="checkbox"
+                      checked={selectedEpisodes.includes(opt.episode)}
+                      onchange={(e) => { toggleEpisode(opt.episode, (e.currentTarget as HTMLInputElement).checked); queuePreviewRefresh(); }}
+                    />
+                    <span class="mav-ep-num">E{opt.episode}</span>
+                    <span class="mav-ep-name" class:aired={opt.airDate}>{opt.name ?? ''}</span>
+                    {#if opt.airDate}<span class="mav-ep-date">{opt.airDate}</span>{/if}
+                  </label>
+                {/each}
+              </div>
+            {:else}
+              <input
+                class="mav-ep-manual"
+                type="text"
+                placeholder="Episode numbers, e.g. 1,2"
+                bind:value={manualEpisodesInput}
+                onchange={() => { applyManualEpisodes(); queuePreviewRefresh(); }}
+              />
+            {/if}
+            {#if episodeListNote}<div class="mav-ep-note">{episodeListNote}</div>{/if}
+          </div>
         {/if}
+        <label class="mav-field">
+          <span>Source</span>
+          <select bind:value={selectedSource} onchange={refreshPreview}>
+            <option value="auto">Auto (default)</option>
+            {#each SOURCE_CODE_VALUES as code (code)}
+              <option value={code}>{SOURCE_CODES[code]}</option>
+            {/each}
+          </select>
+        </label>
         <button class="mav-run small" onclick={refreshPreview} disabled={loadingPreview || !preview}>
           {loadingPreview ? 'Loading…' : 'Update preview'}
         </button>
@@ -400,6 +533,20 @@
   .mav-field span { font-size: 9.5px; font-family: var(--a2-font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--a2-text-dim); }
   .mav-field select, .mav-field input { background: var(--a2-surface-3); border: 1px solid var(--a2-border); border-radius: 9px; color: var(--a2-text); font-size: 12.5px; padding: 7px 10px; outline: none; width: 130px; }
   .mav-field select:focus, .mav-field input:focus { border-color: var(--a2-amber); }
+  /* Episode MULTI-SELECT (owner rule, 2026-12-25) */
+  .mav-episodes-field { min-width: 200px; }
+  .mav-ep-list { max-height: 180px; overflow-y: auto; background: var(--a2-surface-3); border: 1px solid var(--a2-border); border-radius: 9px; padding: 4px; }
+  .mav-ep-item { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .mav-ep-item:hover { background: rgba(255, 246, 235, 0.05); }
+  .mav-ep-item input { accent-color: var(--a2-amber); flex: 0 0 auto; }
+  .mav-ep-num { font-family: var(--a2-font-mono); font-size: 11px; color: var(--a2-amber); flex: 0 0 auto; }
+  .mav-ep-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--a2-text-dim); }
+  .mav-ep-name.aired { color: var(--a2-text); }
+  .mav-ep-date { font-size: 10px; color: var(--a2-text-dim); flex: 0 0 auto; font-family: var(--a2-font-mono); }
+  .mav-ep-note { font-size: 11px; color: var(--a2-text-dim); padding: 4px 2px; }
+  .mav-ep-note.dim { opacity: 0.7; }
+  .mav-ep-manual { background: var(--a2-surface-3); border: 1px solid var(--a2-border); border-radius: 9px; color: var(--a2-text); font-size: 12.5px; padding: 7px 10px; outline: none; width: 200px; }
+  .mav-ep-manual:focus { border-color: var(--a2-amber); }
   .mav-preview { border: 1px solid var(--a2-border); border-radius: 14px; overflow: hidden; background: #17222b; }
   .mav-preview-img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
   .mav-preview-caption { padding: 14px 16px; font-size: 13px; line-height: 1.55; color: #e8e4dd; white-space: pre-wrap; overflow-wrap: anywhere; }

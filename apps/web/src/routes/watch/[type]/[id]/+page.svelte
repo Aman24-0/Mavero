@@ -38,6 +38,11 @@
   // specials are already excluded by extractSeasonsData upstream).
   import { getEligibleSeasons } from '$lib/shared/episode-eligibility';
   import { isSourceBadge, parseSourceBadges } from '$lib/shared/source-presentation';
+  // Forced-source URL codes (owner spec, 2026-12-25): a watch URL ending in
+  // a source code (/watch/tv-show/224377/1/2/ts) STARTS the player from that
+  // exact source. Resolved server-side into data.preferredSource (the source
+  // NAME); mapped to the public source id here.
+  import { sourceIdForPreferredSource } from '$lib/shared/source-codes';
   import { track } from '$lib/client/analytics/track';
   import { markPlayerMilestone } from '$lib/client/player/player-timing';
   // Production-hardening round — instant embed-iframe teardown registry
@@ -573,6 +578,16 @@
   $: defaultSourceIds = (isAdultTitle ? data.streamingConfig?.defaultsOrder?.adult : undefined)
     ?? data.streamingConfig?.defaultsOrder?.[contentType]
     ?? (defaultSourceId ? [defaultSourceId] : []);
+  // Forced-source URL codes: data.preferredSource (the source NAME resolved
+  // by the watch loader from the URL's trailing code segment) maps to the
+  // PUBLIC streaming source id here — name OR slug, normalized. Null when
+  // no code was present, the code is unknown, or the named source is not in
+  // the public config (disabled/deleted) — every one of those keeps today's
+  // default-source behaviour (never breaks playback, never 404s). The forced
+  // source only orders the INITIAL selection for this pageview — it is never
+  // written to any preference store (the admin default still wins on the
+  // next code-less visit).
+  $: preferredSourceId = sourceIdForPreferredSource(data.preferredSource, data.streamingConfig?.sources);
   // Phase 9 fix: source selection MUST wait for progressReady before selecting.
   // The old code used `!selectedSourceId` which fired as soon as sourceOptions
   // was populated — before savedSourceId was loaded from IndexedDB. This caused
@@ -602,9 +617,21 @@
     // The user can still manually switch sources at any time — the
     // manual switch calls handleSourceChange() which sets
     // selectedSourceId directly, bypassing this reactive block.
+    //
+    // Forced-source URL codes (owner spec, 2026-12-25): when the URL carried
+    // a valid code AND the named source is public/eligible, it wins the
+    // INITIAL selection over the admin default and the saved source — the
+    // player STARTS from exactly that source. If that source yields nothing
+    // for the title, the resolver's health-ranked fallback walks on
+    // (allowFallback stays true below) — playback never breaks. A code-less
+    // (or invalid-code, or non-public-source) URL keeps the exact
+    // default → saved → first behaviour.
+    const forcedValid = preferredSourceId && sourceOptions.some((s) => s.id === preferredSourceId);
     const defaultValid = defaultSourceId && sourceOptions.some((s) => s.id === defaultSourceId);
     const savedValid = savedSourceId && sourceOptions.some((s) => s.id === savedSourceId);
-    selectedSourceId = defaultValid ? defaultSourceId! : (savedValid ? savedSourceId! : (sourceOptions[0]?.id ?? ''));
+    selectedSourceId = forcedValid
+      ? preferredSourceId!
+      : (defaultValid ? defaultSourceId! : (savedValid ? savedSourceId! : (sourceOptions[0]?.id ?? '')));
     // Phase 1 Analytics Foundation — provider_selected event for the
     // initial source. Emitted once per playbackKey change (the reactive
     // block only fires when selectedSourceId is empty). track
@@ -618,7 +645,7 @@
         content_type: contentType,
         provider_id: sourceConfig?.provider_id,
         source_id: selectedSourceId,
-        metadata: { reason: 'initial', season, episode },
+        metadata: { reason: forcedValid ? 'forced-source' : 'initial', season, episode },
       });
     }
   }

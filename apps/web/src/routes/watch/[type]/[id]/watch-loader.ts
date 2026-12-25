@@ -55,6 +55,20 @@ import {
   canonicalWatchHref,
   type PublicRouteType,
 } from '$lib/shared/routes';
+import { resolveSourceCode, SOURCE_CODES } from '$lib/shared/source-codes';
+
+/**
+ * Forced-source URL codes (owner spec, 2026-12-25): the watch URL's OPTIONAL
+ * trailing segment forces the player's initial source —
+ *
+ *   /watch/{type}/{id}/{source}                    (movie shape)
+ *   /watch/{type}/{id}/{season}/{episode}/{source} (TV / anime shape)
+ *
+ * The segment is resolved here (canonical lower-case code → source NAME) and
+ * returned as `preferredSource`. An INVALID/UNKNOWN segment is silently
+ * ignored (treated as no code) — NEVER a 404. The canonicalization redirects
+ * below carry a known code through to the canonical URL shape.
+ */
 
 type WatchLoadEvent = {
   params: Record<string, string | undefined>;
@@ -93,10 +107,17 @@ function forwardedQuery(url: URL): string {
   return s ? `?${s}` : '';
 }
 
-export async function loadWatchPage(event: WatchLoadEvent, form: 'query' | 'path') {
+export async function loadWatchPage(
+  event: WatchLoadEvent,
+  form: 'query' | 'path',
+  opts?: { sourceCode?: string },
+) {
   const { params, url } = event;
   const rawType = params.type ?? '';
   const rawId = params.id ?? '';
+  // Forced source: canonical code (lower-case) or null when absent/unknown.
+  // Unknown → ignored (preferredSource null) — the default-source behaviour.
+  const forcedSourceCode = resolveSourceCode(opts?.sourceCode);
 
   // ---------- Canonicalization redirects ----------
   // Legacy internal type ('series'/'anime') → modern public route type.
@@ -107,12 +128,15 @@ export async function loadWatchPage(event: WatchLoadEvent, form: 'query' | 'path
     const modernType = modernizeWatchType(rawType);
     if (modernType) {
       const bareId = extractTmdbId(rawId) ?? rawId;
+      // A known forced-source code survives the modernization redirect (the
+      // canonical code, lower-case); an unknown one is dropped (ignored).
+      const sourceSegment = forcedSourceCode ? `/${forcedSourceCode}` : '';
       if (form === 'path') {
         const season = params.season ?? '';
         const episode = params.episode ?? '';
-        throw redirect(307, `/watch/${modernType}/${bareId}/${season}/${episode}${forwardedQuery(url)}`);
+        throw redirect(307, `/watch/${modernType}/${bareId}/${season}/${episode}${sourceSegment}${forwardedQuery(url)}`);
       }
-      throw redirect(307, `/watch/${modernType}/${bareId}${url.search}`);
+      throw redirect(307, `/watch/${modernType}/${bareId}${sourceSegment}${url.search}`);
     }
   }
 
@@ -120,10 +144,11 @@ export async function loadWatchPage(event: WatchLoadEvent, form: 'query' | 'path
   // the detail routes. The path tail (if any) is preserved.
   if (isLegacyPrefixedId(rawId)) {
     const bareId = extractTmdbId(rawId) ?? rawId;
+    const sourceSegment = forcedSourceCode ? `/${forcedSourceCode}` : '';
     if (form === 'path') {
-      throw redirect(308, `/watch/${rawType}/${bareId}/${params.season ?? ''}/${params.episode ?? ''}${forwardedQuery(url)}`);
+      throw redirect(308, `/watch/${rawType}/${bareId}/${params.season ?? ''}/${params.episode ?? ''}${sourceSegment}${forwardedQuery(url)}`);
     }
-    throw redirect(308, `/watch/${rawType}/${bareId}${url.search}`);
+    throw redirect(308, `/watch/${rawType}/${bareId}${sourceSegment}${url.search}`);
   }
 
   // Route-type validation (unchanged): the public route types plus the raw
@@ -167,11 +192,14 @@ export async function loadWatchPage(event: WatchLoadEvent, form: 'query' | 'path
     const qEpisode = url.searchParams.get('episode');
     const hasBoth = qSeason !== null && qEpisode !== null && qSeason !== '' && qEpisode !== '';
     const hasAny = qSeason !== null || qEpisode !== null;
+    const sourceSegment = forcedSourceCode ? `/${forcedSourceCode}` : '';
     if (routeType && hasBoth && isEpisodicRouteType(routeType)) {
-      throw redirect(308, `${canonicalWatchHref(routeType, rawId, Number(qSeason), Number(qEpisode))}${forwardedQuery(url)}`);
+      // The forced-source code is carried onto the canonical path form
+      // (/watch/tv-show/1396/5/6/ts) so the deep link never loses the code.
+      throw redirect(308, `${canonicalWatchHref(routeType, rawId, Number(qSeason), Number(qEpisode))}${sourceSegment}${forwardedQuery(url)}`);
     }
     if (routeType && !isEpisodicRouteType(routeType) && hasAny) {
-      throw redirect(308, `/watch/${routeType}/${rawId}${forwardedQuery(url)}`);
+      throw redirect(308, `/watch/${routeType}/${rawId}${sourceSegment}${forwardedQuery(url)}`);
     }
   }
 
@@ -250,8 +278,17 @@ export async function loadWatchPage(event: WatchLoadEvent, form: 'query' | 'path
     // canonical redirect) and preserves the historical "both or neither"
     // playback-context rule (a series resolve request with season but no
     // episode is rejected by the resolver as INVALID_REQUEST).
+    // 2026-12-25 forced-source codes: `preferredSource` carries the resolved
+    // source NAME (or null — absent/unknown code) so the player can START
+    // from exactly that source (fall-through to the normal default-source
+    // behaviour when the source is not public or yields nothing).
     void episodeNumber;
-    return { item: toMediaItem(item), streamingConfig, episodes };
+    return {
+      item: toMediaItem(item),
+      streamingConfig,
+      episodes,
+      preferredSource: forcedSourceCode ? SOURCE_CODES[forcedSourceCode] : null,
+    };
   } catch (assemblyError) {
     logWatchLoadStageFailure(logger, 'watch:assembly', assemblyError);
     throw error(404, 'Title not found');
