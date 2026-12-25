@@ -110,7 +110,7 @@ const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocine
         // 2026-12-25 — VidGrid (yapgrid.com): the /vidgrid JSON route runs the
         // 3-step cookie/token chain against the embed + API hosts, and the
         // resolved .m3u8 / .vtt hosts must be proxied for playback.
-        'yapgrid.com', 'play.yapgrid.com', 'recommet.cfd', 'lmscript.xyz'];
+        'yapgrid.com', 'play.yapgrid.com', 'recommet.cfd', 'genelled.cfd', 'lmscript.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -296,6 +296,9 @@ const MAX_URL_LENGTH = 2048;
 
 function isAllowedHost(hostname: string): boolean {
         const host = hostname.toLowerCase().replace(/\.$/, '');
+        // 2026-12-25 — the yapgrid CDN rotates its host label (recommet.cfd ->
+        // genelled.cfd); both are `srvNNN.<label>.cfd`. Accept the shape too.
+        if (/^srv\d+\.[a-z0-9-]+\.cfd$/.test(host)) return true;
         return ALLOWED_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
 }
 
