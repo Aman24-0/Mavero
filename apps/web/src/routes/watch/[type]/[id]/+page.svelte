@@ -1016,6 +1016,32 @@
     }
   }
 
+  // TASK C (2026-12-26) — VidGrid host self-heal: the parent half of the
+  // player's ONE-SHOT fresh recovery. The shell calls this (onVidGridFreshRetry)
+  // when a VidGrid direct-CDN source fails (load failure or no-progress
+  // watchdog). It runs manager.resolveFreshSource for the SAME source/episode
+  // with `fresh: 1` — the resolve POST body carries the flag, the resolver
+  // forwards it to the /vidgrid Worker routes, and the Worker bypasses its
+  // caches.default entries and re-runs the chain. The manager ALSO bypasses
+  // its own 120s phase-2 cache by writing the fresh result into the exact key
+  // the retry's loadSource reads. Returns the freshly resolved URL (or null —
+  // the shell then gives up with the real error; a DIFFERENT url → retry).
+  async function freshRetryResolveUrl(sourceId: string): Promise<string | null> {
+    const selected = sourceOptions.find((source) => source.id === sourceId);
+    if (!selected) return null;
+    // Same provider contract as prepareSource: movies never carry
+    // season/episode; anime-series pages resolve under the SERIES contract.
+    const playbackMediaType: 'movie' | 'series' = contentType === 'anime' ? 'series' : (contentType === 'series' ? 'series' : 'movie');
+    const fresh = await manager.resolveFreshSource({
+      sourceId,
+      contentId: item.id,
+      mediaType: playbackMediaType,
+      ...(playbackMediaType === 'series' ? { season, episode } : {}),
+    });
+    if (!fresh || fresh.type !== 'direct') return null;
+    return fresh.url ?? null;
+  }
+
   // Part 4 — TWO-PHASE RESPONSE: enrich the source sheet after playback starts.
   // Fires a background full resolve (without fast) and merges the resulting
   // metadata.servers into resolvedSource WITHOUT touching the active playback
@@ -1433,7 +1459,7 @@
      starts the moment the selected source is known. The obsolete red
      full-screen loading screen and its duplicate transitions are removed. -->
 {#key playbackKey}
-<PlayerShell source={resolvedSource} content={playerContent} initialProgress={resumeTime} sourceOptions={sourceOptions} {episodes} currentEpisode={currentEpisode ? { season: currentEpisode.season, episode: currentEpisode.number, title: currentEpisode.title } : null} resolving={resolutionState === 'resolving'} calibrationMode={calibrationMode} resolutionError={resolutionErrorForwarded} resolutionKind={resolutionState === 'unsupported' ? 'unsupported' : resolutionState === 'unavailable' ? 'unavailable' : resolutionState === 'title-unavailable' ? 'title-unavailable' : 'provider-error'} resolutionSourceName={resolutionSourceName} resolutionMessage={resolutionState === 'resolving' ? resolutionMessage : ''} onProgress={handlePlayerProgress} onSourceChange={handleSourceChange} onRetry={() => handleSourceChange(selectedSourceId)} onEpisodeChange={handleEpisodeChange} onClose={closePlayer} onDetails={openDetails} onIframeReady={(iframe) => manager.setIframe(iframe)} {embedPlaybackEvent} seasons={sheetSeasonOptions} {seasonView} onSeasonSelect={handleSeasonSelect} onSeasonRetry={handleSeasonRetry} />
+<PlayerShell source={resolvedSource} content={playerContent} initialProgress={resumeTime} sourceOptions={sourceOptions} {episodes} currentEpisode={currentEpisode ? { season: currentEpisode.season, episode: currentEpisode.number, title: currentEpisode.title } : null} resolving={resolutionState === 'resolving'} calibrationMode={calibrationMode} resolutionError={resolutionErrorForwarded} resolutionKind={resolutionState === 'unsupported' ? 'unsupported' : resolutionState === 'unavailable' ? 'unavailable' : resolutionState === 'title-unavailable' ? 'title-unavailable' : 'provider-error'} resolutionSourceName={resolutionSourceName} resolutionMessage={resolutionState === 'resolving' ? resolutionMessage : ''} onProgress={handlePlayerProgress} onSourceChange={handleSourceChange} onRetry={() => handleSourceChange(selectedSourceId)} onEpisodeChange={handleEpisodeChange} onVidGridFreshRetry={freshRetryResolveUrl} onClose={closePlayer} onDetails={openDetails} onIframeReady={(iframe) => manager.setIframe(iframe)} {embedPlaybackEvent} seasons={sheetSeasonOptions} {seasonView} onSeasonSelect={handleSeasonSelect} onSeasonRetry={handleSeasonRetry} />
 {/key}
 {:else if tvWatchState === 'loading'}
   <!-- TV standby (widget build only): the TV API payload is in flight. -->

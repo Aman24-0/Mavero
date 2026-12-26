@@ -169,6 +169,10 @@
     progress: void;
     /** Phase 6: internal quality state of the engine-driven HLS source. */
     enginequality: { options: PlayerInternalQualityOption[]; selected: string | null; audioTracks: HlsAudioTrackLike[]; selectedAudioTrack: number | null };
+    /** FIX 7 / TASK C — REAL CDN network activity (playlist or segment fetch
+     *  succeeded on the hls.js engine). The shell resets its no-progress
+     *  watchdog on it: bytes ARE flowing, the source is not stalled. */
+    networkactivity: void;
   }>();
 
   export function play() {
@@ -389,6 +393,15 @@
         onAudioTracksUpdated: () => {
           if (hlsEngine !== engine) return;
           dispatchEngineQuality();
+        },
+        // FIX 7 / TASK C — CDN data flow: every successful playlist or
+        // segment fetch resets the shell's no-progress watchdog, so a
+        // slow-starting CDN that IS delivering bytes is never called
+        // "stalled" (25s of ZERO signals anywhere — element, engine or CDN
+        // — is the only stall verdict).
+        onNetworkActivity: () => {
+          if (hlsEngine !== engine) return;
+          dispatch('networkactivity');
         },
       }, { ...(mimeType ? { mimeType } : {}) });
       if (hlsEngine === engine) dispatchEngineQuality();

@@ -415,6 +415,8 @@ class VideoJsHlsFacade implements HlsLike {
       case 'hlsManifestParsed': return this.events.MANIFEST_PARSED ?? null;
       case 'hlsLevelLoaded': return this.events.LEVEL_LOADED ?? null;
       case 'hlsLevelSwitched': return this.events.LEVEL_SWITCHED ?? null;
+      case 'hlsFragLoaded': return this.events.FRAG_LOADED ?? null;
+      case 'hlsFragBuffered': return this.events.FRAG_BUFFERED ?? null;
       case 'hlsAudioTracksUpdated': return this.events.AUDIO_TRACKS_UPDATED ?? null;
       case 'hlsAudioTrackSwitched': return this.events.AUDIO_TRACK_SWITCHED ?? null;
       // 'hlsError' is delivered through the ADAPTER's error events instead.
@@ -560,6 +562,17 @@ export type HlsEngineCallbacks = {
   /** Unrecoverable failure — the video cannot play this source. */
   onFatalError?: (message: string) => void;
   /**
+   * FIX 7 / TASK C (2026-12-26) — REAL CDN network activity: a playlist
+   * (LEVEL_LOADED) or a media segment (FRAG_LOADED / FRAG_BUFFERED) was
+   * successfully fetched from the CDN. Fired so the shell's no-progress
+   * watchdog can distinguish "slow but streaming" (bytes arriving — the
+   * window must keep resetting, the source is never called stalled) from
+   * "genuine stall" (no byte, no element event, silence). Fired on every
+   * successful level/fragment fetch — the callback itself is a no-op in
+   * the shell (a timer reset), so the per-segment frequency is harmless.
+   */
+  onNetworkActivity?: () => void;
+  /**
    * Round 44: the manifest's audio-track set changed — hls.js populated
    * `audioTracks` (AUDIO_TRACKS_UPDATED) or the active audio rendition
    * switched (AUDIO_TRACK_SWITCHED). Fired so the player wiring can
@@ -602,6 +615,12 @@ export const HLS_ENGINE_EVENTS = {
   levelSwitched: 'hlsLevelSwitched',
   audioTracksUpdated: 'hlsAudioTracksUpdated',
   audioTrackSwitched: 'hlsAudioTrackSwitched',
+  // FIX 7 — CDN data-flow signals (mapped to hls.js FRAG_LOADED /
+  // FRAG_BUFFERED below). Every successful fetch resets the shell's
+  // no-progress watchdog: a slow-starting CDN that IS delivering is never
+  // "stalled".
+  fragLoaded: 'hlsFragLoaded',
+  fragBuffered: 'hlsFragBuffered',
   error: 'hlsError',
 } as const;
 
@@ -880,6 +899,24 @@ export class HlsPlaybackEngine {
       if (generation !== this.generation || this.destroyed) return;
       if (this.instance !== instance) return;
       callbacks.onQualitySelection?.(this.getQualitySelection() ?? PLAYER_AUTO_QUALITY_ID, this.getQualityLevels());
+    });
+    // FIX 7 — every successful playlist/segment fetch is REAL network
+    // progress at the CDN level (long before anything reaches the media
+    // element). Instance-guarded like every other listener.
+    instance.on(HLS_ENGINE_EVENTS.levelLoaded, () => {
+      if (generation !== this.generation || this.destroyed) return;
+      if (this.instance !== instance) return;
+      callbacks.onNetworkActivity?.();
+    });
+    instance.on(HLS_ENGINE_EVENTS.fragLoaded, () => {
+      if (generation !== this.generation || this.destroyed) return;
+      if (this.instance !== instance) return;
+      callbacks.onNetworkActivity?.();
+    });
+    instance.on(HLS_ENGINE_EVENTS.fragBuffered, () => {
+      if (generation !== this.generation || this.destroyed) return;
+      if (this.instance !== instance) return;
+      callbacks.onNetworkActivity?.();
     });
     // Round 44 — audio-track set changes ride the SAME payload: hls.js
     // populates `audioTracks` slightly after the level events, so the

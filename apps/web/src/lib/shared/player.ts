@@ -148,6 +148,16 @@ export type PlayerSource = {
     protocol?: PlayerProtocol;
     note?: string;
     /**
+     * 2026-12-26 (TASK C — VidGrid host self-heal): the hosting adapter_id
+     * that produced this source ('vidgrid' for the DirectStream VidGrid
+     * member). The client uses it to identify a VidGrid source when the
+     * stream URL is the OPAQUE /api/playback/stream/<id> form (URL masking
+     * on) — the rotating srvNNN.<label>.cfd CDN host is invisible
+     * client-side, so the adapter id is the only honest identity signal for
+     * the one-shot fresh re-resolve recovery.
+     */
+    adapterId?: string;
+    /**
      * Phase 7F (MegaPlay): the variants this source exposes at runtime
      * (e.g. ['sub','dub']). Populated by adapters that support
      * multiple audio tracks behind one source row.

@@ -83,6 +83,11 @@
   // release eligibility from the episode's airDate; missing/invalid dates
   // stay conservatively released (trusted-availability fallback).
   import { isEpisodeReleased } from '$lib/shared/episode-eligibility';
+  // TASK C — the rotating srvNNN.<label>.cfd direct-CDN shape check (shared,
+  // client-safe): identifies a VidGrid source whose stream is the RAW CDN URL
+  // (URL masking off). With masking on the shell sees the opaque
+  // /api/playback/stream/<id> form and the metadata.adapterId gate decides.
+  import { isDirectCdnOnlyUrl } from '$lib/shared/livetv-proxy';
   // Embed message defense-in-depth: postMessage provider adapters drop any
   // message whose event.source is not the ACTIVE embed iframe's window while
   // this shell has one bound (origin validation stays the primary gate).
@@ -114,6 +119,15 @@
   // the legacy self-contained behavior.
   export let onRetry: (() => void) | null = null;
   export let onEpisodeChange: (target: PlayerEpisodeTarget) => void = () => {};
+  // TASK C (2026-12-26) — VidGrid host self-heal. Optional: the parent (watch
+  // route) implements it with the PlaybackManager's resolveFreshSource — ONE
+  // re-resolve of the SAME source with `fresh: 1` (the Worker bypasses its
+  // caches and re-runs the chain; the manager's 120s phase-2 cache is
+  // bypassed too). Returns the freshly resolved URL, or null on failure.
+  // The shell decides: a DIFFERENT url → retry playback with it (the fresh
+  // result is remembered manager-side, the normal switch path mounts it
+  // instantly); the SAME url → give up with the real error.
+  export let onVidGridFreshRetry: ((sourceId: string) => Promise<string | null>) | null = null;
   // Task 6 (2026-10-15) — in-sheet season switching. OPTIONAL props: when
   // `seasons` is empty (movies, anime movies, single-season shows) the
   // sheet renders EXACTLY as before. The watch page owns the data (the
@@ -343,20 +357,135 @@
       // mid-playback server walk (tryServerFallbackWalk sets it and re-arms
       // this watchdog) — it must NOT early-return here or the walk chain
       // would hang. Only playing/paused (success) stops the walk.
-      console.warn(`[PlayerShell] no media progress for ${NO_PROGRESS_STALL_MS / 1000}s on "${servers.find((s) => s.url === (selectedServer || source?.url || ''))?.label ?? 'source'}" — marking RED and walking`);
-      reportPlayerFailure('timeout', `No media progress for ${NO_PROGRESS_STALL_MS / 1000}s (genuine stall)`, armedSourceId);
-      // A) Mark this server RED and try the next one.
-      markServerRed(selectedServer || source?.url || '');
-      if (tryServerFallbackWalk()) return;
-      // All direct servers exhausted → fall back to an embed source.
-      // REAL evidence: 25s of ZERO progress on the active direct source —
-      // 'direct-exhausted'.
-      if (tryEmbedFallback('direct-exhausted')) return;
-      // Everything failed → show error.
-      state = 'error';
-      fatalError = 'The video is not loading. Try again or choose another source.'; errorMessage = fatalError;
-      revealControls();
+      // TASK C — a VidGrid source on the ROTATING direct-CDN shape gets its
+      // ONE-SHOT fresh re-resolve FIRST (the cached URL may point at a host
+      // that has since rotated). Only when the recovery is not available
+      // (not VidGrid / already used / fresh resolve failed) does the walk
+      // continue below.
+      if (isVidGridRotatingCdnSource()) {
+        void tryVidGridFreshRecovery('no-progress stall (no media/CDN signal for 25s)').then((recovered) => {
+          if (recovered) return;
+          continueAfterStall(armedSourceId);
+        });
+        return;
+      }
+      continueAfterStall(armedSourceId);
     }, NO_PROGRESS_STALL_MS);
+  }
+
+  /** TASK C — the post-stall continuation (the old watchdog body, verbatim:
+   *  report the real evidence, mark RED, walk the fallback chain). */
+  function continueAfterStall(armedSourceId: string) {
+    console.warn(`[PlayerShell] no media progress for ${NO_PROGRESS_STALL_MS / 1000}s on "${servers.find((s) => s.url === (selectedServer || source?.url || ''))?.label ?? 'source'}" — marking RED and walking`);
+    reportPlayerFailure('timeout', `No media progress for ${NO_PROGRESS_STALL_MS / 1000}s (genuine stall)`, armedSourceId);
+    // A) Mark this server RED and try the next one.
+    markServerRed(selectedServer || source?.url || '');
+    if (tryServerFallbackWalk()) return;
+    // All direct servers exhausted → fall back to an embed source.
+    // REAL evidence: 25s of ZERO progress on the active direct source —
+    // 'direct-exhausted'.
+    if (tryEmbedFallback('direct-exhausted')) return;
+    // Everything failed → show error.
+    state = 'error';
+    fatalError = 'The video is not loading. Try again or choose another source.'; errorMessage = fatalError;
+    revealControls();
+  }
+
+  // ─── TASK C (2026-12-26) — VidGrid host self-heal (ONE-SHOT fresh retry) ──
+  //
+  // ROOT CAUSE: yapgrid's CDN host label ROTATES (recommet.cfd →
+  // genelled.cfd → …, shape srvNNN.<label>.cfd). The Worker caches the
+  // /vidgrid sweep for minutes and PlaybackManager caches resolved sources
+  // for 120s, so a cached URL can point at a host that has since rotated and
+  // the browser fetch gets nothing.
+  //
+  // THE RECOVERY: when a VidGrid direct-CDN source fails for real (a load
+  // failure or the no-progress watchdog), do ONE automatic recovery:
+  //   re-resolve with fresh=1 (Worker cache bypass + manager phase-2 cache
+  //   bypass, see resolveFreshSource) → if the NEW url differs from the
+  //   failed one → retry playback with it (same source, same episode — the
+  //   fresh result is remembered manager-side and the normal switch path
+  //   mounts it instantly); if it is the SAME url → give up with the real
+  //   error (a retry would fail identically).
+  // "max one refresh per source per session" — the ledger below keys on
+  // sourceId and lives for the whole shell mount; a second failure of the
+  // same source never re-triggers the recovery (the normal server walk /
+  // embed fallback / error card takes over instead).
+
+  /** sourceId → true once its one-shot fresh recovery has been used. */
+  let vidgridFreshRetried: Record<string, boolean> = {};
+  /** Guards concurrent recovery attempts (the watchdog + the error path). */
+  let vidgridFreshRetryInFlight = false;
+
+  /**
+   * True when the ACTIVE source is a VidGrid DirectStream member whose media
+   * URL is the rotating direct-CDN shape. Two identity signals:
+   *   * the RAW url matches srvNNN.<label>.cfd (URL masking off);
+   *   * URL masking is ON — the shell only sees the opaque
+   *     /api/playback/stream/<id> proxy path, so the resolver-stamped
+   *     metadata.adapterId === 'vidgrid' is the (only honest) signal.
+   */
+  function isVidGridRotatingCdnSource(): boolean {
+    if (source?.type !== 'direct') return false;
+    const url = selectedServer || source.url || '';
+    if (!url) return false;
+    if (isDirectCdnOnlyUrl(url)) return true;
+    if (url.includes('/api/playback/stream/')) return source.metadata?.adapterId === 'vidgrid';
+    return false;
+  }
+
+  /**
+   * The one-shot recovery. Returns true ONLY when playback retry has been
+   * started with a freshly resolved DIFFERENT url (the caller must do
+   * nothing further). False → the normal failure continuation runs.
+   */
+  async function tryVidGridFreshRecovery(evidence: string): Promise<boolean> {
+    if (!source || source.type !== 'direct') return false;
+    const sourceId = source.sourceId;
+    const failedUrl = selectedServer || source.url || '';
+    if (!sourceId || !failedUrl) return false;
+    // ONE per source per session — the ledger is the loop guard.
+    if (vidgridFreshRetried[sourceId] || vidgridFreshRetryInFlight) return false;
+    if (!onVidGridFreshRetry) return false;
+    vidgridFreshRetried[sourceId] = true;
+    vidgridFreshRetryInFlight = true;
+    console.warn(`[PlayerShell] VidGrid direct-CDN failure (${evidence}) — one-shot fresh re-resolve (bypassing the Worker caches + the 120s phase-2 cache)`);
+    // Keep the player in the switching state while the fresh resolve runs.
+    state = 'switching-source';
+    castHint = ''; sourceError = ''; fatalError = ''; errorMessage = fatalError;
+    let freshUrl: string | null = null;
+    try {
+      freshUrl = await onVidGridFreshRetry(sourceId);
+    } catch {
+      freshUrl = null;
+    } finally {
+      vidgridFreshRetryInFlight = false;
+    }
+    if (source?.sourceId !== sourceId) return true; // session moved on — the new session owns playback
+    if (!freshUrl) {
+      // The fresh resolve itself failed — give up with the real error.
+      console.warn('[PlayerShell] VidGrid fresh re-resolve failed — falling back to the server walk');
+      reportPlayerFailure('stall-recovery', `VidGrid fresh re-resolve failed after ${evidence}`, sourceId);
+      return false;
+    }
+    if (freshUrl === failedUrl) {
+      // SAME url — the host did not rotate; a retry would fail identically.
+      console.warn('[PlayerShell] VidGrid fresh re-resolve returned the SAME url — host did not rotate; giving up with the real error');
+      reportPlayerFailure('stall-recovery', `VidGrid fresh re-resolve returned the SAME url after ${evidence} — the host did not rotate, the stream is genuinely unavailable`, sourceId);
+      return false;
+    }
+    // DIFFERENT url — the CDN rotated. Retry playback with it: the fresh
+    // result is already remembered manager-side, so the normal switch path
+    // (same source, same episode, position preserved) mounts it instantly.
+    console.warn(`[PlayerShell] VidGrid CDN host rotated — retrying playback with the freshly resolved url`);
+    markServerRed(failedUrl);
+    reportPlayerFailure('stall-recovery', `VidGrid CDN host rotated — recovered with a freshly re-resolved url after ${evidence}`, sourceId);
+    cancelPendingSourceAutomation();
+    state = 'switching-source';
+    // The playhead carries over: onSourceChange → the parent's prepare source
+    // uses the current playback time as the retry's start position.
+    onSourceChange(sourceId);
+    return true;
   }
 
   /** Arms the watchdog for one (sourceId:url) prepare session. */
@@ -2584,6 +2713,23 @@
   }
 
   function handleMediaError() {
+    // TASK C — the VidGrid direct-CDN ONE-SHOT fresh recovery runs BEFORE
+    // the server walk: a rotating host needs a fresh resolve (the cached
+    // URLs may ALL be stale), not a walk into another cached row. The ledger
+    // inside tryVidGridFreshRecovery guarantees at most one refresh per
+    // source per session; when it cannot recover (not VidGrid / already
+    // used / fresh resolve failed / same url back), the original body runs.
+    if (isVidGridRotatingCdnSource()) {
+      void tryVidGridFreshRecovery('load failure (engine fatal error)').then((recovered) => {
+        if (recovered) return;
+        handleMediaErrorAfterFreshRetry();
+      });
+      return;
+    }
+    handleMediaErrorAfterFreshRetry();
+  }
+
+  function handleMediaErrorAfterFreshRetry() {
     // Round 58 (J1) — the SERVER WALK runs FIRST for EVERY failure (a fatal
     // engine error, STREAM_NOT_FOUND / expired-token manifests, a failed
     // resolve of the active entry): while untried entries remain in `servers`
@@ -3106,6 +3252,17 @@
     // no-progress watchdog.
     resetNoProgressWatchdog();
     engineQuality = event.detail.options.length || event.detail.audioTracks.length > 1 ? event.detail : null;
+  }
+
+  // FIX 7 (2026-12-26) — REAL PROGRESS AT THE CDN LEVEL: the engine
+  // successfully fetched a playlist (LEVEL_LOADED) or a media segment
+  // (FRAG_LOADED / FRAG_BUFFERED). Bytes ARE flowing from the CDN — the
+  // no-progress watchdog resets exactly like it does for element-level
+  // progress, so a slow-starting CDN that is actually delivering data can
+  // never be called "stalled". Only 25s of ZERO signals anywhere (element,
+  // engine AND CDN) is a genuine stall.
+  function handleNetworkActivity() {
+    resetNoProgressWatchdog();
   }
 
   /** Phase 10 (GOAL 18): audio track selection through the viewport controller. */
@@ -4241,7 +4398,7 @@
 
   <!-- Immersive redesign: stage fills the ENTIRE viewport — no header/footer consuming space. -->
   <section class="stage-wrap" aria-label="Player viewport">
-    <PlayerViewport bind:this={viewport} bind:videoElement bind:iframeElement {source} {mediaUrl} mediaProtocol={playerMediaProtocol} sandboxEnabled={effectiveSandboxEnabled} sandboxPolicy={effectiveSandboxPolicy} poster={content.backdrop ?? content.poster ?? ''} title={content.title} state={effectiveState} subtitles={mergedSubtitles} {displayMode} selectedSubtitleUrl={selectedSubtitle} subtitlePrefs={subtitlePrefs} {subtitleOverlaySuppressed} on:loadedmetadata={handleLoadedMetadata} on:timeupdate={handleTimeUpdate} on:play={handlePlay} on:pause={handlePause} on:waiting={handleWaiting} on:playing={handlePlaying} on:seeking={handleSeeking} on:seeked={handleSeeked} on:ended={handleEnded} on:error={handleViewportError} on:embedload={handleEmbedLoad} on:enginequality={handleEngineQuality} on:durationchange={handleSeekOpportunity} on:loadeddata={handleSeekOpportunity} on:canplay={handleSeekOpportunity} on:progress={handleSeekOpportunity} />
+    <PlayerViewport bind:this={viewport} bind:videoElement bind:iframeElement {source} {mediaUrl} mediaProtocol={playerMediaProtocol} sandboxEnabled={effectiveSandboxEnabled} sandboxPolicy={effectiveSandboxPolicy} poster={content.backdrop ?? content.poster ?? ''} title={content.title} state={effectiveState} subtitles={mergedSubtitles} {displayMode} selectedSubtitleUrl={selectedSubtitle} subtitlePrefs={subtitlePrefs} {subtitleOverlaySuppressed} on:loadedmetadata={handleLoadedMetadata} on:timeupdate={handleTimeUpdate} on:play={handlePlay} on:pause={handlePause} on:waiting={handleWaiting} on:playing={handlePlaying} on:seeking={handleSeeking} on:seeked={handleSeeked} on:ended={handleEnded} on:error={handleViewportError} on:embedload={handleEmbedLoad} on:enginequality={handleEngineQuality} on:networkactivity={handleNetworkActivity} on:durationchange={handleSeekOpportunity} on:loadeddata={handleSeekOpportunity} on:canplay={handleSeekOpportunity} on:progress={handleSeekOpportunity} />
 
     <!-- MAVP-4 Issue 1: embed presentation veil. While the provider iframe is
          mounted but not yet presenting, this opaque layer covers the stage

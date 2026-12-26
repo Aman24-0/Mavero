@@ -823,7 +823,7 @@ async function vidgridResolveProviders(
 }
 
 /**
- * The /vidgrid route handlers. Result caching per the task spec: SUCCESS 30 min
+ * The /vidgrid route handlers. Result caching per the task spec: SUCCESS 5 min
  * per cache key via caches.default (so we do not hammer the
  * chain); NEGATIVE results 2 min. Negatives are stored as HTTP 200 bodies —
  * the Cache API reliably stores 200s — the app adapter treats `ok: false`
@@ -837,8 +837,20 @@ async function vidgridResolveProviders(
  *       runs hops 1+2 ONCE, then hop 3 for auto AND each provider in parallel;
  *       returns { ok, entries: [{ src, url, type, subtitles }] } for the
  *       providers that resolved. Its own cache key ('/providers' suffix).
+ *
+ * 2026-12-26 — HOST ROTATION SELF-HEAL (TASK C). The yapgrid CDN rotates its
+ * host label (recommet.cfd → genelled.cfd → …, shape srvNNN.<label>.cfd), so
+ * a cached success can point at a host that has since rotated and the browser
+ * fetch gets nothing. Two changes:
+ *   * `?fresh=1` BYPASSES the cache (both the success and the negative
+ *     entries) for that one call, re-runs the chain, and WRITES the new
+ *     result into the cache (the next non-fresh resolve sees it). The app's
+ *     client sends fresh=1 on the one-shot recovery retry.
+ *   * The success TTL drops 30 min → 5 min: a rotated host now self-heals on
+ *     the NEXT resolve even without the retry path, while still bounding the
+ *     chain cost to one run per 5 min per key.
  */
-const VIDGRID_CACHE_TTL_SUCCESS_S = 30 * 60;
+const VIDGRID_CACHE_TTL_SUCCESS_S = 5 * 60;
 const VIDGRID_CACHE_TTL_NEGATIVE_S = 2 * 60;
 
 /** Shared TV season/episode tail validation (both routes). */
@@ -893,18 +905,28 @@ async function handleVidGridRoute(url: URL, request: Request): Promise<Response>
         }
         const identity = `${mediaType}/${tmdbId}${season !== undefined ? `/${season}/${episode}` : ''}`;
 
+        // TASK C — `?fresh=1` bypasses the cache for THIS call (success AND
+        // negative entries), re-runs the chain, and the result is written
+        // back into the cache below (vidgridCacheResponse always puts). Any
+        // other value (or absence) keeps today's cache-first behaviour.
+        const fresh = url.searchParams.get('fresh') === '1';
+
         // ── The /providers sweep ────────────────────────────────────────────
         // Hops 1+2 once, then hop 3 for auto AND every allowlisted provider in
         // parallel. Entries only for ok:true + url (fail soft per provider).
         if (isProvidersSweep) {
                 const cacheKey = new Request(`https://cache.mavero/vidgrid/providers/${identity}`);
-                try {
-                        const cached = await caches.default.match(cacheKey);
-                        if (cached) {
-                                return new Response(cached.body, { status: cached.status, headers: cached.headers });
+                if (!fresh) {
+                        try {
+                                const cached = await caches.default.match(cacheKey);
+                                if (cached) {
+                                        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+                                }
+                        } catch {
+                                /* cache miss on error — run the sweep */
                         }
-                } catch {
-                        /* cache miss on error — run the sweep */
+                } else {
+                        console.warn('[vidgrid] fresh=1 — cache bypassed, re-running the sweep chain');
                 }
                 try {
                         const entries = await vidgridResolveProviders(mediaType as 'movie' | 'tv', tmdbId, season, episode);
@@ -948,13 +970,15 @@ async function handleVidGridRoute(url: URL, request: Request): Promise<Response>
         // The cache key INCLUDES the src: two callers asking for different
         // providers must never share a cached URL.
         const cacheKey = new Request(`https://cache.mavero/vidgrid/${identity}/src/${src}`);
-        try {
-                const cached = await caches.default.match(cacheKey);
-                if (cached) {
-                        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+        if (!fresh) {
+                try {
+                        const cached = await caches.default.match(cacheKey);
+                        if (cached) {
+                                return new Response(cached.body, { status: cached.status, headers: cached.headers });
+                        }
+                } catch {
+                        /* cache miss on error — run the chain */
                 }
-        } catch {
-                /* cache miss on error — run the chain */
         }
         try {
                 const resolved = await vidgridResolveStream(mediaType as 'movie' | 'tv', tmdbId, season, episode, src);

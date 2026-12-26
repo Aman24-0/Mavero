@@ -212,6 +212,13 @@ export const vidgridAdapter: ProviderAdapter = {
     //    credential every other call carries (mintWorkerToken returns null
     //    when the feature is dark — the param is then omitted and the
     //    Worker's token gate stays closed exactly as for the rest).
+    //    TASK C — `fresh: 1` rides BOTH routes when the resolver request
+    //    carries it (the player's one-shot VidGrid recovery retry): the
+    //    Worker bypasses caches.default (success AND negative) for that
+    //    call, re-runs the chain and writes the new result back, so a
+    //    rotated srvNNN.<label>.cfd host is re-resolved instead of being
+    //    served from a 5-minute-old success entry that no longer resolves.
+    const freshQuery = context.request.fresh === true ? 'fresh=1' : '';
     const singleRoute =
       context.request.mediaType === 'movie'
         ? `/vidgrid/movie/${tmdbId}`
@@ -224,7 +231,10 @@ export const vidgridAdapter: ProviderAdapter = {
     //    transport-level. Fail soft, never throw into the resolver.
     const callWorkerRoute = async (route: string): Promise<VidGridPayload | null> => {
       const token = mintWorkerToken(route);
-      const requestUrl = `${workerBase}${route}${token ? `?t=${encodeURIComponent(token)}` : ''}`;
+      // The token (+ fresh) is a QUERY on the route path — the Worker's
+      // token gate signs the path only, so extra params are safe.
+      const extraQuery = [token ? `t=${encodeURIComponent(token)}` : '', freshQuery].filter(Boolean).join('&');
+      const requestUrl = `${workerBase}${route}${extraQuery ? `?${extraQuery}` : ''}`;
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), VIDGRID_FETCH_TIMEOUT_MS);

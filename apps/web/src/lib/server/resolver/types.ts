@@ -44,6 +44,16 @@ export type ResolverRequest = {
    * 'dub' for MegaPlay).
    */
   variant?: string;
+  /**
+   * 2026-12-26 — VidGrid host self-heal (TASK C). When true, adapters that
+   * call Worker routes with their own result caches (the /vidgrid JSON
+   * routes) forward `?fresh=1` so the Worker BYPASSES its caches.default
+   * entries (success AND negative), re-runs the chain and writes the new
+   * result back. One-shot: the player sets this only on the recovery retry
+   * after a real playback failure. Adapters without cache semantics ignore
+   * the flag.
+   */
+  fresh?: boolean;
 };
 
 export type ContentIdentifiers = {
