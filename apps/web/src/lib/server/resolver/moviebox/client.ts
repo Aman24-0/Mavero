@@ -39,6 +39,10 @@ const TV_BFF_BASE = 'https://tv.aoneroom.com';
 const MOBILE_BFF_BASE = 'https://apig.inmoviebox.com';
 
 const LOGIN_PATH = '/wefeed-tv-bff/user/visitor-login';
+// 2026-12-26 (round 3) — the mobile BFF has its OWN visitor-login (user-api,
+// not user) and the tokens are HOST-SPECIFIC: a TV token is rejected on the
+// mobile BFF (403) and vice versa. Mobile BFF calls must use the mobile token.
+const MOBILE_LOGIN_PATH = '/wefeed-mobile-bff/user-api/visitor-login';
 const TV_PLAY_INFO_PATH = '/wefeed-tv-bff/subject/play-info/v2';
 // 2026-12-26 (fix) — MovieBox has NO search on the TV BFF (the TV BFF
 // /wefeed-tv-bff/subject/search answers 404). Search is a POST on the mobile
@@ -100,26 +104,31 @@ const X_CLIENT_INFO = JSON.stringify({
 /** The MOBILE profile (X-Client-Info) — the mobile BFF rejects the TV profile
  *  with a 403. Values mirror the public MovieBox Android client. */
 const MOBILE_CLIENT_INFO = JSON.stringify({
-  package_name: 'com.community.mbox.in',
-  version_name: '4.0.03.0920.03',
-  version_code: 50020130,
-  os: 'android',
-  os_version: '14',
+  package_name: 'com.community.oneroom',
+  version_name: '4.0.03.0930.03',
+  version_code: '50020132',
+  install_ch: 'google-play',
+  store: 'official',
   device_id: randomUUID(),
-  install_store: 'official',
+  model: 'Pixel',
   brand: 'Google',
-  model: 'Pixel 8',
-  system_language: 'en',
-  net: 'NETWORK_WIFI',
   region: 'IN',
-  timezone: 'Asia/Calcutta',
+  timezone: 'Asia/Kolkata',
 });
 
 /** The H5 (web) BFF only wants a tiny client-info JSON + x-request-lang. */
 const H5_CLIENT_INFO = JSON.stringify({ timezone: 'Asia/Kolkata' });
 
 type TokenCache = { token: string; expiresAt: number };
+/** TV BFF token (tv.aoneroom.com) — the primary stream resolver. */
 let cachedToken: TokenCache | null = null;
+/** Mobile BFF token (apig.inmoviebox.com) — the search + fallback layers. */
+let cachedMobileToken: TokenCache | null = null;
+
+/** True for the mobile BFF host (its own token + its own client identity). */
+function isMobileBff(base: string): boolean {
+  return base === MOBILE_BFF_BASE;
+}
 
 type SubjectCacheEntry = { subjectId: string; expiresAt: number };
 const subjectCache = new Map<string, SubjectCacheEntry>();
@@ -161,10 +170,19 @@ async function signedFetch(input: {
   const sorted = sortedQuery(query);
   const requestUrl = `${input.base}${input.path}${sorted ? `?${sorted}` : ''}`;
   const body = input.body ?? '';
+  const mobile = isMobileBff(input.base);
   const headers: Record<string, string> = {
     accept: MOVIEBOX_ACCEPT,
-    'x-client-info': input.clientInfo ?? X_CLIENT_INFO,
+    'x-client-info': input.clientInfo ?? (mobile ? MOBILE_CLIENT_INFO : X_CLIENT_INFO),
   };
+  if (mobile) {
+    // The mobile gateway additionally wants the app UA + these three flags
+    // (verified working request, 2026-12-26) — without them it answers 403.
+    headers['user-agent'] = 'MovieBoxPro/16.2.1';
+    headers['x-play-mode'] = '1';
+    headers['x-client-status'] = '0';
+    headers['x-requested-with'] = 'XMLHttpRequest';
+  }
   const ts = Date.now().toString();
   headers['x-client-token'] = clientToken(ts);
   if (input.method === 'POST') {
@@ -178,7 +196,7 @@ async function signedFetch(input: {
     body: input.method === 'POST' ? body : undefined,
   });
   if (input.authenticated) {
-    const token = await ensureToken();
+    const token = await ensureToken(input.base);
     if (token) headers.authorization = `Bearer ${token}`;
   }
 
@@ -200,8 +218,9 @@ async function signedFetch(input: {
   let response = await doFetch();
   if (isAuthFailure(response.status) && input.authenticated) {
     // Token expired/invalid — one silent refresh + retry.
-    cachedToken = null;
-    const fresh = await ensureToken();
+    if (mobile) cachedMobileToken = null;
+    else cachedToken = null;
+    const fresh = await ensureToken(input.base);
     if (fresh) {
       headers.authorization = `Bearer ${fresh}`;
       response = await doFetch();
@@ -239,19 +258,23 @@ function firstArray(payload: MovieBoxPayload, keys: string[]): unknown[] {
  * The visitor token. Cached module-side; a missing/failed login is a typed
  * error (the adapter turns it into a fail-soft bail-out).
  */
-async function ensureToken(): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.token;
+async function ensureToken(base: string): Promise<string> {
+  const mobile = isMobileBff(base);
+  const cache = mobile ? cachedMobileToken : cachedToken;
+  if (cache && cache.expiresAt > Date.now()) return cache.token;
   const payload = await signedFetch({
-    base: TV_BFF_BASE,
-    path: LOGIN_PATH,
+    base,
+    path: mobile ? MOBILE_LOGIN_PATH : LOGIN_PATH,
     method: 'POST',
     body: '{}',
-    label: 'visitor-login',
+    label: mobile ? 'mobile visitor-login' : 'tv visitor-login',
   });
   const data = dataOf(payload);
   const token = pickString(data.token) ?? pickString((payload as MovieBoxPayload).token);
   if (!token) throw new MovieBoxError('NO_TOKEN', 'visitor-login returned no token');
-  cachedToken = { token, expiresAt: Date.now() + TOKEN_TTL_MS };
+  const entry: TokenCache = { token, expiresAt: Date.now() + TOKEN_TTL_MS };
+  if (mobile) cachedMobileToken = entry;
+  else cachedToken = entry;
   return token;
 }
 
@@ -332,15 +355,18 @@ async function resolveSubjectId(input: {
   if (cached && cached.expiresAt > Date.now()) return cached.subjectId;
 
   const kw = input.title.trim();
+  // The mobile BFF's v1 search body uses `type` + `pageSize` (verified
+  // working request); v2 and the H5 web search use perPage + subjectType.
+  const mobileSearchBody = JSON.stringify({ keyword: kw, type: 0, page: 1, pageSize: 5 });
   const searchBody = JSON.stringify({ keyword: kw, page: 1, perPage: 20, subjectType: 0 });
   const candidates: Array<{ label: string; run: () => Promise<MovieBoxPayload> }> = [
     {
       label: 'mobile-bff search',
-      run: () => signedFetch({ base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_PATH, method: 'POST', body: searchBody, authenticated: true, clientInfo: MOBILE_CLIENT_INFO, label: 'mobile-bff search' }),
+      run: () => signedFetch({ base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_PATH, method: 'POST', body: mobileSearchBody, authenticated: true, label: 'mobile-bff search' }),
     },
     {
       label: 'mobile-bff search/v2',
-      run: () => signedFetch({ base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_V2_PATH, method: 'POST', body: searchBody, authenticated: true, clientInfo: MOBILE_CLIENT_INFO, label: 'mobile-bff search/v2' }),
+      run: () => signedFetch({ base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_V2_PATH, method: 'POST', body: searchBody, authenticated: true, label: 'mobile-bff search/v2' }),
     },
     {
       label: 'h5-bff search',
@@ -615,5 +641,6 @@ export async function resolveMovieBoxStreams(input: {
 /** Test hook: clears the module caches (token + subject mapping). */
 export function clearMovieBoxCachesForTests(): void {
   cachedToken = null;
+  cachedMobileToken = null;
   subjectCache.clear();
 }
