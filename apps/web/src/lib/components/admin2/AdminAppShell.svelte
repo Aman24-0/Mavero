@@ -9,7 +9,7 @@
    *   COMMAND    → Overview
    *   SOURCES    → Embed, DirectStream, Categories
    *   SYSTEM     → Live TV, Downloads, Feature Control, Add-ons, Notifications
-   *   ANALYTICS  → PostHog ↗, Clarity ↗ (external links)
+   *   ANALYTICS  → Google Analytics ↗ (external link)
    *
    * Warm charcoal + amber theme (no blue).
    */
@@ -17,10 +17,9 @@
   import { onMount, onDestroy } from 'svelte';
   import { page as pageInfo } from '$app/state';
   import type { Snippet } from 'svelte';
-  import { env as publicEnv } from '$env/dynamic/public';
   import {
     LayoutGrid, Code, Play, FolderTree, Tv, Download, Layers,
-    Puzzle, Bell, BarChart3, Eye, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send, TrendingUp
+    Puzzle, Bell, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send, TrendingUp
   } from 'lucide-svelte';
 
   type NavItem = {
@@ -109,17 +108,11 @@
   }
 
   // ── Analytics URLs ────────────────────────────────────────────
-  const analyticsProviders = $derived.by(() => {
-    const ingestHost = (publicEnv.PUBLIC_POSTHOG_HOST ?? 'https://eu.i.posthog.com').replace(/\/+$/, '');
-    const phHost = ingestHost.replace('://i.', '://').replace('://eu.i.', '://eu.');
-    const phProject = (publicEnv.PUBLIC_POSTHOG_PROJECT_ID ?? '').trim();
-    const clarityId = (publicEnv.PUBLIC_CLARITY_ID ?? '').trim();
-    return {
-      posthog: phProject ? `${phHost}/project/${phProject}` : phHost,
-      clarity: clarityId ? `https://clarity.microsoft.com/projects/view/${clarityId}/dashboard` : 'https://clarity.microsoft.com/',
-      ga: 'https://analytics.google.com/',
-    };
-  });
+  // 2026-12-26 — GA4 is the only analytics tool; the former extra provider
+  // links were removed together with the tools themselves.
+  const analyticsProviders = $derived.by(() => ({
+    ga: 'https://analytics.google.com/',
+  }));
 
   // ── Nav groups ────────────────────────────────────────────────
   const navGroups: NavGroup[] = [
@@ -158,8 +151,6 @@
       label: 'Analytics',
       items: [
         { id: 'ga', label: 'Google Analytics', href: analyticsProviders.ga, icon: TrendingUp, external: true },
-        { id: 'posthog', label: 'PostHog', href: analyticsProviders.posthog, icon: BarChart3, external: true },
-        { id: 'clarity', label: 'Clarity', href: analyticsProviders.clarity, icon: Eye, external: true },
       ]
     },
   ];

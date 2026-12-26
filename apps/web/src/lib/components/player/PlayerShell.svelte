@@ -712,18 +712,38 @@
   // the reactive watcher to detect new events even when the type is the same.
   let lastEmbedPlaybackSeq = 0;
   // Phase 9 fix: removed landscape controls hide timer — landscape header is always visible.
-  // B) Embed load timeout — lowered from 18s to 8s. If the iframe doesn't
-  // fire `on:load` within 8s, treat it as a failure (show the error card
-  // instead of a silent black screen, and mark the server RED for the
-  // ledger in A). The previous 18s was too conservative — the owner
-  // reported Vibranium rendering a permanent black screen because the
-  // embed page never loaded and the timeout never fired quickly enough.
-  const EMBED_LOAD_TIMEOUT_MS = 8000;
+  // B) 2026-12-26 — PROGRESS-AWARE EMBED LOAD WINDOW (replaces the fixed 8s
+  // RED transition). A slow embed is NOT a dead embed: the previous fixed 8s
+  // clock errored healthy-but-slow providers (cold CDN, slow SPA boot) and
+  // switched the user away from a source that was about to work. The window
+  // now has TWO stages:
+  //   * EMBED_LOAD_SLOW_MS (8s) without an iframe `load` → the loading card
+  //     shows the "source slow — still loading" hint. NEVER an error, never
+  //     RED, never a switch — the embed keeps loading as long as it needs.
+  //   * EMBED_LOAD_GIVEUP_MS (~28s, owner-approved 25-30s window) without ANY
+  //     `load` event → the ONLY genuine never-loaded failure. That is the
+  //     single timer allowed to mark RED + run the fallback chain.
+  // Timings are recorded for the real error taxonomy (E): ms until iframe
+  // `load`, whether it loaded at all, and whether a provider playback event
+  // arrived afterwards (embedEverPlayed / embedFirstPlayAt).
+  const EMBED_LOAD_SLOW_MS = 8000;
+  const EMBED_LOAD_GIVEUP_MS = 28000;
   let embedLoadTimer: ReturnType<typeof setTimeout> | undefined;
+  let embedSlowHintTimer: ReturnType<typeof setTimeout> | undefined;
   // Phase 8: identity guard for the embed load timeout. A stale timeout from
   // source A must NOT affect source B. This is checked in the timeout
   // callback — if the source identity has changed, the timeout is a no-op.
   let embedLoadTimeoutSourceId = '';
+  // B/E) REAL load measurements for the CURRENT embed surface: perf clock at
+  // mount (startEmbedLoadTimeout), perf clock of the iframe `load` event
+  // (0 = never loaded), and whether the >8s slow hint is showing.
+  let embedLoadStartedAt = 0;
+  let embedLoadedAt = 0;
+  let embedSlowHintShown = false;
+  // E) Real error taxonomy: when the provider's FIRST play event arrived
+  // (0 = playback never started) — lets every failure report say whether the
+  // stream eventually ran.
+  let embedFirstPlayAt = 0;
 
   // Phase 6: Wake Lock state — shell-local, never exposed as a provider capability.
   let wakeLockSupported = false;
@@ -1135,6 +1155,8 @@
     // the old source can be rejected in handleEmbedPlaybackEvent.
     embedPlaying = false;
     embedEverPlayed = false;
+    // E) the new session has not played yet — reset the first-play stamp.
+    embedFirstPlayAt = 0;
     // 2026-12-21: the new embed session has NOT loaded yet — real-load
     // evidence resets with the session.
     embedIframeLoaded = false;
@@ -1179,6 +1201,7 @@
       state = 'embed-loading';
       embedPlaying = false;
       embedEverPlayed = false;
+      embedFirstPlayAt = 0; // E) fresh surface — no provider play yet
       embedIframeLoaded = false;
       embedPlaybackSourceId = source.sourceId;
       // Player V2 corrections: same-source URL remount — kill the old
@@ -1228,6 +1251,7 @@
     // Phase 6 audit fix 2: reset embed playback state on episode switch.
     embedPlaying = false;
     embedEverPlayed = false;
+    embedFirstPlayAt = 0; // E) fresh episode — no provider play yet
     embedIframeLoaded = false;
     if (source?.sourceId) embedPlaybackSourceId = source.sourceId;
     // Player V2 corrections: an episode switch ends the previous session's
@@ -2710,8 +2734,21 @@
   //     active source (FIX 2a) — a watchdog from a departed embed can never
   //     mark or switch the CURRENT source, and its alert is suppressed by the
   //     active-source guard in reportPlayerFailure (FIX 4).
-  const EMBED_SILENCE_TIMEOUT_MS = 15_000;
+  //
+  // C) 2026-12-26 — PROGRESS-AWARE SILENCE WINDOW (replaces the fixed 15s
+  // "provider crash suspected"). Silence at 15s is SLOW, not dead — the old
+  // fixed clock produced false "crash" verdicts (a cold VidVault boot can
+  // easily take longer). The watchdog now has TWO stages, both stale-guarded:
+  //   * EMBED_SILENCE_SLOW_MS (15s) with zero provider events → a log-only
+  //     "slow — no provider events yet" note. NEVER RED, never a switch.
+  //   * EMBED_SILENCE_ESCALATE_MS (45s) STILL with zero events (and the
+  //     iframe DID load, presentation already failed open at ~3s, playback
+  //     never started) → the long, evidence-based escalation: the documented
+  //     always-on contract is genuinely violated ('no-events' taxonomy, E).
+  const EMBED_SILENCE_SLOW_MS = 15_000;
+  const EMBED_SILENCE_ESCALATE_MS = 45_000;
   let embedSilenceTimer: ReturnType<typeof setTimeout> | undefined;
+  let embedSilenceSlowTimer: ReturnType<typeof setTimeout> | undefined;
 
   function armEmbedSilenceWatchdog() {
     if (source?.type !== 'embed' || !source.url) return;
@@ -2719,9 +2756,20 @@
     // silence is NOT evidence and NO watchdog is armed.
     if (!providerExpectsPostMessage(source.url)) return;
     if (embedSilenceTimer) clearTimeout(embedSilenceTimer);
+    if (embedSilenceSlowTimer) clearTimeout(embedSilenceSlowTimer);
     // FIX 2a — capture the exact (sourceId, url) this watchdog was armed for.
     const armedSourceId = source.sourceId;
     const armedUrl = source.url;
+    // C) Stage 1 — 15s of silence is a SLOW marker (log only; never an error).
+    embedSilenceSlowTimer = setTimeout(() => {
+      embedSilenceSlowTimer = undefined;
+      if (source?.type !== 'embed') return;
+      if (source.sourceId !== armedSourceId || source.url !== armedUrl) return;
+      if (embedEverPlayed || embedPlaying) return;
+      console.info(`[PlayerShell] embed silence (slow, not an error) — "${armedSourceId}" loaded ${((Date.now() - (embedLoadedAt || embedLoadStartedAt)) / 1000).toFixed(1)}s ago, no provider events yet — continuing to wait`);
+    }, EMBED_SILENCE_SLOW_MS);
+    // C) Stage 2 — the long evidence-based escalation: loaded + zero events
+    // after the full window = the documented contract is violated.
     embedSilenceTimer = setTimeout(() => {
       embedSilenceTimer = undefined;
       // FIX 2a — stale guard: only the (sourceId, url) this watchdog was
@@ -2730,22 +2778,26 @@
       if (source?.type !== 'embed') return;
       if (source.sourceId !== armedSourceId || source.url !== armedUrl) return;
       if (embedEverPlayed || embedPlaying) return;
+      const loadMs = embedLoadedAt ? Math.max(0, embedLoadedAt - embedLoadStartedAt) : 0;
+      const silenceMs = embedLoadedAt ? Math.max(0, Date.now() - embedLoadedAt) : EMBED_SILENCE_ESCALATE_MS;
       const failedLabel = sourceOptions.find((option) => option.id === armedSourceId)?.name ?? armedSourceId;
-      console.warn(`[PlayerShell] embed contract watchdog — "${failedLabel}" (${armedSourceId}) loaded but sent none of its documented postMessage events within ${EMBED_SILENCE_TIMEOUT_MS}ms; treating as crashed`);
+      console.warn(`[PlayerShell] embed contract watchdog — "${failedLabel}" (${armedSourceId}) loaded in ${(loadMs / 1000).toFixed(1)}s but sent none of its documented postMessage events within ${(silenceMs / 1000).toFixed(0)}s; treating as a contract violation (no-events)`);
       markServerRed(armedUrl);
       // Evidence type: the provider violated its DOCUMENTED event contract →
-      // reported under 'provider-error' with the active-source guard.
-      reportPlayerFailure('embed-load', `Embed "${failedLabel}" loaded but sent none of its documented postMessage events within ${EMBED_SILENCE_TIMEOUT_MS / 1000}s — provider crash suspected`, armedSourceId);
+      // 'no-events' taxonomy (E) with the measured numbers, reported under
+      // 'provider-error' with the active-source guard.
+      reportPlayerFailure('embed-load', `no-events: Embed "${failedLabel}" loaded in ${(loadMs / 1000).toFixed(1)}s but sent none of its documented postMessage events within ${(silenceMs / 1000).toFixed(0)}s — the provider's always-on event contract is violated and no playback started`, armedSourceId, { kind: 'no-events', elapsedMs: silenceMs });
       // Offer the switch: run the SAME embed-fallback chain the dead-direct
       // path uses (it shows the "X unavailable — switched to Y" notice).
       if (tryEmbedFallback('provider-error')) return;
       // No alternate embed exists — keep the surface but tell the user.
       showServerFallbackNotice(failedLabel, 'another source');
-    }, EMBED_SILENCE_TIMEOUT_MS);
+    }, EMBED_SILENCE_ESCALATE_MS);
   }
 
   function disarmEmbedSilenceWatchdog() {
     if (embedSilenceTimer) { clearTimeout(embedSilenceTimer); embedSilenceTimer = undefined; }
+    if (embedSilenceSlowTimer) { clearTimeout(embedSilenceSlowTimer); embedSilenceSlowTimer = undefined; }
   }
 
   function handleEmbedLoad() {
@@ -2753,6 +2805,10 @@
     // MAVP-4 Issue 1: `load` no longer flips the shell to 'playing' — the
     // presentation gate decides when the loading card unmounts (see
     // revealEmbedSurface). The rest of the load bookkeeping is unchanged.
+    // B/E) REAL timing recorded FIRST: the current surface's iframe fired
+    // `load` — the slow-hint + giveup timers are now dead evidence-wise.
+    embedLoadedAt = Date.now();
+    const embedLoadTookMs = embedLoadStartedAt ? Math.max(0, embedLoadedAt - embedLoadStartedAt) : 0;
     // Phase 8: the iframe loaded successfully — clear the load timeout so
     // it cannot fire and override the state.
     clearEmbedLoadTimeout();
@@ -2760,17 +2816,23 @@
     // active embed's iframe DID fire `load`. From here on no timer may treat
     // this embed as "never loaded" (FIX 3a: the safety net consults this).
     embedIframeLoaded = true;
+    // B) SLOW-LOAD is information, never a failure: when `load` took longer
+    // than the 8s slow window, record it (structured console timing — feeds
+    // the taxonomy when a LATER real failure asks how the surface behaved) —
+    // no RED, no error card, no fallback. The stream ran; it was just slow.
+    if (embedLoadStartedAt && embedLoadTookMs > EMBED_LOAD_SLOW_MS) {
+      console.info(`[PlayerShell] embed slow-load — iframe loaded after ${(embedLoadTookMs / 1000).toFixed(1)}s (> ${EMBED_LOAD_SLOW_MS / 1000}s slow window); this is a slow source, NOT an error — playback continues`);
+    }
     // Bounded fail-open: if no provider signal and no user tap revealed the
     // embed within the policy window, reveal it anyway (silent black-box
     // embeds must never be hidden behind the loading card indefinitely).
     if (!embedSurfacePresenting) startEmbedPresentFailOpen();
     // Item 6 — EMBED SILENCE WATCHDOG: the iframe loaded, but a CRASHED
-    // provider SPA (Vibranium/vidvault: "Application error: a client-side
-    // exception has occurred") renders its own error page and sends NO
-    // postMessage ever. If no normalized provider signal (play / timeupdate /
-    // ready) arrives within 15s of load, the embed is treated as dead:
-    // mark the server RED, report telemetry, and fall back to the next
-    // embed source — never leave a raw provider error page as the surface.
+    // provider SPA (VidVault: "Application error: a client-side exception
+    // has occurred") renders its own error page and sends NO postMessage
+    // ever. The watchdog is progress-aware (C): 15s silence is a slow note;
+    // only the 45s zero-event escalation treats the documented contract as
+    // violated — mark RED, report telemetry, fall back to the next embed.
     armEmbedSilenceWatchdog();
     // Phase 3 fix: forward the iframe element ref to the watch route so
     // provider adapters can post commands to
@@ -2827,6 +2889,10 @@
     if (event.type === 'play') {
       embedPlaying = true;
       embedEverPlayed = true;
+      // E) taxonomy: stamp the FIRST provider play — later failure reports
+      // can then say whether the stream eventually ran (and it feeds the
+      // provider-error "playback had run Xs" measurement).
+      if (!embedFirstPlayAt) embedFirstPlayAt = Date.now();
       acquireWakeLock();
     } else if (event.type === 'pause' || event.type === 'ended') {
       embedPlaying = false;
@@ -2845,10 +2911,18 @@
       // provider-reported failure signal besides the iframe never firing
       // load. Stale events were already rejected above (sourceId match).
       const failedLabel = sourceOptions.find((option) => option.id === source.sourceId)?.name ?? source.sourceId;
-      console.warn(`[PlayerShell] embed provider error — "${failedLabel}" reported an explicit playback error; marking RED`);
+      // E) 'provider-error' taxonomy — the provider's OWN error, with the
+      // measured context: how long playback had run before it (or that
+      // playback never started + the real load time when it did load).
+      const playedMs = embedFirstPlayAt ? Math.max(0, Date.now() - embedFirstPlayAt) : 0;
+      const loadedMs = embedLoadedAt && embedLoadStartedAt ? Math.max(0, embedLoadedAt - embedLoadStartedAt) : 0;
+      const ranInfo = embedFirstPlayAt
+        ? `playback had run ${(playedMs / 1000).toFixed(1)}s before the error`
+        : `no provider playback had started${loadedMs ? ` (iframe loaded in ${(loadedMs / 1000).toFixed(1)}s)` : ''}`;
+      console.warn(`[PlayerShell] embed provider error — "${failedLabel}" reported an explicit playback error (${ranInfo}); marking RED`);
       disarmEmbedSilenceWatchdog();
       markServerRed(source.url ?? '');
-      reportPlayerFailure('media-error', `Provider "${failedLabel}" reported an explicit playback error`, source.sourceId);
+      reportPlayerFailure('media-error', `provider-error: Provider "${failedLabel}" reported an explicit playback error — ${ranInfo}`, source.sourceId, { kind: 'provider-error', elapsedMs: playedMs || loadedMs });
       // Viduki special case: the watch route owns the V1→V2 failover for
       // 'viduki:all-servers-failed' (its raw window-message listener) — the
       // shell must NOT race it with a second switch. Marking RED + telemetry
@@ -3342,18 +3416,21 @@
     if (state === 'embed-loading' && source?.sourceId) startEmbedLoadTimeout(source.sourceId);
   }
 
-  // ----- Phase 8: Embed load timeout -----
+  // ----- Phase 8 → 2026-12-26: EMBED LOAD WINDOW (progress-aware) -----
   //
-  // If an embed iframe never fires `on:load`, the player would stay in
-  // `embed-loading` indefinitely. This timeout transitions to the error
-  // state after EMBED_LOAD_TIMEOUT_MS (18s) — conservative enough to not
-  // interrupt slow legitimate providers.
+  // B) The old fixed EMBED_LOAD_TIMEOUT_MS (8s) RED transition is GONE. An
+  // embed whose iframe has not fired `load` yet is SLOW — never an error.
+  // Two timers now own the window:
+  //   * EMBED_LOAD_SLOW_MS (8s) — flips the loading card to the
+  //     "source slow — still loading" hint. No RED, no error, no switch.
+  //   * EMBED_LOAD_GIVEUP_MS (28s) — the ONLY genuine never-loaded failure
+  //     (owner-approved 25-30s). Fires the same fallback chain the old 8s
+  //     timeout ran, but only when the iframe genuinely never responded.
   //
-  // Stale-source protection: the timeout captures the sourceId at start
-  // time. When it fires, it checks that the current sourceIdentity still
-  // matches. If the user switched sources while the timeout was pending,
-  // the timeout is a no-op — the new source's timeout is managed by its
-  // own startEmbedLoadTimeout call.
+  // Stale-source protection: both timers capture (sourceId, url) at start
+  // time. When they fire, they check that the identity still matches. If the
+  // user switched sources while a timer was pending, the timer is a no-op —
+  // the new source's window is managed by its own startEmbedLoadTimeout call.
 
   function startEmbedLoadTimeout(sourceId: string) {
     clearEmbedLoadTimeout();
@@ -3370,6 +3447,22 @@
     // this timer, so the url check makes the guard airtight).
     const timeoutSourceUrl = source?.url ?? '';
     embedLoadTimeoutSourceId = timeoutSourceId;
+    // B/E) start the REAL measurement clock for this embed surface.
+    embedLoadStartedAt = Date.now();
+    embedLoadedAt = 0;
+    embedSlowHintShown = false;
+    // Stage 1 — the slow hint. Informational only: the loading card says the
+    // source is slow instead of silently spinning; the embed keeps loading.
+    embedSlowHintTimer = setTimeout(() => {
+      embedSlowHintTimer = undefined;
+      if (sourceIdentity !== timeoutSourceId) return;
+      if (source?.sourceId !== timeoutSourceId || (source?.url ?? '') !== timeoutSourceUrl) return;
+      if (state !== 'embed-loading') return;
+      if (embedLoadedAt) return; // loaded in the meantime — hint obsolete
+      embedSlowHintShown = true;
+      console.warn(`[PlayerShell] embed still loading after ${EMBED_LOAD_SLOW_MS / 1000}s (slow source — showing the loading hint, NOT an error; waiting up to ${EMBED_LOAD_GIVEUP_MS / 1000}s)`);
+    }, EMBED_LOAD_SLOW_MS);
+    // Stage 2 — the giveup. The only real never-loaded verdict.
     embedLoadTimer = setTimeout(() => {
       embedLoadTimer = undefined;
       // Stale-source guard: compare against the captured `timeoutSourceId`
@@ -3385,24 +3478,33 @@
       // If handleEmbedLoad already fired, state will be 'playing' and we
       // must NOT override it.
       if (state !== 'embed-loading') return;
-      // B) REAL evidence: the iframe never fired `load` within 8s (FIX 3a
-      // evidence type 2). Mark RED, report (active-source guarded), and run
-      // the embed-fallback chain — a genuinely dead embed switches away
-      // within ~8s (acceptance #3). Only when NO alternative exists does the
-      // terminal error card render.
+      // Belt-and-braces: `load` landed but the presentation gate is still
+      // holding — that surface is alive; never judge it from this timer.
+      if (embedLoadedAt) return;
+      // B/E) REAL evidence: the iframe never fired `load` after the full
+      // ~28s window ('never-loaded' taxonomy — FIX 3a evidence type 2, with
+      // the measured wait). Mark RED, report (active-source guarded), and
+      // run the embed-fallback chain. Only when NO alternative exists does
+      // the terminal error card render.
+      const waitedMs = Math.max(0, Date.now() - embedLoadStartedAt);
+      const failedLabel = sourceOptions.find((option) => option.id === timeoutSourceId)?.name ?? timeoutSourceId;
       markServerRed(source?.url ?? '');
-      reportPlayerFailure('embed-load', 'Embed iframe did not load within 8s', timeoutSourceId);
+      reportPlayerFailure('embed-load', `never-loaded: Embed "${failedLabel}" iframe never fired load after ${(waitedMs / 1000).toFixed(1)}s — the provider page did not respond`, timeoutSourceId, { kind: 'never-loaded', elapsedMs: waitedMs });
       if (tryEmbedFallback('embed-never-loaded')) return;
       state = 'error';
       fatalError = "This source didn't load. Try another."; errorMessage = fatalError;
       revealControls();
-    }, EMBED_LOAD_TIMEOUT_MS);
+    }, EMBED_LOAD_GIVEUP_MS);
   }
 
   function clearEmbedLoadTimeout() {
     if (embedLoadTimer) {
       clearTimeout(embedLoadTimer);
       embedLoadTimer = undefined;
+    }
+    if (embedSlowHintTimer) {
+      clearTimeout(embedSlowHintTimer);
+      embedSlowHintTimer = undefined;
     }
     embedLoadTimeoutSourceId = '';
   }
@@ -3439,7 +3541,15 @@
       return source?.sourceId ?? 'unknown';
     }
   }
-  function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery', message: string, failureSourceId?: string) {
+  // E) 2026-12-26 — REAL ERROR TAXONOMY. The failure report says WHICH of
+  // these actually happened, with the measured numbers — never a guess:
+  //   slow-load       (loaded, took Xs)      | never-loaded (no load after Xs)
+  //   provider-error  (provider's own error) | no-events    (loaded, no events in Xs)
+  // The kind travels as errorCode (the report-failure endpoint maps it to a
+  // reason) and the message always carries the measured seconds + whether
+  // the stream eventually ran.
+  type EmbedFailureKind = 'slow-load' | 'never-loaded' | 'provider-error' | 'no-events';
+  function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery', message: string, failureSourceId?: string, evidence?: { kind?: EmbedFailureKind; elapsedMs?: number }) {
     // FIX 4 — ALERTS ONLY FOR THE ACTIVE SOURCE. A failure whose sourceId is
     // not the CURRENTLY ACTIVE source is a stale event (a timer armed for a
     // departed source, an event from an old session) and must be a NO-OP:
@@ -3447,13 +3557,26 @@
     // watching DirectStream. Callers that act on captured (sourceId, url)
     // pass that context here; the shell's current source is authoritative.
     if (failureSourceId && failureSourceId !== source?.sourceId) return;
+    // E) The stream-outcome suffix: HOW the surface behaved — real load time
+    // + whether playback eventually ran — so a slow-but-working source is
+    // never mistaken for a dead one when reading the alert.
+    let ranSuffix = '';
+    if (source?.type === 'embed') {
+      if (embedLoadedAt && embedLoadStartedAt) ranSuffix = ` (iframe loaded in ${((embedLoadedAt - embedLoadStartedAt) / 1000).toFixed(1)}s`;
+      else if (!embedLoadedAt && embedLoadStartedAt) ranSuffix = ' (iframe never fired load';
+      else ranSuffix = ' (';
+      ranSuffix += embedFirstPlayAt
+        ? '; playback ran afterwards)'
+        : '; no provider playback event arrived)';
+    }
     trackPlaybackFailure({
       stage,
       title: content.title,
       source: source?.sourceId ?? 'unknown',
       server: shortServerLabel(),
-      errorMessage: message,
-      elapsedMs: 0,
+      errorCode: evidence?.kind ?? '',
+      errorMessage: message + ranSuffix,
+      elapsedMs: evidence?.elapsedMs ?? 0,
     });
   }
   // BUG 1 FIX: the timer arming is now IMPERATIVE, not reactive. The
@@ -3476,10 +3599,12 @@
       // evidence. For an EMBED, silence (the iframe may still be loading/
       // booting; most providers never postMessage) must never mark the embed
       // RED or switch it away (FIX 1a/3a). Embed sessions are bounded by:
-      //   * the 8s EMBED_LOAD_TIMEOUT — real evidence (iframe `load` event);
+      //   * the progress-aware LOAD WINDOW (8s slow hint, 28s never-loaded
+      //     giveup — startEmbedLoadTimeout) — the ONLY never-loaded verdict;
       //   * the presentation fail-open (~3s after load) — reveals the surface;
-      //   * the VidVault-only documented-contract watchdog (FIX 1c);
-      //   * the 10s safety net, evidence-gated by embedIframeLoaded.
+      //   * the VidVault-only documented-contract watchdog (FIX 1c), now
+      //     progress-aware too (15s slow note, 45s no-events escalation);
+      //   * this 10s safety net — backstop ONLY (never acts on an embed).
       // Only the safety net is armed here, as a backstop.
       armSafetyNet();
     }
@@ -3516,18 +3641,14 @@
         if (tryEmbedFallback('direct-exhausted')) return;
       }
       if (source?.type === 'embed') {
-        // FIX 3a — evidence gate: silence is NOT evidence. The embed may only
-        // be switched away from here when its iframe NEVER fired `load` (the
-        // 8s load timeout owns that evidence — this is a belt-and-braces
-        // duplicate with the same evidence requirement). An embed whose
-        // iframe DID load is ALIVE — the ~3s presentation fail-open (armed in
-        // handleEmbedLoad) will reveal it — so this timer must do nothing:
-        // never mark RED, never switch, never error a loaded embed (the
-        // load-at-9.5s / reveal-at-12.5s window must survive this timer).
-        if (!embedIframeLoaded) {
-          markServerRed(source.url || '');
-          if (tryEmbedFallback('embed-never-loaded')) return;
-        }
+        // B) 2026-12-26 — the embed branch of the 10s safety net NO LONGER
+        // ACTS. The old pairing (fixed 8s load timeout + this 10s net both
+        // treating "no iframe load yet" as failure) marked healthy-but-slow
+        // providers RED and switched away from a source that was about to
+        // work. The progress-aware load window owns never-loaded evidence
+        // now (28s giveup — startEmbedLoadTimeout), and the gated VidVault
+        // contract watchdog owns the 15s/45s silence stages. This net is a
+        // pure backstop for embeds: it never marks RED and never switches.
         return;
       }
       state = 'error';
@@ -3601,7 +3722,7 @@
   //   - "fresh URL fails twice" (attempts >= 2): mark RED + fallback walk FIRST
   //     so a flaky server doesn't burn all 3 retries.
   //   - Telemetry: stage 'stall-recovery' so the owner can see how often it
-  //     happens in Telegram/PostHog.
+  //     happens in Telegram/GA4.
   const STALL_RECOVERY_BUDGET_MS = 20_000;
   const STALL_RECOVERY_MAX_ATTEMPTS = 3;
   let stallRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -4180,7 +4301,7 @@
            bordered loading-card / buffering-card styles are retired. -->
       <div class="spinner-layer" role="status" aria-live="polite">
         <div class="spinner-ring" class:small={state === 'buffering'} aria-hidden="true"><span></span><span></span></div>
-        <span class="spinner-label">{stallReconnecting ? 'Reconnecting…' : state === 'buffering' ? 'Buffering' : effectiveState === 'switching-source' ? 'Switching source' : effectiveState === 'embed-loading' ? 'Starting stream' : 'Preparing stream'}</span>
+        <span class="spinner-label">{stallReconnecting ? 'Reconnecting…' : state === 'buffering' ? 'Buffering' : effectiveState === 'switching-source' ? 'Switching source' : effectiveState === 'embed-loading' ? (embedSlowHintShown ? 'Source slow — still loading…' : 'Starting stream') : 'Preparing stream'}</span>
       </div>
     {/if}
     <!-- Player UI V2 (Part 1, Phase 2A): simulated BRIGHTNESS overlay — a

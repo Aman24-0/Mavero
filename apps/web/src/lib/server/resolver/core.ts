@@ -37,7 +37,15 @@ function providerStatusAllowsPlayback(config: TrustedResolutionConfig): boolean 
     || (config.provider.status === 'experimental' && experimentalPlaybackAllowed(config));
 }
 
-function adapterFor(config: TrustedResolutionConfig, dependencies: ResolverDependencies): ProviderAdapter | undefined {
+/**
+ * Resolves the ProviderAdapter for a trusted config — EXACTLY the adapter
+ * selection `resolveSourceFromConfig` applies (adapter_id registry →
+ * integration-type registry). Exported for the embed-first fast phase
+ * (2026-12-26): the fast phase must inspect the SAME adapter the full
+ * resolve would pick so "template-only" means "the requested source's own
+ * adapter is a zero-network template adapter".
+ */
+export function adapterFor(config: TrustedResolutionConfig, dependencies: ResolverDependencies): ProviderAdapter | undefined {
   const type = (config.source.integration_type ?? config.provider.integration_type) as IntegrationType;
   const adapterId = config.provider.adapter_id;
   return (adapterId ? dependencies.adaptersById?.[adapterId] ?? createDefaultAdapterIds()[adapterId] : undefined)

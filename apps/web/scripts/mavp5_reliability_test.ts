@@ -241,10 +241,11 @@ ok(/if \(request\.allowFallback === false\)\s*\{[\s\S]*?resolveSourceFromConfig/
 // The client's resolver timeout + the shell's presentation gate are untouched.
 ok(managerCode.includes('const RESOLVER_TIMEOUT_MS = 15000;'),
   'RC-3: the 15s client resolver timeout is unchanged');
-// 2026-12 pin update: the embed load ceiling was lowered to 8s by later player
-// rounds; the presentation fail-open bound is unchanged.
-ok(shellCode.includes('EMBED_PRESENT_FAIL_OPEN_MS = 3000') && shellCode.includes('const EMBED_LOAD_TIMEOUT_MS = 8000;'),
-  'RC-3: the MAVP-4 presentation gate bound (3s fail-open) and the 8s embed timeout are unchanged (timeout lowered from 18s by later rounds)');
+// 2026-12-26 update (embed playback fixes, Part B): the presentation
+// fail-open bound is unchanged; the fixed 8s embed timeout was replaced by
+// the progress-aware load window (8s slow hint + 28s never-loaded giveup).
+ok(shellCode.includes('EMBED_PRESENT_FAIL_OPEN_MS = 3000') && shellCode.includes('const EMBED_LOAD_SLOW_MS = 8000;') && shellCode.includes('const EMBED_LOAD_GIVEUP_MS = 28000;'),
+  'RC-3: the MAVP-4 presentation gate bound (3s fail-open) is unchanged and the embed load window is progress-aware (8s hint / 28s giveup — no fixed-8s error)');
 section('Issue 3 — embed rendering delay');
 
 // ---------------------------------------------------------------------------

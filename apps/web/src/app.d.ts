@@ -34,8 +34,8 @@ declare global {
       // the full request trace. NEVER used as an auth/authorization
       // boundary — only as a diagnostic correlation label.
       requestId: string;
-      // was REMOVED together with the custom analytics pipeline. PostHog
-      // Cloud manages its own visitor identity.
+      // was REMOVED together with the custom analytics pipeline. Analytics
+      // identity is managed by the remaining analytics tool (GA4 user id).
     }
 
     interface PageData {

@@ -1,15 +1,14 @@
 /**
  * Google Analytics 4 client (2026-12-24) — traffic + event analytics.
  *
- * Mirrors the PostHog transport contract (posthog.ts) so both can run side by
- * side while GA4 is being evaluated:
+ * GA4 is the only analytics transport (2026-12-26):
  *
  *   * DARK BY DEFAULT — no PUBLIC_GA_ID → every call is a no-op.
  *   * NEVER THROWS — analytics can never affect playback, auth or navigation.
  *   * ADMIN EXCLUDED — /admin/* is not product traffic.
  *   * PRODUCTION ONLY — preview deploys, localhost and automation are not users.
  *   * SPA-AWARE — send_page_view is OFF; the layout sends one page_view per
- *     client-side navigation (the same place it calls phPageview).
+ *     client-side navigation.
  *
  * No SDK: gtag.js is injected once and driven through the dataLayer shim.
  */
@@ -38,7 +37,7 @@ export function gaConfigured(): boolean {
   return gaId().length > 0;
 }
 
-/** Same four gates as posthog.ts — admin, non-prod host, automation, SSR. */
+/** The four suppression gates — admin, non-prod host, automation, SSR. */
 function suppressed(): boolean {
   if (typeof window === 'undefined') return true;
   const { pathname, hostname } = window.location ?? { pathname: '', hostname: '' };

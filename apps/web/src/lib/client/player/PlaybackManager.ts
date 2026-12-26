@@ -143,6 +143,39 @@ const INITIAL_STATE: PlaybackManagerState = {
   capabilities: EMBED_PLAYBACK_CAPABILITIES,
 };
 
+/** Raw resolver JSON payload (both phases share the shape). */
+type ResolvePayload = { ok?: boolean; source?: unknown; error?: { code?: string; message?: string }; pending?: boolean; phase?: string };
+
+/**
+ * 2026-12-26 — phase-2 merge cache ("merged into the source list").
+ *
+ * When the fast embed phase mounts the iframe first, the slow full resolve
+ * keeps running in the background. Its result — typically the admin DEFAULT
+ * source, frequently the DirectStream fan-out — is cached here keyed by
+ * (content, season, episode, sourceId). The next loadSource for that exact
+ * key (a user switch to DirectStream, or the embed auto-fallback walk)
+ * mounts the cached result INSTANTLY instead of waiting for another
+ * resolve. One-shot (taken on use) + hard TTL + expiry check, because the
+ * cached direct URLs are signed.
+ */
+const PRE_RESOLVED_TTL_MS = 120_000;
+type PreResolvedEntry = { source: PlayerSource; at: number; key: string };
+
+/** Cache key — the full request identity (never shared across episodes). */
+function preResolveKey(body: Record<string, unknown>): string {
+  return `${String(body.contentId ?? '')}:${String(body.mediaType ?? '')}:${body.season ?? ''}:${body.episode ?? ''}:${String(body.sourceId ?? '')}`;
+}
+
+/**
+ * Cache key variant for a RESOLVED result: same content/episode identity,
+ * but keyed by the source the resolver actually landed on. The background
+ * full resolve of a request for source X may land on the admin default Y
+ * (e.g. the DirectStream fan-out) — a later switch to Y must hit the cache.
+ */
+function preResolveKeyFor(body: Record<string, unknown>, resolvedSourceId: string): string {
+  return `${String(body.contentId ?? '')}:${String(body.mediaType ?? '')}:${body.season ?? ''}:${body.episode ?? ''}:${resolvedSourceId}`;
+}
+
 export class PlaybackManager {
   /** Internal mutable state. Read externally via `getState()` only. */
   private _state: PlaybackManagerState = { ...INITIAL_STATE };
@@ -161,6 +194,17 @@ export class PlaybackManager {
     unsubscribe: null,
     abortController: null,
   };
+
+  /**
+   * 2026-12-26 — embed-first resolve: abort controllers of BACKGROUND phase-2
+   * (full) resolves still enriching a mounted embed. A source switch, reset
+   * or dispose aborts all of them — a background resolve must never outlive
+   * the session it enriched.
+   */
+  private backgroundControllers = new Set<AbortController>();
+
+  /** Phase-2 merge cache (see `preResolveKey` / PRE_RESOLVED_TTL_MS). */
+  private preResolved = new Map<string, PreResolvedEntry>();
 
   /** Incremented on every `loadSource()`. Used as the race-condition guard. */
   private sessionId = 0;
@@ -250,8 +294,11 @@ export class PlaybackManager {
     if (!this.active) return;
     const sessionId = ++this.sessionId;
 
-    // Abort any in-flight resolution.
+    // Abort any in-flight resolution — the primary fetch AND any background
+    // phase-2 enrich of the previous session (its result is inert for the
+    // new session anyway, but the network must not keep running).
     this.session.abortController?.abort();
+    this.abortBackgroundPhases();
     const controller = new AbortController();
     this.session.abortController = controller;
 
@@ -330,55 +377,74 @@ export class PlaybackManager {
         // Player startup instrumentation: resolver dispatch + response.
         // Milestone names only — never request bodies or URLs.
         markPlayerMilestone('mavero:resolver-request');
-        // 2026-12-02 — COLD-START RETRY. The first resolve on a cold serverless
-        // instance pays the boot cost on top of the resolver work, so it timed
-        // out (observed 6.6-7.7s) while an immediate retry succeeded in under a
-        // second because the function was warm. One silent retry turns that
-        // "source isn't available" dead-end into a normal first play.
-        let response = await this.fetcher('/api/playback/resolve', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-        let payload = (await response.json()) as { ok?: boolean; source?: unknown; error?: { code?: string; message?: string } };
-        if (!response.ok || !payload.ok || !payload.source) {
-          const firstCode = payload.error?.code ?? '';
-          const retryable = firstCode === 'RESOLUTION_TIMEOUT' || firstCode === 'UPSTREAM_TIMEOUT' || firstCode === '';
-          // 2026-12-02 — the user must NEVER see "source not available" while a
-          // fallback could still succeed. Two silent attempts:
-          //   1) a quick retry (covers a cold start),
-          //   2) a FULL resolve without the fast flag, so every other source is
-          //      tried (the player keeps showing "Loading player…").
-          // Only after both fail does the error surface.
-          const attempts = [
-            { delay: 500, dropFast: false },
-            { delay: 1200, dropFast: true },
-          ];
-          for (const attempt of attempts) {
-            if (!retryable || !this.active || sessionId !== this.sessionId) break;
-            await new Promise((resolve) => setTimeout(resolve, attempt.delay));
-            if (!this.active || sessionId !== this.sessionId) return;
-            if (attempt.dropFast) delete (body as { fast?: boolean }).fast;
-            markPlayerMilestone('mavero:resolver-retry');
-            response = await this.fetcher('/api/playback/resolve', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify(body),
-              signal: controller.signal,
-            });
-            payload = (await response.json()) as { ok?: boolean; source?: unknown; error?: { code?: string; message?: string } };
-            if (response.ok && payload.ok && payload.source) break;
-          }
-        }
-        markPlayerMilestone('mavero:resolver-response');
-        if (!this.active || sessionId !== this.sessionId) return;
 
-        safeSource = normalizePlayerSource(payload.source);
-        if (!response.ok || !payload.ok || !safeSource) {
-          const code = payload.error?.code ?? '';
-          const message = payload.error?.message ?? 'This source is currently unavailable.';
-          throw new ResolverError(code || 'RESOLUTION_UNAVAILABLE', message);
+        // 2026-12-26 — EMBED-FIRST RESOLVE (Part A). TWO PARALLEL CALLS:
+        //
+        //   P1 — `phase: 'embed'`: the ZERO-NETWORK fast phase. Asks the resolver
+        //        for the requested source ONLY when it is a template provider
+        //        (Cobalt/Copper/Methane/Neon/Plutonium/Tungsten/Vibranium render
+        //        by string substitution and return instantly). The embed iframe
+        //        mounts the moment P1 lands — pressing Play no longer waits for
+        //        the DirectStream fan-out, and switching to another embed source
+        //        is instant. `pending: true` in the P1 response means the fast
+        //        phase does not apply for this source (e.g. a forced `ds`
+        //        DirectStream URL — waiting for phase 2 is then expected).
+        //
+        //   P2 — the existing FULL resolve below (fast flag + cold-start retry
+        //        ladder): unchanged, authoritative. When P1 already mounted an
+        //        embed, P2 keeps running in the background and its result (the
+        //        admin default — typically the DirectStream fan-out) is MERGED
+        //        into the available sources via the phase-2 cache, so a later
+        //        switch to that source mounts instantly instead of re-resolving.
+        //
+        // The old contract is preserved: callers that resolve once (or a body
+        // without `phase`) get today's behaviour; the manager's public API is
+        // unchanged.
+        const cacheKey = preResolveKey(body);
+        const preResolved = this.takePreResolved(cacheKey);
+        if (preResolved) {
+          // Phase-2 merge hit: the slow resolve already produced this exact
+          // (content, episode, source) result moments ago — mount instantly.
+          safeSource = preResolved;
+        } else {
+          // P1 — the fast phase. Never retried, never error-bearing: any
+          // failure (network, 429, invalid payload) degrades to "wait for P2".
+          const embedPhase = this.fetchResolveJson({ ...body, phase: 'embed' }, controller.signal).catch(() => null);
+          // P2 — the slow phase, started IN PARALLEL (not awaited unless P1
+          // says pending). Own abort controller: a session switch aborts it
+          // via abortBackgroundPhases() without touching the primary fetch.
+          const bgController = new AbortController();
+          const bgTimeout = setTimeout(() => { timedOut = true; bgController.abort(); }, 16_000);
+          this.backgroundControllers.add(bgController);
+          const fullPhase = this.resolveWithRetries(body, bgController.signal, sessionId);
+          const embedPayload = await embedPhase;
+          const embedSource = embedPayload && embedPayload.ok === true && !embedPayload.pending ? normalizePlayerSource(embedPayload.source) : null;
+          if (this.active && sessionId === this.sessionId && embedSource) {
+            // Mount NOW — the embed iframe goes up while the fan-out runs.
+            safeSource = embedSource;
+            void fullPhase.then(
+              (p2) => this.absorbPhase2(sessionId, body, p2.payload),
+              () => undefined, // silent — playback already works; P2 failure must not surface
+            ).finally(() => {
+              clearTimeout(bgTimeout);
+              this.backgroundControllers.delete(bgController);
+            });
+            markPlayerMilestone('mavero:resolver-response');
+          } else {
+            // No instant embed (pending / error / stale session) — the full
+            // resolve is the authoritative outcome, exactly as before.
+            const { response, payload } = await fullPhase;
+            clearTimeout(bgTimeout);
+            this.backgroundControllers.delete(bgController);
+            if (!this.active || sessionId !== this.sessionId) return;
+            markPlayerMilestone('mavero:resolver-response');
+            safeSource = normalizePlayerSource(payload.source);
+            if (!response.ok || !payload.ok || !safeSource) {
+              const code = payload.error?.code ?? '';
+              const message = payload.error?.message ?? 'This source is currently unavailable.';
+              throw new ResolverError(code || 'RESOLUTION_UNAVAILABLE', message);
+            }
+          }
         }
       }
 
@@ -557,6 +623,116 @@ export class PlaybackManager {
   }
 
   /**
+   * Abort every background phase-2 resolve. Called on session switch,
+   * reset and dispose.
+   */
+  private abortBackgroundPhases(): void {
+    for (const controller of this.backgroundControllers) {
+      try { controller.abort(); } catch { /* abort must never throw */ }
+    }
+    this.backgroundControllers.clear();
+  }
+
+  /**
+   * Single resolver POST — no retries. Used by the fast embed phase; the
+   * full resolve uses `resolveWithRetries` below. Returns null when the
+   * fetch itself fails (the caller degrades to the slow phase).
+   */
+  private async fetchResolveJson(body: Record<string, unknown>, signal?: AbortSignal): Promise<ResolvePayload | null> {
+    const response = await this.fetcher('/api/playback/resolve', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    return (await response.json()) as ResolvePayload;
+  }
+
+  /**
+   * The FULL resolve (the slow phase) — the pre-existing behaviour, verbatim:
+   * one POST with the cold-start retry ladder (a quick retry for a cold
+   * serverless start, then a full resolve without the fast flag). Never
+   * sends `phase` — a body without `phase` is exactly the old contract.
+   */
+  private async resolveWithRetries(body: Record<string, unknown>, signal: AbortSignal | undefined, sessionId: number): Promise<{ response: Response; payload: ResolvePayload }> {
+    // 2026-12-02 — COLD-START RETRY. The first resolve on a cold serverless
+    // instance pays the boot cost on top of the resolver work, so it timed
+    // out (observed 6.6-7.7s) while an immediate retry succeeded in under a
+    // second because the function was warm. One silent retry turns that
+    // "source isn't available" dead-end into a normal first play.
+    let response = await this.fetcher('/api/playback/resolve', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    let payload = (await response.json()) as ResolvePayload;
+    if (!response.ok || !payload.ok || !payload.source) {
+      const firstCode = payload.error?.code ?? '';
+      const retryable = firstCode === 'RESOLUTION_TIMEOUT' || firstCode === 'UPSTREAM_TIMEOUT' || firstCode === '';
+      // 2026-12-02 — the user must NEVER see "source not available" while a
+      // fallback could still succeed. Two silent attempts:
+      //   1) a quick retry (covers a cold start),
+      //   2) a FULL resolve without the fast flag, so every other source is
+      //      tried (the player keeps showing "Loading player…").
+      // Only after both fail does the error surface.
+      const attempts = [
+        { delay: 500, dropFast: false },
+        { delay: 1200, dropFast: true },
+      ];
+      for (const attempt of attempts) {
+        if (!retryable || !this.active || sessionId !== this.sessionId) break;
+        await new Promise((resolve) => setTimeout(resolve, attempt.delay));
+        if (!this.active || sessionId !== this.sessionId) break;
+        if (attempt.dropFast) delete (body as { fast?: boolean }).fast;
+        markPlayerMilestone('mavero:resolver-retry');
+        response = await this.fetcher('/api/playback/resolve', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal,
+        });
+        payload = (await response.json()) as ResolvePayload;
+        if (response.ok && payload.ok && payload.source) break;
+      }
+    }
+    return { response, payload };
+  }
+
+  /**
+   * Take (one-shot) a cached phase-2 result for this exact request identity.
+   * Stale (older than the TTL) or expired signed results are dropped.
+   */
+  private takePreResolved(key: string): PlayerSource | null {
+    const entry = this.preResolved.get(key);
+    if (!entry) return null;
+    this.preResolved.delete(key);
+    if (Date.now() - entry.at > PRE_RESOLVED_TTL_MS) return null;
+    if (!isPlayablePlayerSource(entry.source) || sourceIsExpired(entry.source)) return null;
+    return entry.source;
+  }
+
+  /**
+   * MERGE — the background phase-2 (full resolve) landed while a fast-phase
+   * embed is playing. Its result (typically the admin default / the
+   * DirectStream fan-out) joins the available sources: the next loadSource
+   * for this identity mounts it instantly. Never touches the active
+   * playback session — no reload, no state change, no toast. A stale result
+   * (session moved on), an unplayable/expired source, or the source we are
+   * ALREADY playing are ignored.
+   */
+  private absorbPhase2(sessionId: number, body: Record<string, unknown>, payload: ResolvePayload | null): void {
+    if (!this.active || sessionId !== this.sessionId) return;
+    if (!payload || payload.ok !== true || !payload.source) return;
+    const source = normalizePlayerSource(payload.source);
+    if (!source || !isPlayablePlayerSource(source) || sourceIsExpired(source)) return;
+    if (this._state.source?.sourceId === source.sourceId) return; // already playing it
+    // Keyed by the RESOLVED source identity (see preResolveKeyFor) so a
+    // later user switch / fallback to that exact source is a cache hit.
+    this.preResolved.set(preResolveKeyFor(body, source.sourceId), { source, at: Date.now(), key: preResolveKeyFor(body, source.sourceId) });
+  }
+
+  /**
    * Tear down the active session. Called by:
    *   - `loadSource()` before starting a new session.
    *   - `dispose()` on route unmount.
@@ -587,6 +763,9 @@ export class PlaybackManager {
   reset(): void {
     if (!this.active) return;
     this.sessionId += 1; // Invalidate any in-flight session.
+    this.session.abortController?.abort();
+    this.abortBackgroundPhases();
+    this.preResolved.clear(); // a new episode invalidates every cached phase-2 result
     void this.destroySession(this.sessionId);
     this.patch(this.sessionId, { ...INITIAL_STATE });
   }
@@ -599,6 +778,8 @@ export class PlaybackManager {
     this.active = false;
     this.sessionId += 1;
     this.session.abortController?.abort();
+    this.abortBackgroundPhases();
+    this.preResolved.clear();
     void this.destroySession(this.sessionId);
     this.subscribers.clear();
     this.eventSubscribers.clear();

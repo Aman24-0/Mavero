@@ -169,9 +169,9 @@ function rawRegionCode(source: string, startMarker: string, endMarker: string): 
   const urlWatcherRegion = rawRegionCode(shell, '// MAVP-4 Issue 1: same-source URL change', '// Phase 6: episode switch cleanup');
   ok(urlWatcherRegion.includes("state = 'embed-loading';") && urlWatcherRegion.includes('startEmbedLoadTimeout(source.sourceId)'), '1.7c a same-source URL change (episode switch) restarts the full gate with a fresh load timeout');
   ok(urlWatcherRegion.includes('source.sourceId === sourceIdentity'), '1.7d the URL watcher only covers the SAME source (no double reset with the id watcher)');
-  const episodeRegion = rawRegionCode(shell, '// Phase 6: episode switch cleanup', '// ----- Phase 8: Embed load timeout');
+  const episodeRegion = rawRegionCode(shell, '// Phase 6: episode switch cleanup', '// ----- Phase 8 → 2026-12-26: EMBED LOAD WINDOW');
   ok(episodeRegion.includes('clearEmbedPresentFailOpen();'), '1.7e an episode switch clears the pending fail-open');
-  const retryRegion = rawRegionCode(shell, 'function retry()', '// ----- Phase 8: Embed load timeout');
+  const retryRegion = rawRegionCode(shell, 'function retry()', '// ----- Phase 8 → 2026-12-26: EMBED LOAD WINDOW');
   ok(retryRegion.includes('embedSurfacePresenting = false;') && retryRegion.includes('clearEmbedPresentFailOpen();'), '1.7f a retry restarts the presentation gate');
 
   // 1.8 Full cleanup on destroy.
@@ -182,9 +182,12 @@ function rawRegionCode(source: string, startMarker: string, endMarker: string): 
   // 1.9 The iframe still mounts eagerly (no delayed creation/navigation).
   ok(/loading="eager"/.test(viewport), '1.9a the provider iframe keeps loading="eager"');
   ok(viewport.includes("on:load={() => { markPlayerMilestone('mavero:iframe-load'); dispatch('embedload'); }}"), '1.9b the viewport load event contract is unchanged');
-  // 2026-12 pin update: the embed load ceiling was lowered to 8s by later player
-  // rounds (the server walk + silence watchdog cover recovery).
-  ok(/const EMBED_LOAD_TIMEOUT_MS = 8000;/.test(shellCode), '1.9c the embed load timeout is 8s (lowered from the original 18s by later player rounds)');
+  // 2026-12-26 update (embed playback fixes, Part B): the fixed 8s RED
+  // transition was replaced by the progress-aware load window — an 8s slow
+  // HINT (never an error) and a 28s never-loaded giveup (the only real
+  // failure). The 18s→8s→28s history: 8s errored healthy-but-slow providers.
+  ok(/const EMBED_LOAD_SLOW_MS = 8000;/.test(shellCode) && /const EMBED_LOAD_GIVEUP_MS = 28000;/.test(shellCode), '1.9c the embed load window is progress-aware (8s slow hint, 28s never-loaded giveup — no fixed-8s error)');
+  ok(!/EMBED_LOAD_TIMEOUT_MS/.test(shellCode), '1.9d the fixed EMBED_LOAD_TIMEOUT_MS clock is fully removed');
 }
 
 // ---------------------------------------------------------------------------

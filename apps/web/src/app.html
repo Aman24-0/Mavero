@@ -56,41 +56,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap" />
     %sveltekit.head%
-    <!-- Analytics (2026-12-02): PostHog only, sent from the client module
-         src/lib/client/analytics/track.ts through our own Worker
-         (ingest.maveroweb.space) so ad-blockers cannot drop events. Umami was
-         removed from the codebase entirely.
-         Admin routes are EXCLUDED from every tool: the Clarity loader below
-         bails out on /admin/*, and the PostHog transport no-ops there. -->
-    <script>
-      // Analytics loader — admin-route exclusion. Runs inline, synchronously,
-      // BEFORE hydration: on /admin routes no analytics script is added at all,
-      // so the admin panel ships zero analytics network requests. Everything is
-      // wrapped in try/catch — analytics must never break the app.
-      (function () {
-        try {
-          if (window.location.pathname.indexOf('/admin') === 0) return;
-
-          // 2026-12-01 — Microsoft Clarity (recordings + heatmaps). Privacy
-          // first: every input is masked, and it only loads when the id exists.
-          var clarityId = '%sveltekit.env.PUBLIC_CLARITY_ID%';
-          // Production domain only — preview deploys and automation are not users.
-          var isProdHost = location.hostname === 'maveroweb.space' || location.hostname === 'www.maveroweb.space';
-          var isBot = navigator.webdriver === true || /bot|crawler|spider|headless|lighthouse|pagespeed/i.test(navigator.userAgent || '');
-          if (!isAdminSurface && isProdHost && !isBot && clarityId && clarityId.indexOf('sveltekit') === -1) {
-            (function (c, l, a, r, i, t, y) {
-              c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
-              t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i;
-              y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
-            })(window, document, 'clarity', 'script', clarityId);
-            window.clarity('consent');
-          }
-
-        } catch (e) {
-          /* analytics must never break the app */
-        }
-      })();
-    </script>
+    <!-- Analytics (2026-12-26): GA4 only, driven from the client module
+         src/lib/client/analytics/ga.ts (initGA injects gtag.js — no inline
+         loader is needed here). The former third-party loader snippet was
+         removed from the codebase entirely. Admin routes are EXCLUDED by the
+         ga.ts suppression gates. -->
   </head>
   <body data-sveltekit-preload-data="hover">
     <!-- Performance pass (Phase 1.1): preload-data set to 'hover'.

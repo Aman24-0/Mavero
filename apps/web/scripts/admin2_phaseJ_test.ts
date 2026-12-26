@@ -79,10 +79,9 @@ assert.match(adminAppShell, /id: 'integrations'/, 'drawer has Add-ons');
 assert.match(adminAppShell, /id: 'notifications'/, 'drawer has Notifications');
 ok('4a. All expected drawer items present');
 
-assert.match(adminAppShell, /id: 'posthog'/, 'drawer has PostHog');
-assert.match(adminAppShell, /id: 'clarity'/, 'drawer has Clarity');
+assert.match(adminAppShell, /id: 'ga'/, 'drawer has Google Analytics');
 assert.match(adminAppShell, /external: true/, 'analytics items are external');
-ok('4b. Analytics = PostHog + Clarity external links');
+ok('4b. Analytics = Google Analytics external link (2026-12-26: GA4 only)');
 
 // ============================================================
 // 5. onDestroy guarded for SSR

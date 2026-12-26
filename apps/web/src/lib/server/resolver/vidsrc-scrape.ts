@@ -161,7 +161,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
 
     // 2026-12-02 — FUEL GAUGE. Measure every adapter so the slow one is
     // identifiable instead of guessed: the numbers land in one structured line
-    // (and in PostHog as `resolve_timing`).
+    // (the [resolve-timing] log).
     const adapterTimings: Record<string, number> = {};
     lastAdapterTimings = adapterTimings;
     const timed = <T,>(label: string, work: Promise<T>): Promise<T> => {

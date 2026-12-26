@@ -170,12 +170,12 @@ function sliceOf(source: string, startMarker: string, endMarker: string): string
   // installs the same shape the real Umami Cloud script exposes.
   type Recorded = { name: string; props: Record<string, unknown> };
   const recorded: Recorded[] = [];
-  // PostHog is the only transport now; assert through the analytics sink.
+  // GA is the only transport now; assert through the analytics sink.
   __setAnalyticsSink((name, props) => recorded.push({ name, props: props ?? {} } as Recorded));
   const globalScope = globalThis as unknown as { window?: unknown };
   const originalWindow = globalScope.window;
   globalScope.window = {
-    // PostHog is the only transport now — assert through the analytics sink.
+    // GA is the only transport now — assert through the analytics sink.
     umami: { track: () => {} },
   };
   try {

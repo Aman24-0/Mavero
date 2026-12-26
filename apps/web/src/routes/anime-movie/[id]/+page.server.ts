@@ -22,7 +22,7 @@ import type { PageServerLoad } from './$types';
  *
  * The /anime-movie/ route exists so that:
  *   1. Anime movies can be distinguished from regular movies in the URL
- *      (SEO + user clarity).
+ *      (SEO + human readability).
  *   2. The anime discover/explorer pages can link to /anime-movie/{id}
  *      instead of /movie/{id} for anime-classified movies.
  */

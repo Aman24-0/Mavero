@@ -4,7 +4,7 @@ import { env as publicEnv } from '$env/dynamic/public';
 import { getDetail } from '$lib/server/content/service';
 import type { Database } from '$lib/server/supabase/database.types';
 import type { NormalizedMediaItem } from '$lib/server/content/types';
-import { resolveSourceFromConfig } from './core';
+import { resolveSourceFromConfig, adapterFor } from './core';
 import { ResolverError, asResolverError } from './errors';
 import { parseResolverRequest } from './identifiers';
 import { DEFAULT_FALLBACK_MAX_ATTEMPTS, resolveWithBoundedFallback, type FallbackAttempt, type FallbackCandidate } from './fallback';
@@ -26,6 +26,85 @@ import type { ResolverDependencies, ResolverRequest, TrustedResolutionConfig } f
 export { RESOLVER_OVERALL_DEADLINE_MS } from './deadline';
 
 export type ResolverClient = SupabaseClient<Database>;
+
+/**
+ * 2026-12-26 — EMBED-FIRST FAST PHASE (Part A of the embed playback fixes).
+ *
+ * Resolves ONLY the requested source, and ONLY when that source's own
+ * adapter is a zero-network template adapter (integration types 'template',
+ * 'direct', 'embed' — the provider templates render by string substitution
+ * and return instantly). The DirectStream fan-out (vidstream / vidmovies /
+ * vidgrid — the 'api'/'vidsrc-scrape' adapters) is NEVER attempted here, and
+ * neither is the fallback walk: those belong to the slow phase (the existing
+ * full `resolveSource` call, which stays unchanged).
+ *
+ * Contract:
+ *   * Returns the resolved SourceResult when the requested source is a
+ *     template and resolves cleanly — the player mounts the embed iframe
+ *     the moment this lands (target < ~1s from pressing Play, instant on
+ *     switching to another embed source).
+ *   * Returns null — NOT an error — whenever the fast phase does not apply
+ *     or does not succeed in time: a non-template requested source (e.g.
+ *     the forced `ds` DirectStream code), an ineligible/disabled source, a
+ *     cached negative outcome, a template failure, or the phase deadline
+ *     firing. The caller answers with a `pending` marker and the player
+ *     waits for the slow phase (the full resolve), which stays authoritative.
+ *
+ * Kept deliberately gate-for-gate with the primary attempt of `resolveSource`:
+ * eligibility (provider enabled + status active, source enabled + public) and
+ * the deterministic negative cache. The transient-failure provider cooldown
+ * is intentionally NOT consulted — a template resolution never contacts the
+ * provider's API, so a cooldown for a network adapter says nothing about it.
+ * The bounded deadline is much tighter than the overall resolver deadline
+ * (4s): any resolve that needs longer is by definition not the instant path.
+ */
+const EMBED_FAST_DEADLINE_MS = 4_000;
+
+export async function resolveEmbedFast(
+  client: ResolverClient,
+  input: unknown,
+  dependencies: ResolverDependencies = {},
+): Promise<import('./types').SourceResult | null> {
+  const request = parseResolverRequest(input);
+  const config = await (dependencies.loadConfig ?? ((value: ResolverRequest) => loadTrustedConfig(client, value)))(request);
+
+  // Same eligibility gates as the resolver's primary attempt: a disabled or
+  // hidden source must never resolve through the fast phase either.
+  const eligible = config.provider.enabled && config.source.enabled && config.source.visibility === 'public';
+  if (!eligible) return null;
+
+  // The negative cache is in-memory and exact per (source, content, season,
+  // episode): a cached not-found/unsupported outcome is not re-attempted.
+  const negativeKey = negativeCacheKey({
+    sourceId: config.source.id,
+    contentId: request.contentId,
+    mediaType: request.mediaType,
+    season: request.season,
+    episode: request.episode,
+  });
+  if (getCachedNegative(negativeKey)) return null;
+
+  // Template-only: the adapter the full resolve would pick must be a
+  // zero-network template adapter. Anything else (api / custom / the
+  // vidsrc-scrape DirectStream fan-out) → null → the caller answers
+  // `pending` and the player waits for the slow phase.
+  const adapter = adapterFor(config, dependencies);
+  const integrationType = adapter?.integrationType;
+  if (!adapter || (integrationType !== 'template' && integrationType !== 'direct' && integrationType !== 'embed')) return null;
+
+  const deadline = createResolutionDeadline(EMBED_FAST_DEADLINE_MS);
+  try {
+    const content = await deadline.guard((dependencies.loadContent ?? loadContent)(request));
+    return await deadline.guard(resolveSourceFromConfig(request, config, content, dependencies));
+  } catch {
+    // ANY fast-phase failure (template error, deadline, unavailable content)
+    // degrades to "no instant embed" — never an error response. The slow
+    // phase owns the authoritative outcome and its error reporting.
+    return null;
+  } finally {
+    deadline.dispose();
+  }
+}
 
 /** MAVP-5 (RC-3): the primary attempt accepts exactly the walker's usable shapes. */
 function isPrimaryResultUsable(result: { type: string; url?: string | null }): boolean {

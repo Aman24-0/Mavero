@@ -8,7 +8,7 @@ import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimitShared, cl
 import { alertFailure, alertSlowRequest } from '$lib/server/alerts/telegram';
 import { RESOLVER_OVERALL_DEADLINE_MS } from '$lib/server/resolver/deadline';
 import { maybeAlertFailureRate, recordResolveOutcome, recordResolveExcluded } from '$lib/server/alerts/metrics';
-import { captureResolveFailure } from '$lib/server/analytics/posthog-server';
+import { resolveEmbedFast } from '$lib/server/resolver/service';
 import type { ResolverRequest } from '$lib/server/resolver/types';
 import { lastAdapterTimings } from '$lib/server/resolver/vidsrc-scrape';
 
@@ -30,11 +30,48 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
 
   try {
+    // 2026-12-26 — EMBED-FIRST FAST PHASE (Part A). `phase: 'embed'` asks for
+    // the ZERO-NETWORK template resolution of the REQUESTED source only — no
+    // DirectStream fan-out, no fallback walk, 4s bounded deadline. The player
+    // fires this call IN PARALLEL with the full resolve below and mounts the
+    // embed iframe the moment this lands (< ~1s from pressing Play, instant
+    // on switching to another embed source). A response with `pending: true`
+    // and no source means the fast phase does not apply (non-template source
+    // — e.g. the forced `ds` DirectStream code — ineligible source, cached
+    // negative outcome, deadline) and the player simply waits for the full
+    // resolve, which stays authoritative and backward compatible: a request
+    // without `phase` (or with `phase: 'direct'`) behaves EXACTLY as before.
+    // Metrics: the fast phase is EXCLUDED from the resolve outcome counters —
+    // the full resolve remains the single authoritative outcome per play, so
+    // the failure-rate alert keeps today's semantics.
+    const phase = typeof body === 'object' && body !== null && typeof (body as { phase?: unknown }).phase === 'string' ? (body as { phase?: string }).phase : '';
+    if (phase === 'embed') {
+      void recordResolveExcluded();
+      try {
+        const fast = await resolveEmbedFast(locals.supabase, body, {
+          requesterIdentity: clientIdentity(request.headers, locals.user?.id),
+        });
+        if (fast) {
+          console.info('[resolve-timing]', JSON.stringify({ totalMs: Date.now() - startedAt, phase: 'embed', ok: true }));
+          return json({ ok: true, phase: 'embed', source: maskSourceUrls(fast) }, { headers: { 'cache-control': 'no-store' } });
+        }
+        console.info('[resolve-timing]', JSON.stringify({ totalMs: Date.now() - startedAt, phase: 'embed', pending: true }));
+        return json({ ok: true, phase: 'embed', pending: true }, { headers: { 'cache-control': 'no-store' } });
+      } catch {
+        // The fast phase must never error the player: degrade to pending and
+        // let the full resolve produce the authoritative outcome.
+        return json({ ok: true, phase: 'embed', pending: true }, { headers: { 'cache-control': 'no-store' } });
+      }
+    }
+
     // 2026-12-02 — PROGRESSIVE PLAYBACK hook. `fast: true` asks for the DEFAULT
     // source only, on a 5.5s budget (Bug 2: raised from 4.5s; a cold resolve at
     // 6010ms timed out with 4.5s but was healthy). The full list (all sources)
     // is fetched in a second call via the two-phase enrich (Part 4). Opt-in: a
     // request without the flag behaves exactly as before.
+    // `phase: 'direct'` is an explicit alias for this full resolve (documented
+    // in the embed-first contract — the slow phase IS the DirectStream/fan-out
+    // phase); behaviour is identical to no phase at all.
     const wantsFast = typeof body === 'object' && body !== null && (body as { fast?: unknown }).fast === true;
     // Part D (2026-12-22): thread the caller identity into the resolver so the
     // per-user upstream rate limiting keys on the real user (u:<id>) or guest
@@ -138,15 +175,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     } else {
       void recordResolveOutcome('fail').then(() => maybeAlertFailureRate());
     }
-    // Server-side analytics: an ad-blocker or a closed tab cannot lose this.
-    captureResolveFailure({
-      code: resolverError.code,
-      status: resolverError.status,
-      mediaType: typeof (body as { mediaType?: unknown })?.mediaType === 'string' ? String((body as { mediaType?: unknown }).mediaType) : undefined,
-      tmdbId: typeof (body as { tmdbId?: unknown })?.tmdbId === 'string' ? String((body as { tmdbId?: unknown }).tmdbId) : undefined,
-      durationMs: Date.now() - startedAt,
-      userId: locals.user?.id ?? null,
-    });
+    // 2026-12-26 — the third-party server-side event capture was removed with
+    // the analytics offload; the structured [resolve-timing] log line + the
+    // Telegram alerts remain the observability surface for resolve failures.
     if (resolverError.code === 'INTERNAL_RESOLUTION_ERROR') console.error('[Playback] Resolution failed', { code: resolverError.code });
 
     return json({ ok: false, error: { code: resolverError.code, message: resolverError.message } }, { status: resolverError.status, headers: { 'cache-control': 'no-store' } });

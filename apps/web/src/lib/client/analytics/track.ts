@@ -1,5 +1,5 @@
 /**
- * Client analytics — the single transport (PostHog), 2026-12-02.
+ * Client analytics — GA4 transport (2026-12-26).
  *
  * (`track(name, props)`) so the ~30 existing events needed no rewrite, and the
  * pending-auth marker that lets a plain POST form report login/signup after the
@@ -11,7 +11,6 @@
  *   * ADMIN EXCLUDED — /admin/* is not product traffic.
  */
 
-import { phTrack } from './posthog';
 import { gaEvent } from './ga';
 
 const PENDING_AUTH_EVENT_KEY = 'mavero:analytics-pending-auth-event';
@@ -49,7 +48,7 @@ export function consumePendingAuthEvent(): PendingAuthEvent | null {
 
 /**
  * Test seam: when a sink is registered, events go to it instead of the network.
- * Lets the suite assert the emitted events without a browser or a PostHog key.
+ * Lets the suite assert the emitted events without a browser or a GA id.
  */
 type AnalyticsSink = (eventName: string, data?: Record<string, unknown>) => void;
 let sink: AnalyticsSink | null = null;
@@ -65,15 +64,15 @@ export function track(eventName: string, data?: Record<string, unknown>): void {
     sink(eventName, data);
     return;
   }
-  phTrack(eventName, data);
-  // GA4 (2026-12-24) — same event name and flat params; gaEvent drops nested
-  // values and enforces the GA4 naming rules itself.
+  // GA4 — same event name and flat params; gaEvent drops nested values and
+  // enforces the GA4 naming rules itself. (2026-12-26: GA4 is the only client
+  // analytics tool.)
   gaEvent(eventName, data);
 }
 
 /**
  * C) Error telemetry — track a player failure with structured properties
- * so PostHog and the Telegram alert can filter by stage/source/server.
+ * so GA4 and the Telegram alert can filter by stage/source/server.
  * Fire-and-forget: never throws, never blocks.
  */
 export function trackPlaybackFailure(params: {

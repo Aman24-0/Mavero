@@ -772,12 +772,15 @@
            the iframe is mounted — no intermediate waits exist between resolver
            response and this element (the viewport renders it as soon as the
            resolved source arrives). -->
+      <!-- D) 2026-12-26 — `cross-origin-isolated` added to the allow list per
+           the VidVault docs (vidvault.tech/docs, recommended allow list).
+           The rest of the list is unchanged. -->
       <iframe
         bind:this={iframeElement}
         src={source.url}
         title={`${title} provider embed`}
         loading="eager"
-        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+        allow="autoplay; fullscreen; encrypted-media; picture-in-picture; cross-origin-isolated"
         sandbox={sandboxAttribute}
         referrerpolicy="no-referrer"
         on:load={() => { markPlayerMilestone('mavero:iframe-load'); dispatch('embedload'); }}

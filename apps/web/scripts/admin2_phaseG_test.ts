@@ -48,9 +48,8 @@ assert.match(adminAppShell, /id: 'livetv'/, 'drawer has Live TV');
 assert.match(adminAppShell, /id: 'notifications'/, 'drawer has Notifications');
 ok('2b. Drawer contains all expected nav items');
 
-assert.match(adminAppShell, /id: 'posthog'/, 'drawer has PostHog');
-assert.match(adminAppShell, /id: 'clarity'/, 'drawer has Clarity');
+assert.match(adminAppShell, /id: 'ga'/, 'drawer has Google Analytics');
 assert.match(adminAppShell, /external: true/, 'analytics items are external links');
-ok('2c. Analytics = PostHog + Clarity as external links');
+ok('2c. Analytics = Google Analytics as an external link (2026-12-26: GA4 only)');
 
 console.log(`\nadmin2_phaseG_test: ${passed} checks passed`);

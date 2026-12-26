@@ -97,13 +97,11 @@ ok('1e. nav group SYSTEM has 4 items pointing to /admin/system/* (Phase G consol
 // Phase 6 (Umami Cloud migration): the custom analytics dashboard was
 // deleted; Analytics links straight to the Umami Cloud dashboard and
 // opens in a NEW TAB (noopener), never participating in active-state.
-// 2026-12-01 — Analytics is an in-app HUB now (Umami / PostHog / Clarity cards);
-// the Umami URL moved into /admin/analytics/+page.server.ts.
-// Analytics is now external links (PostHog + Clarity) in the drawer.
+// 2026-12-26 update — Analytics is a single external link (Google Analytics)
+// in the drawer; the former extra provider links were removed with the tools.
 assert.match(adminAppShell, /id: 'analytics'/, 'nav: Analytics group exists');
-assert.match(adminAppShell, /id: 'posthog'/, 'nav: PostHog link exists');
-assert.match(adminAppShell, /id: 'clarity'/, 'nav: Clarity link exists');
-ok('1f. Analytics group has PostHog + Clarity as external links');
+assert.match(adminAppShell, /id: 'ga'/, 'nav: Google Analytics link exists');
+ok('1f. Analytics group has Google Analytics as an external link');
 
 // ============================================================
 // 2. Configure dropdown — RETIRED in Phase G, fully removed in Phase 2

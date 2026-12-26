@@ -37,7 +37,8 @@ export type ErrorEnvelopeOptions = {
   retryAfterSeconds?: number;
   /**
    * Cache-Control header value. Defaults to 'no-store' (error responses
-   * must NOT be cached). Pass 'no-store' explicitly for clarity.
+   * must NOT be cached). Pass 'no-store' explicitly to make the intent
+   * visible at the call site.
    */
   cacheControl?: string;
 };

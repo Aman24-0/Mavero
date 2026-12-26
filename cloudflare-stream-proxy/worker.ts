@@ -1055,37 +1055,14 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         return new Response(null, { status: 200, headers: corsHeaders() });
                 }
 
-                // ── 2026-12-02 — FIRST-PARTY ANALYTICS PROXY ────────────────
-                // /ingest/* forwards to PostHog's ingest endpoint from OUR domain,
-                // so ad-blockers (which block *.posthog.com) cannot silently drop
-                // 10-25% of events. Same-origin to us, no token, no allowlist:
-                // the destination is hard-coded, so it can never be an open proxy.
-                // 2026-12-03 — declared BEFORE the /ingest/ branch. It used to sit
-                // after it, so every request hit the temporal dead zone:
-                //   ReferenceError: Cannot access 'url' before initialization
-                // That 502'd Vidsrc, Vidstream and VidMovies (all proxied here).
                 const url = new URL(request.url);
-                if (url.pathname.startsWith('/ingest/')) {
-                        const upstreamPath = url.pathname.slice('/ingest'.length);
-                        const target = `https://eu.i.posthog.com${upstreamPath}${url.search}`;
-                        try {
-                                const proxied = await fetch(target, {
-                                        method: request.method,
-                                        headers: {
-                                                'content-type': request.headers.get('content-type') ?? 'application/json',
-                                                'user-agent': request.headers.get('user-agent') ?? BROWSER_UA
-                                        },
-                                        body: request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.text()
-                                });
-                                return new Response(proxied.body, {
-                                        status: proxied.status,
-                                        headers: { ...corsHeaders(), 'content-type': proxied.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store' }
-                                });
-                        } catch {
-                                return new Response(null, { status: 204, headers: corsHeaders() });
-                        }
-                }
-
+                // 2026-12-26 — the /ingest/* analytics proxy route was REMOVED
+                // together with the third-party event transport it served (the
+                // owner deleted the ingest worker/route/DNS separately). Note
+                // the historical ordering lesson kept below: every path-based
+                // route MUST be declared AFTER `const url = …` — an earlier
+                // placement once 502'd Vidsrc/Vidstream/Vidmovies via a
+                // temporal-dead-zone ReferenceError.
                 if (request.method !== 'GET' && request.method !== 'HEAD') {
                         return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are supported.');
                 }

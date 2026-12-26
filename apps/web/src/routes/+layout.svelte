@@ -20,8 +20,7 @@
   import { isLibraryAwareRoute } from '$lib/shared/route-policy';
   import { recordInAppNavigation } from '$lib/shared/navigation';
   import { track, consumePendingAuthEvent } from '$lib/client/analytics/track';
-  import { initPostHog, phIdentify, phPageview, phReset } from '$lib/client/analytics/posthog';
-  // GA4 (2026-12-24) — runs alongside PostHog while GA4 is being evaluated.
+  // GA4 (2026-12-26) — the only analytics transport.
   import { gaIdentify, gaPageview, gaReset, initGA } from '$lib/client/analytics/ga';
 
   let { children: pageChildren, data }: { children: Snippet; data: LayoutData } = $props();
@@ -83,20 +82,14 @@
     // logged-in users from guests. The payload is the SAME minimal,
     // token-free identity the layout already projects (id + email +
     // display name — never tokens, never user_metadata).
-    // 2026-12-01 — PostHog: one $pageview per SPA navigation (no SDK, no
-    // autocapture — explicit events only, so the free tier lasts).
-    void initPostHog();
-    phPageview(page.url.pathname, page.url.search, document.title);
     initGA();
     gaPageview(page.url.pathname, page.url.search, document.title);
     if (data.isAuthenticated && data.user) {
-      // The distinct id is the Supabase user id; the email stays OUT of PostHog.
-      phIdentify(data.user.id, { name: data.user.displayName ?? undefined });
+      // The identity is the Supabase user id; the email stays OUT of analytics.
       gaIdentify(data.user.id);
     }
     if (!data.user) {
-      // Signed out (or guest) — clear the PostHog identity so the next session
-      phReset();
+      // Signed out (or guest) — clear the analytics identity so the next session
       gaReset();
       return;
     }
@@ -127,11 +120,10 @@
     // always a URL, so production behaviour is unchanged.
     recordInAppNavigation(from && from.url ? `${from.url.pathname}${from.url.search}` : null);
     // ANALYTICS FIX: $pageview was only sent on the initial document load, so a
-    // user browsing 20 pages produced ONE pageview — PostHog showed 1 visitor
-    // and the Web-analytics tab looked dead. Send one $pageview per SPA
-    // navigation (suppressed() already excludes /admin, bots and non-prod hosts).
+    // user browsing 20 pages produced ONE pageview — GA4 showed 1 visitor and
+    // the reports looked dead. Send one page_view per SPA navigation
+    // (suppressed() already excludes /admin, bots and non-prod hosts).
     if (to && to.url) {
-      phPageview(to.url.pathname, to.url.search, typeof document !== 'undefined' ? document.title : undefined);
       gaPageview(to.url.pathname, to.url.search, typeof document !== 'undefined' ? document.title : undefined);
     }
   });

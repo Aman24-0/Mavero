@@ -46,8 +46,7 @@ console.log('\n§2 — navGroups contents');
     check('2g. Feature Control in navGroups', navSrc.includes("/admin/system/feature-control"));
     check('2h. Add-ons in navGroups', navSrc.includes("/admin/system/integrations"));
     check('2i. Notifications in navGroups', navSrc.includes("/admin/notifications"));
-    check('2j. PostHog in navGroups', navSrc.includes("posthog"));
-    check('2k. Clarity in navGroups', navSrc.includes("clarity"));
+    check('2j. Google Analytics in navGroups', navSrc.includes("id: 'ga'"));
     check('2l. no Missing Media in navGroups', !navSrc.includes("/admin/media/missing"));
     check('2m. no old api-sources in navGroups', !navSrc.includes("/admin/system/api-sources"));
   }
@@ -74,8 +73,7 @@ console.log('\n§4 — Drawer behaviour');
 // §5 — Analytics are external links
 console.log('\n§5 — Analytics external links');
 {
-  check('5a. PostHog is external', shell.includes("id: 'posthog'") && shell.includes('external: true'));
-  check('5b. Clarity is external', shell.includes("id: 'clarity'") && shell.includes('external: true'));
+  check('5a. Google Analytics is external', shell.includes("id: 'ga'") && shell.includes('external: true'));
 }
 
 // §6 — Route-aware active state

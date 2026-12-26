@@ -69,7 +69,7 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
 {
   type Recorded = { name: string; props: Record<string, unknown> };
   const recorded: Recorded[] = [];
-  // PostHog is the only transport now; assert through the analytics sink.
+  // GA is the only transport now; assert through the analytics sink.
   const recordS1 = (name: string, props?: Record<string, unknown>) => recorded.push({ name, props: props ?? {} } as Recorded);
   __setAnalyticsSink(recordS1);
   // Phase 3 (Umami Cloud migration) — the adapter now emits through the
@@ -78,7 +78,7 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
   const globalScope = globalThis as unknown as { window?: unknown };
   const originalWindow = globalScope.window;
   globalScope.window = {
-    // PostHog is the only transport now — assert through the analytics sink.
+    // GA is the only transport now — assert through the analytics sink.
     umami: { track: () => {} },
   };
   try {
@@ -209,7 +209,7 @@ const fallbackMigrationSql = read('../supabase/migrations/20261104000000_live_tv
   }
   // And the end-to-end guarantee: the hostile material never reaches a payload.
   const recorded: Array<Record<string, unknown>> = [];
-  // PostHog is the only transport now — route §3 through the same test sink.
+  // GA is the only transport now — route §3 through the same test sink.
   // A minimal window is still required: the live-TV adapter only emits in a
   // browser context (same guard the real app relies on).
   const globalScope = globalThis as unknown as { window?: unknown };
