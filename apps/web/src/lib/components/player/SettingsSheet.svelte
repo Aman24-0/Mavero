@@ -165,10 +165,12 @@
 <PlayerGlassSheet title="Settings" sub="player" placement="right" scrollBody {anchor} {closing} {onClose} {onOpenChange}>
   <div class="sgroup">
     <div class="sgroup-title">Playback</div>
-    <div class="srow static">
-      <span class="si"><Gauge size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Speed</span>
-      <span class="seg seg-wrap" role="group" aria-label="Speed">
+    <div class="srow static chip-row">
+      <div class="chip-head">
+        <span class="si"><Gauge size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span class="sl">Speed</span>
+      </div>
+      <span class="seg" role="group" aria-label="Speed">
         {#each speedOptions as option (option)}
           <button type="button" aria-pressed={speedSelected === option} onclick={() => selectSpeed(option)}>{option}</button>
         {/each}
@@ -198,10 +200,12 @@
         <span class="chev" aria-hidden="true"><ChevronRight size={13} strokeWidth={2.2} /></span>
       </button>
     {/if}
-    <div class="srow static">
-      <span class="si"><Type size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Subtitle size</span>
-      <span class="seg seg-wrap" role="group" aria-label="Subtitle size">
+    <div class="srow static chip-row">
+      <div class="chip-head">
+        <span class="si"><Type size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span class="sl">Subtitle size</span>
+      </div>
+      <span class="seg" role="group" aria-label="Subtitle size">
         {#each SIZE_STEPS as step (step.label)}
           <button type="button" aria-pressed={sizeSelected === step.label} onclick={() => selectSubtitleSize(step.label)}>{step.label}</button>
         {/each}
@@ -215,19 +219,23 @@
 
   <div class="sgroup">
     <div class="sgroup-title">Video</div>
-    <div class="srow static">
-      <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Scaling</span>
+    <div class="srow static chip-row">
+      <div class="chip-head">
+        <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span class="sl">Scaling</span>
+      </div>
       <span class="seg" role="group" aria-label="Scaling">
         {#each displayOptions as option (option.id)}
           <button type="button" aria-pressed={displayMode === option.id} onclick={() => onDisplayMode(option.id)}>{option.label}</button>
         {/each}
       </span>
     </div>
-    <div class="srow static">
-      <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Aspect ratio</span>
-      <span class="seg seg-wrap" role="group" aria-label="Aspect ratio">
+    <div class="srow static chip-row">
+      <div class="chip-head">
+        <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span class="sl">Aspect ratio</span>
+      </div>
+      <span class="seg" role="group" aria-label="Aspect ratio">
         {#each ASPECT_STEPS as step (step.label)}
           <button type="button" aria-pressed={aspectSelected === step.label} onclick={() => selectAspect(step.label)}>{step.label}</button>
         {/each}
@@ -250,9 +258,11 @@
 
   <div class="sgroup">
     <div class="sgroup-title">Behaviour</div>
-    <div class="srow static">
-      <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span class="sl">Play UI</span>
+    <div class="srow static chip-row">
+      <div class="chip-head">
+        <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span class="sl">Play UI</span>
+      </div>
       <span class="seg" role="group" aria-label="Play UI theme">
         <button type="button" aria-pressed={playerTheme === 'dark'} onclick={() => onPlayerTheme('dark')}>Dark</button>
         <button type="button" aria-pressed={playerTheme === 'light'} onclick={() => onPlayerTheme('light')}>Light</button>
@@ -298,12 +308,16 @@
   /* FIX 3 — the Language row's chevron (it opens the subtitle sheet). */
   .chev { flex: 0 0 auto; color: var(--pg-ink-deep, #8b95a3); display: inline-flex; align-items: center; }
 
-  /* FIX 4 — every multi-option row uses the SAME segmented chip control the
-     Scaling row introduced. `.seg-wrap` rows (Speed / Subtitle size /
-     Aspect ratio) let the chips WRAP when the row does not fit. */
-  .seg { display: flex; gap: 4px; margin-left: auto; background: rgba(12, 16, 24, 0.06); padding: 3px; border-radius: 9px; }
-  .seg-wrap { flex-wrap: wrap; max-width: 62%; justify-content: flex-end; }
+  /* FIX 6 — every chip row is STACKED: the option NAME (icon + label) on
+     its own line and the chips on a FULL ROW beneath it. Equal-width chips
+     (flex: 1) use the whole row width with even spacing — the old
+     mid-row start + max-width 62% wrap (0.5x 0.75x 1x / 1.25x 1.5x 1.75x /
+     2x raggedness) is gone. Same treatment for EVERY chip row. */
+  .chip-row { flex-direction: column; align-items: stretch; gap: 7px; }
+  .chip-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .seg { display: flex; gap: 4px; width: 100%; background: rgba(12, 16, 24, 0.06); padding: 3px; border-radius: 9px; }
   .seg button {
+    flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap;
     border: 0; background: transparent; color: var(--pg-ink-dim, #5b6573); font: inherit;
     font-size: 11px; font-weight: 600; padding: 5px 9px; border-radius: 7px; cursor: pointer;
     transition: background 0.14s var(--pg-ease, ease-out), color 0.14s var(--pg-ease, ease-out);
