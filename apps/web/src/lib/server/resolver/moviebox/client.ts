@@ -182,6 +182,9 @@ async function signedFetch(input: {
     headers['x-play-mode'] = '1';
     headers['x-client-status'] = '0';
     headers['x-requested-with'] = 'XMLHttpRequest';
+    // The official client also sends these two (docs: X-M-Version + Referer).
+    headers['x-m-version'] = '16.2.1';
+    headers['referer'] = 'https://api6.aoneroom.com/';
   }
   const ts = Date.now().toString();
   headers['x-client-token'] = clientToken(ts);
@@ -323,14 +326,27 @@ async function h5Search(body: string, label: string): Promise<MovieBoxPayload> {
     // H5 client: Accept/Content-Type json, X-Client-Info {timezone},
     // X-Request-Lang en, X-Client-Token `${sec},${md5(reverse(sec))}`.)
     const sec = Math.floor(Date.now() / 1000).toString();
+    // 2026-12-26 (round 4) — the H5 gateway answered 400 to the bare request.
+    // A working public H5 client sends a BROWSER identity + a mirror
+    // Referer/Origin + the sec-fetch/extra flags; without them the search is
+    // rejected as a bad request.
     const response = await fetch(`${H5_BFF_BASE}${H5_SEARCH_PATH}`, {
       method: 'POST',
       headers: {
-        accept: 'application/json',
+        accept: 'application/json, text/plain, */*',
         'content-type': 'application/json',
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        referer: 'https://moviebox.ph/',
+        origin: 'https://moviebox.ph',
         'x-request-lang': 'en',
         'x-client-info': H5_CLIENT_INFO,
         'x-client-token': clientToken(sec),
+        'x-source': 'moviebox',
+        'x-vip-restrict': '0',
+        'x-no-high-risk-restrict': '0',
+        'sec-fetch-dest': 'empty',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-site': 'cross-site',
       },
       body,
       signal: controller.signal,
