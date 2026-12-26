@@ -16,6 +16,12 @@
   import { haptic } from '$lib/client/haptics';
   import { showSuccessToast, showErrorToast } from '$lib/client/toast.svelte';
   import { track } from '$lib/client/analytics/track';
+  import { getAdSlotsCache } from '$lib/client/ads/ad-slots-cache';
+  // FIX 4 (2026-12-26) — the ads MASTER switch (app_config ads_enabled, read
+  // client-side through the shared ad-slots cache). When ads are OFF the
+  // "Remove ads" section below is NOT RENDERED AT ALL (exactly like the
+  // LiveTV nav item: no placeholder, no flash — the section starts hidden
+  // until the master value resolves, then shows only if true).
 
   let { data, form }: { data: PageData; form?: ActionData } = $props();
 
@@ -48,6 +54,11 @@
   const adFreeStatus = $derived(data.adFreeSubscription?.status ?? null);
   let adFreeSheetOpen = $state(false);
   let accountSheetForGuest = $state(false);
+  // FIX 4 — the master ads switch: null = NOT RESOLVED YET (section hidden —
+  // never flash), true = ads are enabled (section shows), false = ads off
+  // (section never renders). A cache/fetch failure resolves to false by
+  // contract (getAdSlotsCache never throws; adsEnabled defaults false).
+  let adsMasterEnabled = $state<boolean | null>(null);
 
   function handleAdFreeToggle() {
     if (!isAuthenticated) {
@@ -512,6 +523,9 @@
     // this always hit the endpoints (same freshness as before).
     if (!primeSessionsFromLoad()) void loadSessions();
     if (!primeAdultModeFromLoad()) void loadAdultMode();
+    // FIX 4 — resolve the ads master switch (shared per-page-load cache; the
+    // same call the AdSlot instances use, so no extra network round-trip).
+    void getAdSlotsCache().then((result) => { adsMasterEnabled = result.adsEnabled; });
 
     // Newtask §18 — session freshness strategy. Server fetch on:
     //   - window focus (returning to the tab)
@@ -759,7 +773,13 @@
          scope); a fake setting is worse than no setting. The Adult Mode
          section below remains intact — it's server-authoritative. -->
 
-    <!-- SETTINGS — Remove ads (Phase 1 scaffold, NO payment) -->
+    <!-- SETTINGS — Remove ads (Phase 1 scaffold, NO payment).
+         FIX 4 (2026-12-26) — the WHOLE section renders ONLY when the ads
+         master switch is ON: `adsMasterEnabled === true`. While the value is
+         unresolved (null) the section stays hidden — never a placeholder,
+         never a flash — and when ads are OFF it is not rendered at all,
+         exactly like the LiveTV nav item. -->
+    {#if adsMasterEnabled === true}
     <section class="settings-section" aria-labelledby="adfree-title">
       <div class="section-title-row">
         <span class="section-icon" aria-hidden="true"><Ban size={14} /></span>
@@ -789,6 +809,7 @@
         {/if}
       </div>
     </section>
+    {/if}
 
     <!-- SETTINGS — Adult Mode (server-authoritative; only when available) -->
     {#if adultAvailable}
