@@ -126,6 +126,111 @@
       return unwrapAction(res);
     });
   }
+
+  // ── Test a title (bottom panel) ────────────────────────────────────
+  // Runs the REAL DirectStream resolution for ONE title, per adapter, and
+  // reports each adapter's health + a playability probe of the first server
+  // URL. Nothing is written to production state (no negative cache, no
+  // health/cooldown, no Telegram alert, no GA event) — the endpoint calls
+  // the member adapters directly.
+  type TestProbe = {
+    ok: boolean;
+    httpStatus: number | null;
+    contentType: string | null;
+    isHlsManifest: boolean;
+    hasExtInf: boolean;
+    snippet: string;
+    error: string | null;
+  };
+  type TestAdapterReport = {
+    adapter: string;
+    label: string;
+    status: 'ok' | 'fail';
+    errorCode: string | null;
+    durationMs: number;
+    servers: number;
+    subtitles: number;
+    protocol: string | null;
+    firstServerHost: string | null;
+    probe: TestProbe | null;
+  };
+
+  let testMediaType = $state<'movie' | 'series'>('movie');
+  let testTmdbId = $state<number | null>(null);
+  let testSeason = $state<number | null>(1);
+  let testEpisode = $state<number | null>(1);
+  let testAdapter = $state<'all' | 'vidstream' | 'vidmovies' | 'vidbox'>('all');
+  let testRunning = $state(false);
+  let testError = $state('');
+  let testResults = $state<TestAdapterReport[]>([]);
+  let testContentId = $state('');
+
+  async function runTest() {
+    if (testRunning) return;
+    const tmdbId = Number(testTmdbId);
+    if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
+      testError = 'Enter a positive TMDB id (e.g. 693134 for Dune: Part Two).';
+      return;
+    }
+    if (testMediaType === 'series' && (!Number(testSeason) || !Number(testEpisode))) {
+      testError = 'A series test needs a season and an episode.';
+      return;
+    }
+    testRunning = true;
+    testError = '';
+    testResults = [];
+    try {
+      const res = await fetch('/api/admin/directstream/test', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mediaType: testMediaType,
+          tmdbId,
+          ...(testMediaType === 'series' ? { season: Number(testSeason), episode: Number(testEpisode) } : {}),
+          ...(testAdapter !== 'all' ? { adapter: testAdapter } : {}),
+        }),
+      });
+      const body = await res.json();
+      if (body?.ok && Array.isArray(body.results)) {
+        testResults = body.results as TestAdapterReport[];
+        testContentId = typeof body.contentId === 'string' ? body.contentId : '';
+      } else {
+        testError = body?.error ?? 'The test run failed.';
+      }
+    } catch {
+      testError = 'Network error while running the test.';
+    } finally {
+      testRunning = false;
+    }
+  }
+
+  function probeText(report: TestAdapterReport): string {
+    const probe = report.probe;
+    if (!probe) return '—';
+    if (probe.error) return probe.error;
+    if (probe.httpStatus === null) return 'no response';
+    if (probe.isHlsManifest) return `manifest ${probe.httpStatus}`;
+    if (probe.ok) return `${probe.httpStatus} · no #EXTM3U`;
+    return String(probe.httpStatus);
+  }
+
+  function probeTitle(report: TestAdapterReport): string {
+    const probe = report.probe;
+    if (!probe) return '';
+    const parts = [report.firstServerHost ?? '', probe.contentType ?? '', probe.snippet].filter(Boolean);
+    return parts.join('\n');
+  }
+
+  const overallLine = $derived(
+    testResults
+      .map((report) => {
+        const seconds = (report.durationMs / 1000).toFixed(1);
+        const servers = `${report.servers} server${report.servers === 1 ? '' : 's'}`;
+        const tail = report.status === 'ok' ? (report.probe?.httpStatus != null ? `manifest ${report.probe.httpStatus}` : '') : (report.errorCode ?? 'fail');
+        return `${report.label}: ${report.status === 'ok' ? 'OK' : 'FAIL'} · ${seconds}s · ${servers}${tail ? ` · ${tail}` : ''}`;
+      })
+      .join(' · '),
+  );
 </script>
 
 <svelte:head><title>DirectStream — Mavero Admin</title><meta name="robots" content="noindex,nofollow" /></svelte:head>
@@ -240,6 +345,88 @@
     {/if}
   </div>
   {/if}
+
+  <!-- ── TEST A TITLE (bottom of the page, both tabs) ────────────────
+       Real per-adapter resolution + a playability probe of the first
+       server URL. A new source (VidBox) can be verified here before or
+       without a full rollout — nothing is written to production state. -->
+  <div class="mav-card test-card">
+    <div class="mav-card-h">
+      <div>
+        <h2>Test a title</h2>
+        <span class="mav-sub">Runs the real DirectStream resolution for ONE title, per adapter — with a playability probe of the first server URL. Writes nothing to production state.</span>
+      </div>
+      <button class="mav-run" onclick={runTest} disabled={testRunning}>
+        {testRunning ? 'Resolving…' : 'Run test'}
+      </button>
+    </div>
+
+    <div class="test-form">
+      <label class="test-field">
+        <span>Type</span>
+        <select bind:value={testMediaType} disabled={testRunning}>
+          <option value="movie">Movie</option>
+          <option value="series">Series</option>
+        </select>
+      </label>
+      <label class="test-field">
+        <span>TMDB id</span>
+        <input type="number" min="1" placeholder="693134" bind:value={testTmdbId} disabled={testRunning} />
+      </label>
+      {#if testMediaType === 'series'}
+        <label class="test-field">
+          <span>Season</span>
+          <input type="number" min="1" bind:value={testSeason} disabled={testRunning} />
+        </label>
+        <label class="test-field">
+          <span>Episode</span>
+          <input type="number" min="1" bind:value={testEpisode} disabled={testRunning} />
+        </label>
+      {/if}
+      <label class="test-field">
+        <span>Adapter</span>
+        <select bind:value={testAdapter} disabled={testRunning}>
+          <option value="all">All</option>
+          <option value="vidstream">Vidstream</option>
+          <option value="vidmovies">VidMovies</option>
+          <option value="vidbox">VidBox</option>
+        </select>
+      </label>
+    </div>
+
+    {#if testError}<div class="mav-error">{testError}</div>{/if}
+
+    {#if testRunning}
+      <div class="mav-empty">Resolving {testMediaType === 'series' ? `S${testSeason}E${testEpisode}` : 'movie'} · TMDB {testTmdbId} — this can take a few seconds per adapter…</div>
+    {:else if testResults.length > 0}
+      <div class="mav-overall">{overallLine}</div>
+      <div class="mav-table-wrap">
+        <table class="mav-table">
+          <thead><tr><th>Adapter</th><th>status</th><th>ms</th><th>servers</th><th>subs</th><th>probe</th></tr></thead>
+          <tbody>
+            {#each testResults as report (report.adapter)}
+              <tr>
+                <td class="mav-mono">{report.label}</td>
+                <td><span class="mav-chip" class:ok={report.status === 'ok'} class:mute={report.status !== 'ok'}>{report.status}</span></td>
+                <td class={report.durationMs > 5000 ? 'mav-warn' : ''}>{report.durationMs} ms</td>
+                <td>{report.servers}</td>
+                <td>{report.subtitles}</td>
+                <td>
+                  {#if report.probe}
+                    <span class="probe" class:probe-ok={report.probe.ok} title={probeTitle(report)}>{probeText(report)}</span>
+                    {#if report.firstServerHost}<span class="probe-host">{report.firstServerHost}</span>{/if}
+                  {:else}
+                    <span class="mav-mono">{report.errorCode ?? '—'}</span>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      {#if testContentId}<div class="test-meta">tested {testContentId}</div>{/if}
+    {/if}
+  </div>
 </AdminAppShell>
 
 <style>
@@ -287,4 +474,17 @@
   .mav-table tr:last-child td { border-bottom: none; }
   .mav-mono { font-family: var(--a2-font-mono); font-size: 11.5px; }
   .mav-warn { color: #fb923c; font-weight: 600; }
+
+  /* Test-a-title panel. */
+  .test-card { margin-top: 14px; }
+  .test-form { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .test-field { display: flex; flex-direction: column; gap: 4px; font-family: var(--a2-font-mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--a2-text-dim); }
+  .test-field select, .test-field input { background: var(--a2-surface-3); border: 1px solid var(--a2-border); border-radius: 9px; color: var(--a2-text); font-size: 12.5px; padding: 7px 10px; min-width: 110px; }
+  .test-field input:focus, .test-field select:focus { outline: none; border-color: var(--a2-cyan); }
+  .test-field input[type="number"] { width: 110px; }
+  .mav-overall { font-size: 12.5px; font-weight: 600; padding: 10px 12px; border-radius: 11px; background: var(--a2-surface-1); border: 1px solid var(--a2-border); margin-bottom: 12px; overflow-wrap: anywhere; }
+  .probe { font-family: var(--a2-font-mono); font-size: 11.5px; color: var(--a2-text); cursor: help; }
+  .probe-ok { color: #6ee7b7; }
+  .probe-host { display: block; font-family: var(--a2-font-mono); font-size: 10px; color: var(--a2-text-dim); margin-top: 2px; }
+  .test-meta { font-family: var(--a2-font-mono); font-size: 10px; color: var(--a2-text-dim); margin-top: 8px; }
 </style>
