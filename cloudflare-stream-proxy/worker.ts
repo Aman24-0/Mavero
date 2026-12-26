@@ -145,7 +145,7 @@ const ORIGIN_BY_HOST: ReadonlyArray<{ suffix: string; origin: string }> = [
  * their own site — a missing, stale or foreign `&r=` (player-proxied segment,
  * older client) must never reach them with the wrong identity.
  */
-const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; origin: string }> = [
+const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; origin?: string }> = [
         // VidCore — the API + its manifests must carry the vidcore.org
         // identity (Referer https://vidcore.org/ + Origin https://vidcore.org).
         { suffix: 'vidcore.org', referer: 'https://vidcore.org/', origin: 'https://vidcore.org' },
@@ -166,8 +166,11 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
         // 2026-12-26 — MovieBox CDN (hakunaymatata.com / aoneroom.com + their
         // subdomains macdn./bcdnt.): the CDN expects the MovieBoxPro app
         // identity (Referer + Origin https://www.movieboxpro.app/).
-        { suffix: 'hakunaymatata.com', referer: 'https://www.movieboxpro.app/', origin: 'https://www.movieboxpro.app' },
-        { suffix: 'aoneroom.com', referer: 'https://www.movieboxpro.app/', origin: 'https://www.movieboxpro.app' }
+        // 2026-12-26 (round 2) — MovieBox CDN: Referer ONLY, NO Origin header
+        // (native-app identity). An empty origin string suppresses the header
+        // (the `??` chain keeps '' — it only falls back on null/undefined).
+        { suffix: 'hakunaymatata.com', referer: 'https://www.movieboxpro.app/', origin: '' },
+        { suffix: 'aoneroom.com', referer: 'https://www.movieboxpro.app/', origin: '' }
 ];
 
 /**
@@ -1163,7 +1166,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 const headers: Record<string, string> = isMediaPath
                         ? {
                                 referer,
-                                origin,
+                                ...(origin ? { origin } : {}),
                                 'user-agent': upstreamUa,
                                 accept: '*/*',
                                 'accept-language': 'en-US,en;q=0.9',
@@ -1174,7 +1177,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         : isApiPath
                         ? {
                                 referer,
-                                origin,
+                                ...(origin ? { origin } : {}),
                                 'user-agent': upstreamUa,
                                 accept: 'application/json, text/plain, */*',
                                 'accept-language': 'en-US,en;q=0.9',
@@ -1185,7 +1188,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         }
                         : {
                                 referer,
-                                origin,
+                                ...(origin ? { origin } : {}),
                                 'user-agent': upstreamUa,
                                 accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
                                 'accept-language': 'en-US,en;q=0.9',
