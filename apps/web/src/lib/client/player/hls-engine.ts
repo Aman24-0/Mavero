@@ -1,5 +1,7 @@
 import { PLAYER_AUTO_QUALITY_ID, type PlayerInternalQualityOption, type PlayerSource } from '$lib/shared/player';
 import { hasLegitimateHlsSignal } from '$lib/shared/hls-detect';
+// TASK B — fatal errors ride the playback failure report's diagnostics.
+import { recordPlayerEngineDiagnostic, diagnosticUrlHost } from './diagnostics';
 
 /**
  * HLS playback engine — Phase 5, Phase 10 (Video.js ownership).
@@ -982,6 +984,16 @@ export class HlsPlaybackEngine {
       details: data.details,
       responseCode: (data as { response?: { code?: number } }).response?.code,
       url: (data as { url?: string }).url,
+    });
+    // TASK B — record the fatal for the playback failure report's
+    // diagnostics payload: type, details, the failing URL's HOST and the
+    // HTTP status (when the engine carried one). Fire-and-forget, capped.
+    recordPlayerEngineDiagnostic({
+      engine: 'hls',
+      type: data.type ?? 'unknown',
+      details: data.details ?? '',
+      host: diagnosticUrlHost((data as { url?: string }).url),
+      httpStatus: (data as { response?: { code?: number } }).response?.code,
     });
     if (data.type === 'networkError' && this.networkRecoveries < HLS_RECOVERY_LIMITS.network) {
       this.networkRecoveries += 1;

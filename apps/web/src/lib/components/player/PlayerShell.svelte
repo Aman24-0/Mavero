@@ -88,6 +88,10 @@
   // (URL masking off). With masking on the shell sees the opaque
   // /api/playback/stream/<id> form and the metadata.adapterId gate decides.
   import { isDirectCdnOnlyUrl } from '$lib/shared/livetv-proxy';
+  // TASK B — DevTools-level diagnostics collector: window errors,
+  // failed player fetch/XHR and engine fatals are captured while the session
+  // is open and attached to every playback failure report.
+  import { startPlayerDiagnostics, stopPlayerDiagnostics, collectPlayerDiagnostics } from '$lib/client/player/diagnostics';
   // Embed message defense-in-depth: postMessage provider adapters drop any
   // message whose event.source is not the ACTIVE embed iframe's window while
   // this shell has one bound (origin validation stays the primary gate).
@@ -1962,6 +1966,9 @@
     // Player startup instrumentation: the shell is visible. Measured spans
     // are DEV-only logged; marks remain inspectable in production.
     markPlayerMilestone('mavero:shell');
+    // TASK B — start the session diagnostics capture (window errors, failed
+    // player fetch/XHR). Stopped + hooks uninstalled on teardown below.
+    startPlayerDiagnostics();
     // Part 4 — fetch the TMDB title logo (transparent PNG) from the cached
     // backend route. The paused metadata card renders it as the title; a null
     // response falls back to the styled text title. Fail-open: a network
@@ -2276,6 +2283,9 @@
     return () => {
       if (hideTimer) clearTimeout(hideTimer);
       if (reconciliationTimer) clearTimeout(reconciliationTimer);
+      // TASK B — stop the diagnostics capture and uninstall the window/
+      // fetch/XHR hooks (they exist ONLY while a player session is open).
+      stopPlayerDiagnostics();
       // MAVP-4 Issue 2: release the document scroll lock with the shell.
       document.documentElement.removeAttribute('data-player-open');
       // Player V2 corrections: restore the exact pre-hold speed BEFORE the
@@ -3739,6 +3749,11 @@
       errorCode: evidence?.kind ?? '',
       errorMessage: message + ranSuffix,
       elapsedMs: evidence?.elapsedMs ?? 0,
+      // TASK B — attach the session's captured DevTools-level evidence
+      // (console errors, failed player requests, engine fatals). The
+      // collector dedupes + caps + strips tokens itself; an empty capture
+      // sends no field at all.
+      diagnostics: collectPlayerDiagnostics(),
     });
   }
   // BUG 1 FIX: the timer arming is now IMPERATIVE, not reactive. The

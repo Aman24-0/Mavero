@@ -12,6 +12,7 @@
  */
 
 import { gaEvent } from './ga';
+import type { PlayerDiagnosticsPayload } from '$lib/client/player/diagnostics';
 
 const PENDING_AUTH_EVENT_KEY = 'mavero:analytics-pending-auth-event';
 
@@ -73,6 +74,9 @@ export function track(eventName: string, data?: Record<string, unknown>): void {
 /**
  * C) Error telemetry — track a player failure with structured properties
  * so GA4 and the Telegram alert can filter by stage/source/server.
+ * TASK B (2026-12-26): `diagnostics` carries the session's captured
+ * console/network/engine evidence (see lib/client/player/diagnostics.ts) —
+ * forwarded ONLY to the report-failure endpoint (GA4 never receives it).
  * Fire-and-forget: never throws, never blocks.
  */
 export function trackPlaybackFailure(params: {
@@ -83,6 +87,7 @@ export function trackPlaybackFailure(params: {
   errorCode?: string;
   errorMessage?: string;
   elapsedMs?: number;
+  diagnostics?: PlayerDiagnosticsPayload | null;
 }): void {
   track('playback_failed', {
     stage: params.stage,
@@ -93,14 +98,24 @@ export function trackPlaybackFailure(params: {
     error_message: params.errorMessage ?? '',
     elapsed_ms: params.elapsedMs ?? 0,
   });
-  // C) Also POST to /api/ads/report-style endpoint so the admin can see it
-  // without Telegram — fire-and-forget, never blocks.
+  // C) Also POST to /api/playback/report-failure so the admin can see it
+  // without Telegram — fire-and-forget, never blocks. TASK B: the body now
+  // carries the session `diagnostics` { console, network, engine } snapshot.
   if (typeof fetch !== 'undefined') {
     try {
       void fetch('/api/playback/report-failure', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
+        body: JSON.stringify({
+          stage: params.stage,
+          title: params.title,
+          source: params.source ?? 'unknown',
+          server: params.server ?? 'unknown',
+          errorCode: params.errorCode ?? '',
+          errorMessage: params.errorMessage ?? '',
+          elapsedMs: params.elapsedMs ?? 0,
+          ...(params.diagnostics ? { diagnostics: params.diagnostics } : {}),
+        }),
         keepalive: true,
       }).catch(() => undefined);
     } catch { /* must never throw */ }

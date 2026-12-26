@@ -19,7 +19,7 @@
   import type { Snippet } from 'svelte';
   import {
     LayoutGrid, Code, Play, FolderTree, Tv, Download, Layers,
-    Puzzle, Bell, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send, TrendingUp
+    Puzzle, Bell, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send, TrendingUp, ShieldAlert
   } from 'lucide-svelte';
 
   type NavItem = {
@@ -144,6 +144,9 @@
         { id: 'ads', label: 'Ads', href: '/admin/ads', icon: Megaphone, matchPrefix: '/admin/ads' },
         { id: 'subscriptions', label: 'Subscriptions', href: '/admin/subscriptions', icon: BadgeCheck, matchPrefix: '/admin/subscriptions' },
         { id: 'channel', label: 'Channel', href: '/admin/channel', icon: Send, matchPrefix: '/admin/channel' },
+        // TASK B (2026-12-26) — the playback-failure errors list (latest N
+        // reports with the diagnostics JSON, no Telegram required).
+        { id: 'errors', label: 'Errors', href: '/admin/errors', icon: ShieldAlert, matchPrefix: '/admin/errors' },
       ]
     },
     {

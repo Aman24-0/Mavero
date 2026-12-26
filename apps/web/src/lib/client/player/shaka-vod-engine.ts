@@ -18,6 +18,8 @@ import {
   type ShakaModuleLoader,
   type ShakaPlayerLike,
 } from '$lib/client/live-tv/player';
+// TASK B — fatal errors ride the playback failure report's diagnostics.
+import { recordPlayerEngineDiagnostic, diagnosticUrlHost } from './diagnostics';
 
 /**
  * Shaka VOD playback engine — round 42 (2026-11), DASH/.mpd sources.
@@ -514,6 +516,28 @@ export class ShakaVodEngine {
    *  Round 43: `detail` (when the failure came from a shaka error object)
    *  is forwarded so the caller can log the real code/message. */
   private fail(callbacks: ShakaVodEngineCallbacks, message: string, detail?: ShakaErrorLike & { message?: unknown }): void {
+    // TASK B — record the fatal for the playback failure report's
+    // diagnostics payload: the shaka category/code, the HTTP status (shaka
+    // network errors carry statusCode), and the failing request's HOST
+    // (best-effort scan of the error's data array for the first http(s)
+    // string — the same "safe to surface" Worker-wrapped URL the viewport
+    // already logs; the collector reduces it to the host only).
+    try {
+      const data = (detail as { data?: unknown } | undefined)?.data;
+      let host = '';
+      if (Array.isArray(data)) {
+        for (const entry of data) {
+          if (typeof entry === 'string' && /^https?:\/\//i.test(entry.trim())) { host = diagnosticUrlHost(entry.trim()); break; }
+        }
+      }
+      recordPlayerEngineDiagnostic({
+        engine: 'dash',
+        type: `cat:${typeof detail?.category === 'number' ? detail.category : '?'} code:${typeof detail?.code === 'number' ? detail.code : '?'}`,
+        details: typeof detail?.message === 'string' ? detail.message : message,
+        host,
+        httpStatus: typeof detail?.statusCode === 'number' ? detail.statusCode : undefined,
+      });
+    } catch { /* diagnostics must never break the fail path */ }
     this.destroyInstance();
     this.active = false;
     callbacks.onState?.('error');
