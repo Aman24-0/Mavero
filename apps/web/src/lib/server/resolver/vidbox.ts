@@ -1,100 +1,179 @@
 /**
- * VidBox — the Stremio-addon source (2026-12-02).
+ * VidBox — the MovieBox DirectStream source (2026-12-26).
  *
- * Lives in its OWN file: the other adapters each own a file, and the addon
- * protocol is different enough (path-embedded config, notWebReady URLs) that
- * folding it into vidsrc-scrape.ts would make both harder to reason about. The
- * fan-out only gets ONE registration line.
+ * THIRD DirectStream server group (fan-out order: Vidstream → VidMovies →
+ * VidBox). The name was previously owned by a retired Stremio-addon adapter;
+ * that file is gone and this adapter owns the name now.
  *
- * MAPPING (product requirement):
- *   server = 'VidBox'                      → the LEFT rail group in the sheet
- *   label  = `${language} · ${quality}`    → the RIGHT-pane row title, so the
- *            language leads and the quality stays visible. One row per addon
- *            stream (the addon returns a separate URL for every
- *            language × quality pair — verified: 15 streams, 15 unique URLs).
+ * PROTOCOL: the full reverse-engineered MovieBox chain lives in
+ * `./moviebox/` — the HMAC-MD5 gateway signing (signer.ts) and the 3-layer
+ * fail-safe resolution TV play-info → mobile play-info (decoy-filtered) →
+ * UGC download-list (client.ts). This adapter only MAPS the resolved CDN
+ * URLs into the shared DirectStream server-row shape.
  *
- * The addon marks every stream `notWebReady` (the CDN wants a Referer/Origin),
- * so each URL is wrapped through /api/playback/addon-proxy before it reaches the
- * player; the raw CDN URL never goes to the browser.
+ * MAPPING (product requirement — same contract as the other groups):
+ *   * `server` is ALWAYS the literal 'VidBox' → the LEFT-RAIL group button.
+ *   * `label` is the quality name ('1080p', …) when the CDN reports one,
+ *     else the language, else 'Auto' → the RIGHT-pane row title.
+ *   * One row per accepted CDN URL (deduped by URL, capped at 28).
+ *   * `protocol` follows the URL shape (.m3u8 → hls, .mpd → dash, else the
+ *     direct-file mp4 path) — set explicitly because the Worker URL has no
+ *     usable extension.
  *
- * Dark by default: with no NUVIBOX_MANIFEST_URL the adapter returns null before
- * any network call, exactly like a disabled source. Every bail-out logs ONE line
- * with the reason — a silently missing source is impossible to debug otherwise.
+ * PROXY PIPELINE: every raw CDN URL is wrapped through the SAME
+ * `workerProxyUrl()` helper the other DirectStream groups use — the Worker
+ * already allowlists the MovieBox CDN hosts and injects the MovieBoxPro
+ * app identity (UA + Referer, no Origin) with Range forwarding. The adapter
+ * NEVER re-implements the Worker token. The existing
+ * `/api/playback/stream/[id]` (srv_ token) path handles the rest.
+ *
+ * DECOY SAFETY: the client's decoy filter runs BEFORE this adapter sees any
+ * URL, and every row is re-validated with `validatePlaybackUrl(url,
+ * 'direct')` — a candidate that fails validation is dropped, never coerced.
+ *
+ * TOGGLE: `direct_stream_vidbox_enabled` (app_config, default true) is read
+ * by the DirectStream fan-out (vidsrc-scrape.ts) exactly like the Vidstream
+ * toggle — the adapter itself stays config-free.
+ *
+ * FAIL SOFT + ONE LINE PER BAIL-OUT (the client logs each layer; this file
+ * only logs the final mapping drops). Never throws into the resolver walk
+ * beyond the typed errors the merge already tolerates.
+ *
+ * SECURITY: the adapter NEVER logs playback URLs or tokens.
  */
 
-import { env } from '$env/dynamic/private';
-import { fetchAddonStreams } from '$lib/server/addons/stremio-client';
+import { ResolverError } from './errors';
+import { validatePlaybackUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
+import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url';
+import { resolveMovieBoxStreams, MovieBoxError } from './moviebox/client';
 
-const PROXY_PATH = '/api/playback/addon-proxy';
+export const VIDBOX_ADAPTER_ID = 'vidbox' as const;
 
-function manifestBase(): string {
-  return (env.NUVIBOX_MANIFEST_URL ?? '').trim();
+const MAX_ROWS = 28;
+
+/** Upper bound mirrors the resolver request's own season/episode validation. */
+function requirePositiveInt(raw: number | undefined): number {
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 10000) {
+    throw new ResolverError('MISSING_IDENTIFIER');
+  }
+  return raw;
 }
 
-/** Only our own proxy is ever handed to the player. */
-function proxied(raw: string): string {
-  return `${PROXY_PATH}?u=${encodeURIComponent(raw)}`;
+/** Playback protocol from the raw CDN URL shape (set explicitly per row).
+ *  The narrow union matches the shared server-row protocol field. */
+function protocolForRawUrl(rawUrl: string): 'hls' | 'dash' | 'mp4' {
+  const lower = rawUrl.toLowerCase();
+  const path = (() => {
+    try {
+      return new URL(rawUrl).pathname.toLowerCase();
+    } catch {
+      return lower;
+    }
+  })();
+  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'hls';
+  if (path.endsWith('.mpd')) return 'dash';
+  return 'mp4';
 }
 
-function imdbIdFrom(context: ResolverContext): string | null {
-  const identifiers = context.identifiers as unknown as { imdbId?: string | null; imdb?: string | null };
-  const id = identifiers?.imdbId ?? identifiers?.imdb ?? null;
-  return typeof id === 'string' && /^tt\d+$/.test(id) ? id : null;
+/** The row label: quality leads, language backs it up, 'Auto' last. */
+function labelFor(candidate: { quality: string | null; language: string | null }): string {
+  return candidate.quality?.trim() || candidate.language?.trim() || 'Auto';
 }
 
 export const vidboxAdapter: ProviderAdapter = {
-  integrationType: 'direct',
-  adapterId: 'vidbox-addon',
+  integrationType: 'api',
+  adapterId: VIDBOX_ADAPTER_ID,
 
   async resolve(context: ResolverContext): Promise<AdapterResult | null> {
-    const base = manifestBase();
-    if (!base) {
-      // A missing env is invisible otherwise — one line names it.
-      console.info('[vidbox] skip: NUVIBOX_MANIFEST_URL is not set for this deployment');
-      return null;
+    // 1. Defensive media-type gate (mirrors vidstream / vidmovies).
+    if (context.request.mediaType !== 'movie' && context.request.mediaType !== 'series') {
+      throw new ResolverError('UNSUPPORTED_MEDIA_TYPE');
     }
 
-    const imdbId = imdbIdFrom(context);
-    if (!imdbId) {
-      console.info('[vidbox] skip: no IMDb id for this title', JSON.stringify({ tmdb: context.identifiers?.tmdbId ?? null }));
-      return null;
+    // 2. Identity: MovieBox keys on the TITLE (+ year) — the TMDB id is only
+    //    the admin-facing handle. The resolver context always carries the
+    //    normalized title; a missing title fails closed.
+    const title = context.content.title?.trim();
+    if (!title) throw new ResolverError('MISSING_IDENTIFIER');
+    const year = typeof context.content.year === 'number' && context.content.year > 1900 ? context.content.year : undefined;
+
+    // 3. Series require season + episode (positive integers).
+    let season: number | undefined;
+    let episode: number | undefined;
+    if (context.request.mediaType === 'series') {
+      season = requirePositiveInt(context.request.season);
+      episode = requirePositiveInt(context.request.episode);
     }
 
-    const isSeries = context.request.mediaType !== 'movie';
-    const rows = await fetchAddonStreams({
-      base,
-      mediaType: isSeries ? 'series' : 'movie',
-      imdbId,
-      season: context.request.season,
-      episode: context.request.episode,
-      timeoutMs: 4_500,
-    });
+    // 4. The 3-layer fail-safe resolution (signing + auth + search + decoy
+    //    filter all live in ./moviebox/client.ts). A typed MovieBoxError is
+    //    re-thrown as RESOLUTION_UNAVAILABLE (the merge treats it as "group
+    //    absent", one warn line); anything unknown maps the same way.
+    let streams: Awaited<ReturnType<typeof resolveMovieBoxStreams>>;
+    try {
+      streams = await resolveMovieBoxStreams({
+        title,
+        year,
+        mediaType: context.request.mediaType,
+        season,
+        episode,
+      });
+    } catch (error) {
+      if (error instanceof MovieBoxError) {
+        throw overrideMessage(new ResolverError('RESOLUTION_UNAVAILABLE'), 'VidBox unavailable. Please try another source.');
+      }
+      console.warn('[vidbox] unknown resolution failure —', error instanceof Error ? error.message : String(error));
+      throw overrideMessage(new ResolverError('RESOLUTION_UNAVAILABLE'), 'VidBox unavailable. Please try another source.');
+    }
 
-    // An empty list is a normal miss ("No sources found"), never an error.
+    // 5. Map every accepted CDN URL to a server row — Worker-proxied through
+    //    the SAME helper the other DirectStream groups use, then validated.
+    //    Drop rows that fail validation; dedupe by final URL.
+    const rows: Array<{ url: string; label: string; server: 'VidBox'; language: string; protocol: 'hls' | 'dash' | 'mp4' }> = [];
+    const seenUrls = new Set<string>();
+    for (const stream of streams) {
+      if (rows.length >= MAX_ROWS) break;
+      const candidateUrl = buildWorkerUrl(stream.url);
+      try {
+        validatePlaybackUrl(candidateUrl, 'direct');
+      } catch {
+        continue;
+      }
+      if (seenUrls.has(candidateUrl)) continue;
+      seenUrls.add(candidateUrl);
+      rows.push({
+        url: candidateUrl,
+        label: labelFor(stream),
+        server: 'VidBox',
+        language: stream.language?.trim() || 'Original',
+        protocol: protocolForRawUrl(stream.url),
+      });
+    }
+
     if (rows.length === 0) {
-      console.info('[vidbox] addon returned no streams for', imdbId, isSeries ? `S${context.request.season}E${context.request.episode}` : 'movie');
-      return null;
+      throw overrideMessage(new ResolverError('RESOLUTION_UNAVAILABLE'), 'VidBox unavailable. Please try another source.');
     }
-    console.info('[vidbox] streams:', rows.length, 'for', imdbId);
 
-    const servers = rows.map((row) => ({
-      url: proxied(row.url),
-      label: `${row.language} · ${row.quality}`,
-      server: 'VidBox',
-      protocol: 'mp4' as const,
-    }));
-
+    // 6. Return the direct result. `url` is rows[0].url (the player's Server
+    //    menu uses it as the highlighted default row); `protocol` follows
+    //    the primary row (the Worker URL has no reliable extension).
     return {
       type: 'direct',
-      url: servers[0].url,
-      protocol: 'mp4',
+      url: rows[0]!.url,
+      protocol: rows[0]!.protocol,
       metadata: {
-        providerName: context.config?.provider?.name ?? 'DirectStream',
-        sourceName: context.config?.source?.name ?? 'VidBox',
-        protocol: 'mp4',
-        servers,
+        providerName: context.config.provider.name,
+        sourceName: context.config.source.name,
+        protocol: rows[0]!.protocol,
+        servers: rows,
       },
     };
   },
 };
+
+/** Overrides the `message` on a `ResolverError` (mirrors vidmovies.ts). */
+function overrideMessage(error: ResolverError, message: string): ResolverError {
+  Object.defineProperty(error, 'message', { value: message, configurable: true, writable: true });
+  return error;
+}

@@ -13,6 +13,7 @@
   const nativeAdapters = $derived([
     { name: 'Vidstream', key: 'vidstreamEnabled', enabled: data.dsConfig.vidstreamEnabled, meta: 'Direct adapter · per-language URLs' },
     { name: 'VidMovies', key: 'vidmoviesEnabled', enabled: data.dsConfig.vidmoviesEnabled, meta: 'Direct adapter · MP4' },
+    { name: 'VidBox', key: 'vidboxEnabled', enabled: data.dsConfig.vidboxEnabled, meta: 'Direct adapter · MovieBox CDN' },
   ]);
 
   const enabledAdapters = $derived(nativeAdapters.filter(a => a.enabled).length);
@@ -120,6 +121,7 @@
       const form = new FormData();
       form.set('ds_vidstream_enabled', String(adapterToggle.states.vidstreamEnabled ?? data.dsConfig.vidstreamEnabled));
       form.set('ds_vidmovies_enabled', String(adapterToggle.states.vidmoviesEnabled ?? data.dsConfig.vidmoviesEnabled));
+      form.set('ds_vidbox_enabled', String(adapterToggle.states.vidboxEnabled ?? data.dsConfig.vidboxEnabled));
       const res = await fetch('?/saveConfig', { method: 'POST', body: form });
       return unwrapAction(res);
     });

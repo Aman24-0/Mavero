@@ -15,8 +15,7 @@
  *
  *   1. Vidstream  (rivestream)  — HLS, per-language URLs  → `server: 'Vidstream'`
  *   2. VidMovies  (ski245raja)  — direct MP4 rows         → `server: 'VidMovies'`
- *
- * (A third server group joins again separately — see the fan-out comment.)
+ *   3. VidBox     (moviebox)    — MovieBox CDN rows       → `server: 'VidBox'`
  *
  * Every member runs CONCURRENTLY inside one Promise.allSettled, each with its
  * own 2.5s budget (see the per-adapter budget note below), and each merge is
@@ -28,7 +27,7 @@
  * merged row is an https direct URL the browser can play.
  *
  * TOGGLES: the global `scraper_enabled` gate + the per-member
- * `direct_stream_{vidstream,vidmovies}_enabled` app_config columns
+ * `direct_stream_{vidstream,vidmovies,vidbox}_enabled` app_config columns
  * (admin-editable at /admin/directstream).
  *
  * ERROR MAPPING: a member failure never throws into the resolver walk — the
@@ -63,10 +62,16 @@ import { getScraperConfig } from '$lib/server/app-config';
 // [vidstream, vidmovies] until a replacement joined.
 // 2026-12-25 — a caption-only third member joined; REMOVED COMPLETELY on
 // 2026-12-26 (its caption CDN rejected every server-side fetch, so its
-// tracks could never render — the owner removed the group outright). The
-// fan-out is EXACTLY vidstream + vidmovies again.
+// tracks could never render — the owner removed the group outright).
+// 2026-12-26 — VidBox (MovieBox) joins as the THIRD member: the direct
+// MovieBox chain (resolver/vidbox.ts + resolver/moviebox/*) resolves the
+// signed gateway → play-info path and returns per-quality CDN rows wrapped
+// through the same Worker proxy. Gated by direct_stream_vidbox_enabled
+// (default true). The concurrent fan-out is EXACTLY
+// vidstream + vidmovies + vidbox.
 import { rivestreamAdapter } from './rivestream';
 import { vidmoviesAdapter } from './vidmovies';
+import { vidboxAdapter } from './vidbox';
 
 export const VIDSRC_SCRAPE_ADAPTER_ID = 'vidsrc-scrape' as const;
 
@@ -85,12 +90,13 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
 
     // Per-member toggles + the global enable gate. Read from app_config in
     // ONE DB round-trip. Round 36 introduced the toggles; round 50 added
-    // VidMovies. Defaults are ON (fail-open per
+    // VidMovies; 2026-12-26 added VidBox. Defaults are ON (fail-open per
     // member — a config read failure only removes the gate knowledge, the
     // global `enabled` gate below still fails CLOSED).
     let enabled = false;
     let vidstreamEnabled = true;
     let vidmoviesEnabled = true;
+    let vidboxEnabled = true;
     try {
       const client = createSupabaseAdminClient();
       const scraperState = await getScraperConfig(client);
@@ -100,6 +106,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       if (cfgAny) {
         if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
         if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
+        if (typeof cfgAny.direct_stream_vidbox_enabled === 'boolean') vidboxEnabled = cfgAny.direct_stream_vidbox_enabled;
       }
     } catch {
       // Config read failed — stay disabled (fail closed).
@@ -133,9 +140,16 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // the per-adapter budget can be tighter without losing sources — a slow
     // source is simply absent from phase 1 and appears in phase 2.
     const ADAPTER_BUDGET_MS = 2_500;
-    // Per-adapter budget overrides (label → ms). Empty for now — a member
-    // that needs more than the shared 2.5s claims its own entry here.
-    const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = {};
+    // 2026-12-26 — VidBox (MovieBox) runs a signed chain that may include a
+    // cold visitor-login + title→subjectId search before play-info. A warm
+    // chain is one play-info call; a cold one is three sequential signed
+    // round-trips, which the shared 2.5s budget would drop on every cold
+    // start. It keeps its own budget: 6s < the 12s overall deadline
+    // (RESOLVER_OVERALL_DEADLINE_MS, same file family) with headroom for
+    // boot + DB + serialization. A slower-than-budget chain simply loses
+    // this resolve's VidBox rows (the module caches warm regardless of the
+    // race outcome).
+    const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = { vidbox: 6_000 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
       const budget = ADAPTER_BUDGET_OVERRIDES_MS[label] ?? ADAPTER_BUDGET_MS;
       return Promise.race([
@@ -158,10 +172,11 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       });
     };
 
-    // 2026-12-26 — the fan-out is EXACTLY: vidstream, vidmovies.
-    const [rivOut, vmvOut] = await Promise.allSettled([
+    // 2026-12-26 — the fan-out is EXACTLY: vidstream, vidmovies, vidbox.
+    const [rivOut, vmvOut, vbxOut] = await Promise.allSettled([
       vidstreamEnabled ? timed('vidstream', withBudget(rivestreamAdapter.resolve(context), 'vidstream')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
+      vidboxEnabled ? timed('vidbox', withBudget(vidboxAdapter.resolve(context), 'vidbox')) : Promise.resolve(null),
     ]);
 
     // Vidstream (Rivestream) first — same merge as round 36. If
@@ -222,18 +237,43 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
-    // Round 36 A4 / 50 — diagnostic: log the server count + group breakdown
-    // (two server groups — Vidstream, VidMovies).
+    // VidBox (MovieBox CDN rows) — 2026-12-26. Same merge contract as
+    // VidMovies: a rejected or disabled member is simply absent (never
+    // blocks the other groups). SOURCE_DISABLED (the toggle is off) is the
+    // "group absent" path — the warn line is intentionally suppressed.
+    const vidboxResult = vbxOut.status === 'fulfilled' ? vbxOut.value : null;
+    if (vidboxResult?.metadata?.servers) {
+      for (const srv of vidboxResult.metadata.servers) {
+        if (servers.length >= 28) break;
+        servers.push({
+          url: srv.url,
+          label: srv.label,
+          server: srv.server,
+          language: srv.language,
+          protocol: srv.protocol,
+        });
+      }
+    }
+    if (vbxOut.status === 'rejected') {
+      const reason = vbxOut.reason;
+      if (!(reason instanceof ResolverError && reason.code === 'SOURCE_DISABLED')) {
+        console.warn('[direct-stream] vidbox merge failed —', reason instanceof Error ? reason.message : String(reason));
+      }
+    }
+
+    // Round 36 A4 / 50 / 2026-12-26 — diagnostic: log the server count +
+    // group breakdown (three server groups — Vidstream, VidMovies, VidBox).
     const vidstreamCount = servers.filter((s) => s.server === 'Vidstream').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, ') subtitles:', rivestreamSubtitles?.length ?? 0);
+    const vidboxCount = servers.filter((s) => s.server === 'VidBox').length;
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, 'VidBox:', vidboxCount, ') subtitles:', rivestreamSubtitles?.length ?? 0);
 
     // Item 3 — PER-PLAY TELEGRAM SUMMARY (owner request). One short info
     // alert per successful DirectStream resolve, fired from the SAME place
     // the per-adapter counts are already computed (no new query):
     //   ▶️ Play OK — <Title>
     //   Source: <source name> · <server name>
-    //   DirectStream resolved: N server(s) (Vidstream:x VidMovies:y)
+    //   DirectStream resolved: N server(s) (Vidstream:x VidMovies:y VidBox:z)
     //   Resolve: <totalMs> ms
     // Rules: FIRST successful play of a title per session only (the sendAlert
     // dedupe key carries the contentId; 30 min window), the MAX_PER_MINUTE
@@ -244,7 +284,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       `Play OK — ${context.content.title}`,
       [
         `Source: ${context.config.source.name} · ${servers[0]?.server ?? 'primary'}`,
-        `DirectStream resolved: ${servers.length} server(s) (Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount})`,
+        `DirectStream resolved: ${servers.length} server(s) (Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount} VidBox:${vidboxCount})`,
         `Resolve: ${Date.now() - resolveStartedAt} ms`,
       ].join('\n'),
       'info',
@@ -252,7 +292,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     );
 
     // Round 36 — determine the primary URL: the FIRST merged entry (fan-out
-    // order = Vidstream → VidMovies).
+    // order = Vidstream → VidMovies → VidBox).
     // Round 42 — the primary's PROTOCOL follows its group: 'mp4' when it
     // comes from the VidMovies group, 'hls' as before — never hardcoded,
     // because a server switch (hls ↔ dash ↔ mp4) honours the selected
