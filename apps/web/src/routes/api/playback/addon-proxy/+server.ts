@@ -1,7 +1,7 @@
 /**
  * GET /api/playback/addon-proxy?u=<encoded mp4 url> — 2026-12-02.
  *
- * The VidBox (Stremio addon) streams are `notWebReady`: the CDN demands
+ * The Stremio-addon streams are `notWebReady`: the CDN demands
  * `Referer: https://123moviesfree.club/` + an `Origin`, which a browser <video>
  * cannot send. This endpoint re-issues the request with those headers and streams
  * the bytes back, so the web player treats it like any other MP4.

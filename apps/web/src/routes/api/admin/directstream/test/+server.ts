@@ -6,13 +6,12 @@ import { normalizeContentIdentifiers } from '$lib/server/resolver/identifiers';
 import { asResolverError } from '$lib/server/resolver/errors';
 import { rivestreamAdapter } from '$lib/server/resolver/rivestream';
 import { vidmoviesAdapter } from '$lib/server/resolver/vidmovies';
-import { vidboxAdapter } from '$lib/server/resolver/vidbox';
 import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, TrustedResolutionConfig } from '$lib/server/resolver/types';
 
 /**
  * Admin-only DirectStream TEST + HEALTH panel backend (2026-12-26).
  *
- * POST { mediaType, tmdbId, season?, episode?, adapter?, movieboxSubjectId? }
+ * POST { mediaType, tmdbId, season?, episode?, adapter? }
  * — runs the REAL DirectStream resolution for ONE title, PER ADAPTER, and
  * reports each adapter's health without polluting ANY production state:
  *
@@ -23,13 +22,7 @@ import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, 
  *     cooldown write;
  *   * no GA event (GA is client-side anyway);
  *   * the only caches touched are the app-level read caches the adapters
- *     own (MovieBox token, preflight) — performance caches, not state.
- *
- * `movieboxSubjectId` (optional, digits only) is the MovieBox subject id the
- * PANEL found with the CLIENT-SIDE search (the admin's browser = residential
- * IP; the server cannot search the mobile BFF). It is threaded into the
- * resolver request EXACTLY like the real resolve — without it the VidBox
- * adapter bails with MISSING_IDENTIFIER, which is the honest result.
+ *     own (preflight) — performance caches, not state.
  *
  * Per adapter the response reports: status ok/fail, the typed errorCode,
  * durationMs, server count, subtitle count, the FIRST server's HOST ONLY
@@ -41,18 +34,16 @@ import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, 
  * No DB table: the result is ephemeral in the page.
  */
 
-type TestAdapterKey = 'vidstream' | 'vidmovies' | 'vidbox';
+type TestAdapterKey = 'vidstream' | 'vidmovies';
 
 const TEST_ADAPTERS: Record<TestAdapterKey, ProviderAdapter> = {
   vidstream: rivestreamAdapter,
   vidmovies: vidmoviesAdapter,
-  vidbox: vidboxAdapter,
 };
 
 const TEST_ADAPTER_LABELS: Record<TestAdapterKey, string> = {
   vidstream: 'Vidstream',
   vidmovies: 'VidMovies',
-  vidbox: 'VidBox',
 };
 
 /** The fabricated DirectStream config the test context carries (the real
@@ -226,12 +217,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const wanted = typeof body.adapter === 'string' && body.adapter in TEST_ADAPTERS ? (body.adapter as TestAdapterKey) : null;
   const selected: TestAdapterKey[] = wanted ? [wanted] : (Object.keys(TEST_ADAPTERS) as TestAdapterKey[]);
 
-  // VidBox (2026-12-27): the panel's CLIENT-SIDE search result (digits only,
-  // the same validation the resolver request parser applies). Absent/malformed
-  // → the resolver request carries no subjectId → VidBox reports
-  // MISSING_IDENTIFIER (the honest outcome — the server cannot search).
-  const movieboxSubjectId = typeof body.movieboxSubjectId === 'string' && /^\d{6,25}$/.test(body.movieboxSubjectId) ? body.movieboxSubjectId : undefined;
-
   // Load the content ONCE (the same TMDB detail the player's resolve loads).
   const contentId = `${mediaType}-${tmdbRaw}`;
   let content;
@@ -246,7 +231,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     contentId,
     mediaType,
     ...(season !== undefined ? { season, episode } : {}),
-    ...(movieboxSubjectId ? { movieboxSubjectId } : {}),
   };
   const context: ResolverContext = {
     request: resolverRequest,

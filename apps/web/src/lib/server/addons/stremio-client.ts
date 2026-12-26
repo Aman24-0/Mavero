@@ -1,5 +1,5 @@
 /**
- * Stremio-addon client (2026-12-02) — the VidBox source.
+ * Stremio-addon client (2026-12-02) — the retired Stremio addon stream source.
  *
  * Protocol (what Stremio itself does):
  *   GET <base>/manifest.json

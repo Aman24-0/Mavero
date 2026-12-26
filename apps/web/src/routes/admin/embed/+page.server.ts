@@ -82,10 +82,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   }
 
   // Round 36 C / Round 41/42/45/50/53 — read DirectStream per-source settings from
-  // app_config. (Round 60 — the OLD Stremio-addon VidBox group was removed
-  // entirely; 2026-12-26 — the NEW MovieBox VidBox group reintroduced the
-  // `direct_stream_vidbox_enabled` toggle, read below with the same
-  // default-true semantics.)
+  // app_config. (Round 60 — the OLD Stremio-addon third group was removed
+  // entirely; 2026-12-27 — the group that had rejoined on 2026-12-26 was
+  // removed again, so only the vidstream + vidmovies toggles remain,
+  // read below with the same default-true semantics.)
   // Round 50 — VidMovies (ski245raja MP4) toggle + base domain +
   // language list join the same read; 'vidmovies' is a default-server
   // option. The dead VidPlay columns were dropped in round 53.
@@ -94,13 +94,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   const dsConfig: {
     vidstreamEnabled: boolean;
     vidmoviesEnabled: boolean;
-    vidboxEnabled: boolean;
     vidmoviesBaseDomain: string;
     vidmoviesLanguages: string;
   } = {
     vidstreamEnabled: true,
     vidmoviesEnabled: true,
-    vidboxEnabled: true,
     vidmoviesBaseDomain: 'https://ski245raja.bar',
     vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
   };
@@ -110,7 +108,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     if (cfgAny) {
       if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') dsConfig.vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') dsConfig.vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
-      if (typeof cfgAny.direct_stream_vidbox_enabled === 'boolean') dsConfig.vidboxEnabled = cfgAny.direct_stream_vidbox_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_base_domain === 'string' && cfgAny.direct_stream_vidmovies_base_domain.trim()) {
         dsConfig.vidmoviesBaseDomain = cfgAny.direct_stream_vidmovies_base_domain.trim();
       }

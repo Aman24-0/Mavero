@@ -10,7 +10,6 @@ import type { Actions, PageServerLoad } from './$types';
 const DEFAULT_DS_CONFIG = {
   vidstreamEnabled: true,
   vidmoviesEnabled: true,
-  vidboxEnabled: true,
   vidmoviesBaseDomain: 'https://ski245raja.bar',
   vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
 };
@@ -28,10 +27,6 @@ export const load: PageServerLoad = async ({ locals }) => {
   if (cfgAny) {
     if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') dsConfig.vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
     if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') dsConfig.vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
-    // 2026-12-26 — the VidBox (MovieBox) toggle. The owner adds the
-    // `direct_stream_vidbox_enabled` column; until then the default (true)
-    // applies.
-    if (typeof cfgAny.direct_stream_vidbox_enabled === 'boolean') dsConfig.vidboxEnabled = cfgAny.direct_stream_vidbox_enabled;
   }
 
   return {
@@ -50,7 +45,6 @@ export const actions: Actions = {
       .update({
         direct_stream_vidstream_enabled: form.get('ds_vidstream_enabled') === 'true',
         direct_stream_vidmovies_enabled: form.get('ds_vidmovies_enabled') === 'true',
-        direct_stream_vidbox_enabled: form.get('ds_vidbox_enabled') === 'true',
         updated_at: new Date().toISOString(),
       } as Record<string, unknown> as never)
       .eq('id', 1);

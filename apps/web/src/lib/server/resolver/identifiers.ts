@@ -74,14 +74,6 @@ export function parseResolverRequest(input: unknown): ResolverRequest {
   if (typeof input.variant === 'string' && input.variant.length > 0 && input.variant.length <= 16 && /^[a-z0-9_-]+$/i.test(input.variant)) {
     request.variant = input.variant.toLowerCase();
   }
-  // VidBox (2026-12-27): the MovieBox subjectId found by the CLIENT-SIDE
-  // browser search (see lib/client/moviebox/search.ts). Strictly validated —
-  // digits only, 6-25 chars (the snowflake shape the adapters match on);
-  // anything malformed is dropped (the request stays valid — the VidBox
-  // adapter then bails with MISSING_IDENTIFIER, exactly as when absent).
-  if (typeof input.movieboxSubjectId === 'string' && /^\d{6,25}$/.test(input.movieboxSubjectId)) {
-    request.movieboxSubjectId = input.movieboxSubjectId;
-  }
   return request;
 }
 

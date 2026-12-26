@@ -100,9 +100,7 @@
 // hosts were REMOVED COMPLETELY (the caption CDN rejected every server-side
 // fetch, so that group could never render its subtitles).
 
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
-        // 2026-12-26 — MovieBox CDN hosts (owner request).
-        'hakunaymatata.com', 'aoneroom.com', 'macdn.aoneroom.com', 'bcdnt.hakunaymatata.com'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -151,33 +149,8 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
         // headers on every manifest + segment fetch (the Worker rewrites
         // the manifest's URI="…" attributes back through itself, so every
         // segment request carries the same identity).
-        { suffix: 'rousav.tech', referer: 'https://embed.filmu.in/', origin: 'https://embed.filmu.in' },
-        // 2026-12-26 — MovieBox CDN (hakunaymatata.com / aoneroom.com + their
-        // subdomains macdn./bcdnt.): the CDN expects the MovieBoxPro app
-        // identity (Referer + Origin https://www.movieboxpro.app/).
-        // 2026-12-26 (round 2) — MovieBox CDN: Referer ONLY, NO Origin header
-        // (native-app identity). An empty origin string suppresses the header
-        // (the `??` chain keeps '' — it only falls back on null/undefined).
-        { suffix: 'hakunaymatata.com', referer: 'https://www.movieboxpro.app/', origin: '' },
-        { suffix: 'aoneroom.com', referer: 'https://www.movieboxpro.app/', origin: '' }
+        { suffix: 'rousav.tech', referer: 'https://embed.filmu.in/', origin: 'https://embed.filmu.in' }
 ];
-
-/**
- * 2026-12-26 — per-host User-Agent overrides. MovieBox's CDN rejects the
- * browser UA; it expects the MovieBoxPro app's own UA.
- */
-const USER_AGENT_BY_HOST: ReadonlyArray<{ suffix: string; userAgent: string }> = [
-        { suffix: 'hakunaymatata.com', userAgent: 'MovieBoxPro/16.2.1' },
-        { suffix: 'aoneroom.com', userAgent: 'MovieBoxPro/16.2.1' }
-];
-
-function userAgentFor(hostname: string): string | null {
-        const host = hostname.toLowerCase().replace(/\.$/, '');
-        for (const entry of USER_AGENT_BY_HOST) {
-                if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return entry.userAgent;
-        }
-        return null;
-}
 
 const BROWSER_UA =
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -669,7 +642,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // instead of document-navigation headers. Cloudflare's bot detection
                 // treats API calls differently from page navigations.
                 const isApiPath = pathLower.includes('/api/');
-                const upstreamUa = userAgentFor(target.hostname) ?? BROWSER_UA;
+                const upstreamUa = BROWSER_UA;
                 const headers: Record<string, string> = isMediaPath
                         ? {
                                 referer,
@@ -744,12 +717,12 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // 504 Gateway Timeout so the scraper can fall back fast
                 // (instead of hanging until the Worker's own runtime limit).
                 const UPSTREAM_TIMEOUT_MS = 10_000;
-                // 2026-12-27 — MovieBox CDN 429 RETRY: the MovieBox CDN
-                // (hakunaymatata.com / aoneroom.com) rate-limits the Worker's
-                // first fetch with 429 while accepting an immediate retry.
-                // Wait ~1s and retry (max 2 retries) before giving up — the
-                // 10s upstream budget still bounds the whole phase (a retry
-                // that runs out of budget surfaces as the 504 below).
+                // 2026-12-27 — UPSTREAM 429 RETRY: some upstream hosts
+                // rate-limit the Worker's first fetch with 429 while
+                // accepting an immediate retry. Wait ~1s and retry (max 2
+                // retries) before giving up — the 10s upstream budget still
+                // bounds the whole phase (a retry that runs out of budget
+                // surfaces as the 504 below).
                 const RATE_LIMIT_RETRY_MAX = 2;
                 const RATE_LIMIT_RETRY_DELAY_MS = 1_000;
                 let upstream: Response;
