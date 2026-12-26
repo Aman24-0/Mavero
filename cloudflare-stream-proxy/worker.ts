@@ -162,8 +162,30 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
         // headers on every manifest + segment fetch (the Worker rewrites
         // the manifest's URI="…" attributes back through itself, so every
         // segment request carries the same identity).
-        { suffix: 'rousav.tech', referer: 'https://embed.filmu.in/', origin: 'https://embed.filmu.in' }
+        { suffix: 'rousav.tech', referer: 'https://embed.filmu.in/', origin: 'https://embed.filmu.in' },
+        // 2026-12-26 — MovieBox CDN (hakunaymatata.com / aoneroom.com + their
+        // subdomains macdn./bcdnt.): the CDN expects the MovieBoxPro app
+        // identity (Referer + Origin https://www.movieboxpro.app/).
+        { suffix: 'hakunaymatata.com', referer: 'https://www.movieboxpro.app/', origin: 'https://www.movieboxpro.app' },
+        { suffix: 'aoneroom.com', referer: 'https://www.movieboxpro.app/', origin: 'https://www.movieboxpro.app' }
 ];
+
+/**
+ * 2026-12-26 — per-host User-Agent overrides. MovieBox's CDN rejects the
+ * browser UA; it expects the MovieBoxPro app's own UA.
+ */
+const USER_AGENT_BY_HOST: ReadonlyArray<{ suffix: string; userAgent: string }> = [
+        { suffix: 'hakunaymatata.com', userAgent: 'MovieBoxPro/16.2.1' },
+        { suffix: 'aoneroom.com', userAgent: 'MovieBoxPro/16.2.1' }
+];
+
+function userAgentFor(hostname: string): string | null {
+        const host = hostname.toLowerCase().replace(/\.$/, '');
+        for (const entry of USER_AGENT_BY_HOST) {
+                if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return entry.userAgent;
+        }
+        return null;
+}
 
 const BROWSER_UA =
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -1137,11 +1159,12 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // instead of document-navigation headers. Cloudflare's bot detection
                 // treats API calls differently from page navigations.
                 const isApiPath = pathLower.includes('/api/');
+                const upstreamUa = userAgentFor(target.hostname) ?? BROWSER_UA;
                 const headers: Record<string, string> = isMediaPath
                         ? {
                                 referer,
                                 origin,
-                                'user-agent': BROWSER_UA,
+                                'user-agent': upstreamUa,
                                 accept: '*/*',
                                 'accept-language': 'en-US,en;q=0.9',
                                 'sec-fetch-dest': 'video',
@@ -1152,7 +1175,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         ? {
                                 referer,
                                 origin,
-                                'user-agent': BROWSER_UA,
+                                'user-agent': upstreamUa,
                                 accept: 'application/json, text/plain, */*',
                                 'accept-language': 'en-US,en;q=0.9',
                                 'accept-encoding': 'gzip, deflate, br',
@@ -1163,7 +1186,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         : {
                                 referer,
                                 origin,
-                                'user-agent': BROWSER_UA,
+                                'user-agent': upstreamUa,
                                 accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
                                 'accept-language': 'en-US,en;q=0.9',
                                 'accept-encoding': 'gzip, deflate, br',
