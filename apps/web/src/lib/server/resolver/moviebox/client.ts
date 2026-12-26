@@ -40,8 +40,12 @@ const MOBILE_BFF_BASE = 'https://apig.inmoviebox.com';
 
 const LOGIN_PATH = '/wefeed-tv-bff/user/visitor-login';
 const TV_PLAY_INFO_PATH = '/wefeed-tv-bff/subject/play-info/v2';
-const TV_SEARCH_PATH = '/wefeed-tv-bff/subject/search';
-const MOBILE_SEARCH_PATH = '/wefeed-mobile-bff/subject/search';
+// 2026-12-26 (fix) — MovieBox has NO search on the TV BFF (the TV BFF
+// /wefeed-tv-bff/subject/search answers 404). Search is a POST on the mobile
+// BFF with a JSON body { keyword, page, perPage }; /subject-api/search/v2 is
+// the mirror. (Public MovieBox API docs: the old GET form is gone → 404.)
+const MOBILE_SEARCH_PATH = '/wefeed-mobile-bff/subject-api/search';
+const MOBILE_SEARCH_V2_PATH = '/wefeed-mobile-bff/subject-api/search/v2';
 const MOBILE_PLAY_INFO_PATH = '/wefeed-mobile-bff/subject-api/play-info';
 const MOBILE_UGC_FIRST_PATH = '/wefeed-mobile-bff/ugc/video/first-by-subject';
 const MOBILE_UGC_DOWNLOAD_LIST_PATH = '/wefeed-mobile-bff/ugc/collection/download-list';
@@ -241,7 +245,7 @@ function titleOf(entry: Record<string, unknown>): string | null {
 function yearOf(entry: Record<string, unknown>): number | null {
   const direct = pickNumber(entry.year) ?? pickNumber(entry.release_year);
   if (direct) return direct;
-  const date = pickString(entry.release_date) ?? pickString(entry.premiere_date);
+  const date = pickString(entry.releaseDate) ?? pickString(entry.release_date) ?? pickString(entry.premiere_date);
   if (date) {
     const year = Number(date.slice(0, 4));
     if (Number.isFinite(year) && year > 1900) return year;
@@ -265,9 +269,10 @@ async function resolveSubjectId(input: {
 
   const kw = input.title.trim();
   const candidates: Array<{ base: string; path: string; label: string }> = [
-    { base: TV_BFF_BASE, path: TV_SEARCH_PATH, label: 'tv-bff search' },
     { base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_PATH, label: 'mobile-bff search' },
+    { base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_V2_PATH, label: 'mobile-bff search/v2' },
   ];
+  const searchBody = JSON.stringify({ keyword: kw, page: 1, perPage: 20 });
   let lastError: MovieBoxError | null = null;
   for (const candidate of candidates) {
     let entries: unknown[];
@@ -275,8 +280,8 @@ async function resolveSubjectId(input: {
       const payload = await signedFetch({
         base: candidate.base,
         path: candidate.path,
-        method: 'GET',
-        query: { kw },
+        method: 'POST',
+        body: searchBody,
         authenticated: true,
         label: candidate.label,
       });
@@ -292,7 +297,11 @@ async function resolveSubjectId(input: {
     let match: string | null = null;
     for (const entry of entries) {
       if (!entry || typeof entry !== 'object') continue;
-      const record = entry as Record<string, unknown>;
+      const outer = entry as Record<string, unknown>;
+      // The mobile search returns items shaped { subject: { subjectId, title,
+      // releaseDate, subjectType, ... } }; older shapes are flat — accept both.
+      const nested = outer.subject;
+      const record = nested && typeof nested === 'object' ? (nested as Record<string, unknown>) : outer;
       const id = subjectIdOf(record);
       const entryTitle = titleOf(record);
       if (!id || !entryTitle) continue;
