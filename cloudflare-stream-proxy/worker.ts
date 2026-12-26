@@ -111,7 +111,9 @@ const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocine
         // (lmscript.xyz); the recommet.cfd / genelled.cfd stream-CDN suffixes
         // and the srvNNN.<label>.cfd rotation pattern were removed with the
         // VidGrid streaming rows (FIX 2c).
-        'yapgrid.com', 'play.yapgrid.com', 'lmscript.xyz'];
+        'yapgrid.com', 'play.yapgrid.com', 'lmscript.xyz',
+        // 2026-12-26 — MovieBox CDN hosts (owner request).
+        'hakunaymatata.com', 'aoneroom.com', 'macdn.aoneroom.com', 'bcdnt.hakunaymatata.com'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
