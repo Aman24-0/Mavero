@@ -34,7 +34,6 @@ export const load: PageServerLoad = async ({ locals }) => {
   const adapterCount = [
     cfg?.direct_stream_vidstream_enabled,
     cfg?.direct_stream_vidmovies_enabled,
-    cfg?.direct_stream_vidgrid_enabled,
   ].filter(Boolean).length;
 
   const elapsed = Date.now() - started;

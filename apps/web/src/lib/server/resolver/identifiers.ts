@@ -74,12 +74,6 @@ export function parseResolverRequest(input: unknown): ResolverRequest {
   if (typeof input.variant === 'string' && input.variant.length > 0 && input.variant.length <= 16 && /^[a-z0-9_-]+$/i.test(input.variant)) {
     request.variant = input.variant.toLowerCase();
   }
-  // TASK C — VidGrid self-heal: `fresh: true` (or 1) asks cache-carrying
-  // adapters (the /vidgrid Worker routes) to bypass their caches for this
-  // one resolve. Boolean-coerced; anything truthy counts.
-  if (typeof input.fresh === 'boolean' ? input.fresh === true : input.fresh === 1) {
-    request.fresh = true;
-  }
   return request;
 }
 

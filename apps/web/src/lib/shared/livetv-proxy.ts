@@ -26,7 +26,7 @@
 export const LIVETV_STREAM_PROXY_PATH = '/api/livetv/stream-proxy';
 
 /** CDN host suffixes whose HLS/DASH/MP4 playback must go through the proxy. */
-export const LIVETV_PROXY_HOST_SUFFIXES: readonly string[] = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'vidcore.org', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz', 'yapgrid.com', 'play.yapgrid.com', 'recommet.cfd', 'lmscript.xyz'];
+export const LIVETV_PROXY_HOST_SUFFIXES: readonly string[] = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'vidcore.org', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz', 'yapgrid.com', 'play.yapgrid.com', 'lmscript.xyz'];
 
 /** True when `hostname` is (or is a subdomain of) an allowlisted proxy CDN. */
 export function isLivetvProxyHost(hostname: string): boolean {
@@ -63,34 +63,6 @@ export function isInAppProxyOnlyHost(hostname: string): boolean {
 export function isInAppProxyOnlyUrl(rawUrl: string): boolean {
         try {
                 return isInAppProxyOnlyHost(new URL(rawUrl).hostname);
-        } catch {
-                return false;
-        }
-}
-
-/**
- * 2026-12-25 — VidGrid (yapgrid.com) CDNs. `srvNNN.recommet.cfd` returns 403 to
- * every Cloudflare-Worker (datacenter) fetch, while the browser (residential
- * IP) fetches the same URL fine — verified with 15 header/cookie variants.
- * Owner-approved exception: these hosts redirect straight to the CDN, never
- * through the Worker media proxy.
- */
-export const DIRECT_CDN_ONLY_HOST_SUFFIXES: readonly string[] = ['recommet.cfd', 'genelled.cfd'];
-
-/**
- * 2026-12-25 — the yapgrid CDN rotates its host label (recommet.cfd →
- * genelled.cfd, both on `srvNNN.<label>.cfd`). Match the SHAPE as well as the
- * known suffixes so a rotation cannot silently route the stream through the
- * Worker (which 403s it) again.
- */
-const DIRECT_CDN_HOST_PATTERN = /^srv\d+\.[a-z0-9-]+\.cfd$/i;
-
-/** True when an absolute URL must be handed to the browser directly (no proxy). Safe on malformed input. */
-export function isDirectCdnOnlyUrl(rawUrl: string): boolean {
-        try {
-                const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
-                if (DIRECT_CDN_HOST_PATTERN.test(host)) return true;
-                return DIRECT_CDN_ONLY_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
         } catch {
                 return false;
         }
@@ -189,10 +161,6 @@ export const LIVETV_PROXY_REFERER_BY_HOST: ReadonlyArray<{ suffix: string; refer
         { suffix: 'jiocinema.com', referer: 'https://www.jiocinema.com/' },
         { suffix: 'premiumplugx.com', referer: 'https://premiumplugx.com/' },
         { suffix: 'vidcore.org', referer: 'https://vidcore.org/' },
-        // 2026-12-25 — VidGrid (yapgrid): the resolved .m3u8 hosts serve
-        // without a Referer check (verified by probe), so no special identity
-        // entries are needed — but the in-app fallback proxy must still be
-        // able to reach them (the same hosts the Worker allowlist carries).
         // 2026-11 round 50 — VidMovies (ski245raja MP4): the video CDN
         // (video.ski245raja.site) requires the page origin's Referer
         // (https://ski245raja.bar/) — without it the upstream 403s. The

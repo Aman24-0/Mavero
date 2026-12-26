@@ -9,11 +9,15 @@
  *
  * HISTORY: the adapter originally ran the vidsrc.party scraper itself. The
  * vidsrc scraper was REMOVED (2026-12-25 — dead in production); today the
- * adapter is a pure FAN-OUT MERGE over three in-adapter member groups:
+ * adapter is a pure FAN-OUT MERGE over two server groups + one subtitle group:
  *
  *   1. Vidstream  (rivestream)  — HLS, per-language URLs  → `server: 'Vidstream'`
  *   2. VidMovies  (ski245raja)  — direct MP4 rows         → `server: 'VidMovies'`
- *   3. VidGrid    (yapgrid)     — HLS via the Worker route → `server: 'VidGrid'`
+ *   3. VidGrid    (yapgrid)     — SUBTITLES ONLY (2026-12-26 FIX 2a) — the
+ *     worker-route adapter resolves the yapgrid chain and returns ONLY the
+ *     VTT track list (origin 'vidgrid'), merged into the result's
+ *     `subtitles`. It never adds a server and is never counted in the
+ *     "DirectStream resolved N server(s)" log/alert.
  *
  * Every member runs CONCURRENTLY inside one Promise.allSettled, each with its
  * own 2.5s budget (see the per-adapter budget note below), and each merge is
@@ -25,8 +29,10 @@
  * merged row is an https direct URL the browser can play.
  *
  * TOGGLES: the global `scraper_enabled` gate + the per-member
- * `direct_stream_{vidstream,vidmovies,vidgrid}_enabled` app_config columns
- * (admin-editable at /admin/directstream).
+ * `direct_stream_{vidstream,vidmovies}_enabled` app_config columns
+ * (admin-editable at /admin/directstream). The VidGrid toggle was retired
+ * with its streaming rows (2026-12-26) — the subtitle chain is part of
+ * DirectStream proper.
  *
  * ERROR MAPPING: a member failure never throws into the resolver walk — the
  * member is logged (one warn line) and skipped. When EVERY member fails or
@@ -63,9 +69,14 @@ import { getScraperConfig } from '$lib/server/app-config';
 // cookie/token chain and returns HLS (+ subtitles). Gated by
 // direct_stream_vidgrid_enabled (default true). The concurrent fan-out is
 // EXACTLY vidstream + vidmovies + vidgrid.
+// 2026-12-26 (FIX 2a) — VidGrid became SUBTITLES ONLY: its stream no longer
+// plays reliably, so the adapter returns ONLY the VTT track list (origin
+// 'vidgrid') and NEVER a server row. The fan-out still calls it (to get
+// subtitles); the merge below never touches metadata.servers for it and the
+// server counts never include it.
 import { rivestreamAdapter } from './rivestream';
 import { vidmoviesAdapter } from './vidmovies';
-import { vidgridAdapter } from './vidgrid';
+import { resolveVidGridSubtitles } from './vidgrid';
 
 export const VIDSRC_SCRAPE_ADAPTER_ID = 'vidsrc-scrape' as const;
 
@@ -84,13 +95,13 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
 
     // Per-member toggles + the global enable gate. Read from app_config in
     // ONE DB round-trip. Round 36 introduced the toggles; round 50 added
-    // VidMovies; 2026-12-25 adds VidGrid. Defaults are ON (fail-open per
+    // VidMovies; 2026-12-26 retired the VidGrid toggle with its streaming
+    // rows (the subtitle chain is ungated). Defaults are ON (fail-open per
     // member — a config read failure only removes the gate knowledge, the
     // global `enabled` gate below still fails CLOSED).
     let enabled = false;
     let vidstreamEnabled = true;
     let vidmoviesEnabled = true;
-    let vidgridEnabled = true;
     try {
       const client = createSupabaseAdminClient();
       const scraperState = await getScraperConfig(client);
@@ -100,7 +111,6 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       if (cfgAny) {
         if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
         if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
-        if (typeof cfgAny.direct_stream_vidgrid_enabled === 'boolean') vidgridEnabled = cfgAny.direct_stream_vidgrid_enabled;
       }
     } catch {
       // Config read failed — stay disabled (fail closed).
@@ -138,16 +148,14 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     // (embed → embed-session → stream API). A cold chain takes longer than
     // 2.5s, and the old shared budget dropped the adapter (seen live:
     // "[vidgrid] Worker route call failed — This operation was aborted" →
-    // VidGrid missing, present only after the Worker cache warmed). It gets
-    // its own budget. 2026-12-25 (round 2) — 7s -> 10s per the owner's
-    // "VidGrid resolved < 10s" target, matching the 12s overall deadline
-    // (RESOLVER_OVERALL_DEADLINE_MS, same file family) with headroom for boot
-    // + DB + serialization. The sweep itself is now bounded Worker-side
-    // (auth ~1.9-2.3s live + a 4s per-src hop-3 deadline), so the full route
-    // answers in ~3.0-3.5s on a cold run — the 10s budget is the safety net
-    // for a pathologically cold hop, not the expected wall clock. A slower-
-    // than-budget chain simply appears on the next resolve (the Worker cache
-    // warms regardless of the race outcome).
+    // VidGrid subtitles missing, present only after the Worker cache warmed).
+    // It keeps its own budget for the SUBTITLE chain (2026-12-26 FIX 2a —
+    // the adapter no longer resolves streaming rows, only the chain's VTT
+    // list). 7s -> 10s per the owner's "VidGrid resolved < 10s" target,
+    // matching the 12s overall deadline (RESOLVER_OVERALL_DEADLINE_MS, same
+    // file family) with headroom for boot + DB + serialization. A
+    // slower-than-budget chain simply loses this resolve's tracks (the
+    // Worker cache warms regardless of the race outcome).
     const ADAPTER_BUDGET_OVERRIDES_MS: Record<string, number> = { vidgrid: 10_000 };
     const withBudget = <T,>(work: Promise<T>, label: string): Promise<T> => {
       const budget = ADAPTER_BUDGET_OVERRIDES_MS[label] ?? ADAPTER_BUDGET_MS;
@@ -171,11 +179,12 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       });
     };
 
-    // 2026-12-25 — the fan-out is EXACTLY: vidstream, vidmovies, vidgrid.
+    // 2026-12-26 — the fan-out is EXACTLY: vidstream, vidmovies, vidgrid
+    // (vidgrid = SUBTITLES ONLY — never a server row).
     const [rivOut, vmvOut, vgdOut] = await Promise.allSettled([
       vidstreamEnabled ? timed('vidstream', withBudget(rivestreamAdapter.resolve(context), 'vidstream')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
-      vidgridEnabled ? timed('vidgrid', withBudget(vidgridAdapter.resolve(context), 'vidgrid')) : Promise.resolve(null),
+      timed('vidgrid', withBudget(resolveVidGridSubtitles(context), 'vidgrid')),
     ]);
 
     // Vidstream (Rivestream) first — same merge as round 36. If
@@ -236,36 +245,23 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
-    // VidGrid (yapgrid HLS) — 2026-12-25, same non-blocking merge contract as
-    // the other groups. Rows carry the Worker-derived protocol ('hls' today)
-    // and the group's subtitles (VTT) ride the result's `subtitles` field.
-    let vidgridSubtitles: Array<{ url: string; language?: string; label?: string }> | undefined;
-    const vidgridResult = vgdOut.status === 'fulfilled' ? vgdOut.value : null;
-    if (vidgridResult?.metadata?.servers) {
-      for (const srv of vidgridResult.metadata.servers) {
-        if (servers.length >= 28) break;
-        servers.push({
-          url: srv.url,
-          label: srv.label,
-          server: srv.server,
-          protocol: srv.protocol,
-        });
-      }
-      vidgridSubtitles = vidgridResult.subtitles;
-    }
+    // VidGrid (SUBTITLES ONLY, 2026-12-26 FIX 2a) — the adapter returns ONLY
+    // the VTT track list (origin 'vidgrid'); it NEVER adds a server and is
+    // NEVER counted in the server log/alert below. An empty or rejected list
+    // is non-blocking (the other groups play regardless).
+    const vidgridSubtitles: Array<{ url: string; language?: string; label?: string; origin?: string }> =
+      vgdOut.status === 'fulfilled' ? vgdOut.value : [];
     if (vgdOut.status === 'rejected') {
       const reason = vgdOut.reason;
-      if (!(reason instanceof ResolverError && reason.code === 'SOURCE_DISABLED')) {
-        console.warn('[direct-stream] vidgrid merge failed —', reason instanceof Error ? reason.message : String(reason));
-      }
+      console.warn('[direct-stream] vidgrid subtitles failed —', reason instanceof Error ? reason.message : String(reason));
     }
 
-    // Round 36 A4 / 50 / 2026-12-25 — diagnostic: log the server count +
-    // group breakdown (three groups — Vidstream, VidMovies, VidGrid).
+    // Round 36 A4 / 50 / 2026-12-26 — diagnostic: log the server count +
+    // group breakdown (two server groups — Vidstream, VidMovies; VidGrid is
+    // subtitles-only and is deliberately NOT counted here).
     const vidstreamCount = servers.filter((s) => s.server === 'Vidstream').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
-    const vidgridCount = servers.filter((s) => s.server === 'VidGrid').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, 'VidGrid:', vidgridCount, ')');
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, ') subtitles:', rivestreamSubtitles?.length ?? 0, '+', vidgridSubtitles.length);
 
     // Item 3 — PER-PLAY TELEGRAM SUMMARY (owner request). One short info
     // alert per successful DirectStream resolve, fired from the SAME place
@@ -283,7 +279,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       `Play OK — ${context.content.title}`,
       [
         `Source: ${context.config.source.name} · ${servers[0]?.server ?? 'primary'}`,
-        `DirectStream resolved: ${servers.length} server(s) (Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount} VidGrid:${vidgridCount})`,
+        `DirectStream resolved: ${servers.length} server(s) (Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount})`,
         `Resolve: ${Date.now() - resolveStartedAt} ms`,
       ].join('\n'),
       'info',
@@ -291,12 +287,12 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     );
 
     // Round 36 — determine the primary URL: the FIRST merged entry (fan-out
-    // order = Vidstream → VidMovies → VidGrid).
+    // order = Vidstream → VidMovies).
     // Round 42 — the primary's PROTOCOL follows its group: 'mp4' when it
     // comes from the VidMovies group, 'hls' as before — never hardcoded,
     // because a server switch (hls ↔ dash ↔ mp4) honours the selected
     // entry's own protocol. 2026-12-25 — the row's own protocol wins when
-    // the member set one (VidGrid rows carry the Worker-derived protocol).
+    // the member set one.
     let primaryUrl: string;
     let primaryProtocol: 'hls' | 'dash' | 'mp4' = 'hls';
     if (servers.length > 0) {
@@ -313,7 +309,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
 
     // Rivestream + VidGrid captions (VTT); included only when at least one
     // group produced tracks. Tracks are concatenated in the SAME group order.
-    const mergedSubtitles = [...(rivestreamSubtitles ?? []), ...(vidgridSubtitles ?? [])];
+    const mergedSubtitles = [...(rivestreamSubtitles ?? []), ...vidgridSubtitles];
 
     // Direct result — the HLS engine owns playback for hls sources and
     // the VOD DASH engine for any dash source; quality levels and

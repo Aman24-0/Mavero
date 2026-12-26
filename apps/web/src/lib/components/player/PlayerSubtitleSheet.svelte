@@ -86,8 +86,8 @@
   // Round 36 E / Round 42/45/53 — subtitle source selector. Tracks with
   // origin: 'vidstream' are grouped under the "Vidstream" source, tracks
   // Subtitle source labels: the origin tag stamped by the adapter that produced
-  // the track.
-  const subtitleSourceLabels: Record<string, string> = { vidstream: 'Vidstream' };
+  // the track. FIX 2a (2026-12-26) — VidGrid tracks are tagged 'vidgrid'.
+  const subtitleSourceLabels: Record<string, string> = { vidstream: 'Vidstream', vidgrid: 'VidGrid' };
   $: subtitleSources = [...new Set(tracks.map((t) => t.origin ?? 'default'))];
   let activeSubtitleSource = 'all';
   $: filteredTracks = activeSubtitleSource === 'all'

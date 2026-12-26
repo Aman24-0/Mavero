@@ -97,20 +97,21 @@
 // 2026-12-25 — the vidsrc family (vidsrc.party + its four CDN hosts) is
 // REMOVED from the allowlist together with the vidsrc adapter/scraper (dead
 // in production). VidGrid (yapgrid.com) joins: the /vidgrid JSON route fetches
-// the embed + embed-session + stream API on the yapgrid hosts, and playback
-// flows through the standard media proxy (?u=), so the hosts the resolved
-// .m3u8 lives on must be allowed here. Verified by a live probe (2026-12-25):
-//   * movie  → img.hscow.com (already allowlisted — the Rivestream CDN)
-//   * tv     → srvNNN.recommet.cfd (rotating sub-domain; suffix covers it)
+// the embed + embed-session + stream API on the yapgrid hosts. 2026-12-26
+// (FIX 2a/2c) — VidGrid is SUBTITLES ONLY: the route is still needed for the
+// subtitle chain, but the rotating srvNNN.<label>.cfd stream CDNs are gone
+// from the allowlist. The subtitle files live on lmscript.xyz (CORS-open).
+// Verified by a live probe (2026-12-25):
 //   * vtt    → lmscript.xyz (the subtitle host, CORS-open)
-// No forced identity for the new hosts: both CDNs serve the manifest with
-// no Referer check (verified — plain UA fetch returns 200 m3u8).
 
 const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz',
         // 2026-12-25 — VidGrid (yapgrid.com): the /vidgrid JSON route runs the
-        // 3-step cookie/token chain against the embed + API hosts, and the
-        // resolved .m3u8 / .vtt hosts must be proxied for playback.
-        'yapgrid.com', 'play.yapgrid.com', 'recommet.cfd', 'genelled.cfd', 'lmscript.xyz'];
+        // 3-step cookie/token chain against the embed + API hosts. 2026-12-26
+        // (FIX 2a) — SUBTITLES ONLY: the route stays for the subtitle chain
+        // (lmscript.xyz); the recommet.cfd / genelled.cfd stream-CDN suffixes
+        // and the srvNNN.<label>.cfd rotation pattern were removed with the
+        // VidGrid streaming rows (FIX 2c).
+        'yapgrid.com', 'play.yapgrid.com', 'lmscript.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -120,11 +121,7 @@ const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'jio.com', referer: 'https://jioplus2plugx.lovable.app/' },
         { suffix: 'jiocinema.com', referer: 'https://www.jiocinema.com/' },
         { suffix: 'premiumplugx.com', referer: 'https://premiumplugx.com/' },
-        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' },
-        // 2026-12-25 — VidGrid (yapgrid.com): the resolved .m3u8 / segments live
-        // on rotating srvNNN.recommet.cfd hosts which expect the embed site's
-        // Referer (not their own origin). Subtitles on lmscript.xyz are CORS-open.
-        { suffix: 'recommet.cfd', referer: 'https://yapgrid.com/' }
+        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' }
 ];
 
 /**
@@ -296,9 +293,9 @@ const MAX_URL_LENGTH = 2048;
 
 function isAllowedHost(hostname: string): boolean {
         const host = hostname.toLowerCase().replace(/\.$/, '');
-        // 2026-12-25 — the yapgrid CDN rotates its host label (recommet.cfd ->
-        // genelled.cfd); both are `srvNNN.<label>.cfd`. Accept the shape too.
-        if (/^srv\d+\.[a-z0-9-]+\.cfd$/.test(host)) return true;
+        // 2026-12-26 (FIX 2c) — the srvNNN.<label>.cfd rotation pattern was
+        // removed with the VidGrid streaming rows (the .cfd stream CDNs are
+        // no longer proxied or allowlisted).
         return ALLOWED_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
 }
 
@@ -532,8 +529,8 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
 //      → JSON { ok, kind: 'hls', url, subtitles: [{lang, label, url}] }
 //
 // The API ONLY accepts a NUMERIC TMDB id (/^[1-9][0-9]{0,9}$/). The final
-// `url` is a direct HLS .m3u8 (verified hosts: img.hscow.com for movies,
-// srvNNN.recommet.cfd for TV — both allowlisted; subtitles on lmscript.xyz).
+// `url` is a direct HLS .m3u8 (verified hosts: img.hscow.com for movies —
+// the Rivestream CDN; subtitles on lmscript.xyz).
 //
 // FAIL SOFT: any hop failure → { ok:false } JSON, never a throw.
 // LOGGING: hop failures log status + a 200-char snippet with the yg_t token
@@ -838,19 +835,13 @@ async function vidgridResolveProviders(
  *       returns { ok, entries: [{ src, url, type, subtitles }] } for the
  *       providers that resolved. Its own cache key ('/providers' suffix).
  *
- * 2026-12-26 — HOST ROTATION SELF-HEAL (TASK C). The yapgrid CDN rotates its
- * host label (recommet.cfd → genelled.cfd → …, shape srvNNN.<label>.cfd), so
- * a cached success can point at a host that has since rotated and the browser
- * fetch gets nothing. Two changes:
- *   * `?fresh=1` BYPASSES the cache (both the success and the negative
- *     entries) for that one call, re-runs the chain, and WRITES the new
- *     result into the cache (the next non-fresh resolve sees it). The app's
- *     client sends fresh=1 on the one-shot recovery retry.
- *   * The success TTL drops 30 min → 5 min: a rotated host now self-heals on
- *     the NEXT resolve even without the retry path, while still bounding the
- *     chain cost to one run per 5 min per key.
+ * 2026-12-26 (FIX 2b) — the `?fresh=1` cache-bypass (the host-rotation
+ * self-heal) was REMOVED together with VidGrid's streaming rows: VidGrid is
+ * SUBTITLES ONLY now and the rotating .cfd stream CDNs are gone. The route
+ * is still needed for the SUBTITLE chain, and the success TTL is reverted to
+ * the previous 30-minute behaviour (the subtitle chain answers from cache).
  */
-const VIDGRID_CACHE_TTL_SUCCESS_S = 5 * 60;
+const VIDGRID_CACHE_TTL_SUCCESS_S = 30 * 60;
 const VIDGRID_CACHE_TTL_NEGATIVE_S = 2 * 60;
 
 /** Shared TV season/episode tail validation (both routes). */
@@ -905,29 +896,11 @@ async function handleVidGridRoute(url: URL, request: Request): Promise<Response>
         }
         const identity = `${mediaType}/${tmdbId}${season !== undefined ? `/${season}/${episode}` : ''}`;
 
-        // TASK C — `?fresh=1` bypasses the cache for THIS call (success AND
-        // negative entries), re-runs the chain, and the result is written
-        // back into the cache below (vidgridCacheResponse always puts). Any
-        // other value (or absence) keeps today's cache-first behaviour.
-        const fresh = url.searchParams.get('fresh') === '1';
-
         // ── The /providers sweep ────────────────────────────────────────────
         // Hops 1+2 once, then hop 3 for auto AND every allowlisted provider in
         // parallel. Entries only for ok:true + url (fail soft per provider).
         if (isProvidersSweep) {
                 const cacheKey = new Request(`https://cache.mavero/vidgrid/providers/${identity}`);
-                if (!fresh) {
-                        try {
-                                const cached = await caches.default.match(cacheKey);
-                                if (cached) {
-                                        return new Response(cached.body, { status: cached.status, headers: cached.headers });
-                                }
-                        } catch {
-                                /* cache miss on error — run the sweep */
-                        }
-                } else {
-                        console.warn('[vidgrid] fresh=1 — cache bypassed, re-running the sweep chain');
-                }
                 try {
                         const entries = await vidgridResolveProviders(mediaType as 'movie' | 'tv', tmdbId, season, episode);
                         if (entries.length === 0) {
@@ -970,16 +943,6 @@ async function handleVidGridRoute(url: URL, request: Request): Promise<Response>
         // The cache key INCLUDES the src: two callers asking for different
         // providers must never share a cached URL.
         const cacheKey = new Request(`https://cache.mavero/vidgrid/${identity}/src/${src}`);
-        if (!fresh) {
-                try {
-                        const cached = await caches.default.match(cacheKey);
-                        if (cached) {
-                                return new Response(cached.body, { status: cached.status, headers: cached.headers });
-                        }
-                } catch {
-                        /* cache miss on error — run the chain */
-                }
-        }
         try {
                 const resolved = await vidgridResolveStream(mediaType as 'movie' | 'tv', tmdbId, season, episode, src);
                 const payload = JSON.stringify({ ok: true, url: resolved.url, type: resolved.type, subtitles: resolved.subtitles });

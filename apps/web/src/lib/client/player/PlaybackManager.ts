@@ -634,61 +634,6 @@ export class PlaybackManager {
   }
 
   /**
-   * TASK C (2026-12-26) — VidGrid host self-heal: ONE fresh re-resolve.
-   *
-   * Called by the shell's one-shot recovery when a VidGrid direct-CDN source
-   * fails (load failure or the no-progress watchdog). Differences from a
-   * normal resolve:
-   *   * `fresh: 1` rides the POST body → the resolver forwards it to the
-   *     /vidgrid Worker routes → the Worker bypasses caches.default (success
-   *     AND negative) and re-runs the chain;
-   *   * the 120s phase-2 cache is BYPASSED for the retry load: the result is
-   *     WRITTEN into the preResolved cache under the key the retry's
-   *     loadSource(request, …, allowFallback=false) computes, so the next
-   *     loadSource mounts the fresh URL instantly (and only it);
-   *   * `enableFallback: false` — the retry must resolve the SAME source
-   *     (same source, same episode), never a health-ranked substitute.
-   *
-   * Returns the resolved source (with its NEW url), or null on any failure —
-   * the caller decides "same URL → give up" vs "different URL → retry".
-   * Never mutates the active playback session.
-   */
-  async resolveFreshSource(request: ResolverRequest): Promise<PlayerSource | null> {
-    if (!this.active) return null;
-    // The body mirrors EXACTLY the fields the retry's loadSource builds for
-    // allowFallback=false (sourceId, contentId, mediaType, season, episode —
-    // plus title when present) so the preResolveKey written here is the key
-    // the retry reads. `fresh: 1` and `enableFallback: false` do not
-    // participate in the key.
-    const body: Record<string, unknown> = {
-      sourceId: request.sourceId,
-      contentId: request.contentId,
-      mediaType: request.mediaType,
-      enableFallback: false,
-      fresh: 1,
-    };
-    if (request.season !== undefined) body.season = request.season;
-    if (request.episode !== undefined) body.episode = request.episode;
-    const titleHint = (request as { title?: unknown }).title;
-    if (typeof titleHint === 'string' && titleHint.trim()) body.title = titleHint.trim().slice(0, 80);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15_000);
-    try {
-      const payload = await this.fetchResolveJson(body, controller.signal);
-      const source = payload && payload.ok === true ? normalizePlayerSource(payload.source) : null;
-      if (!source || !isPlayablePlayerSource(source) || sourceIsExpired(source)) return null;
-      // Remember for the instant retry load (one-shot take on use + TTL).
-      const key = preResolveKey(body);
-      this.preResolved.set(key, { source, at: Date.now(), key });
-      return source;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  }
-
-  /**
    * Single resolver POST — no retries. Used by the fast embed phase; the
    * full resolve uses `resolveWithRetries` below. Returns null when the
    * fetch itself fails (the caller degrades to the slow phase).
