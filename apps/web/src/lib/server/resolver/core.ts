@@ -2,6 +2,7 @@ import { createDefaultAdapterIds, createDefaultAdapters } from './adapters';
 import { ResolverError, asResolverError } from './errors';
 import { normalizeContentIdentifiers } from './identifiers';
 import { allowedEmbedOriginsFromCapabilities, allowDynamicEmbedOriginsFromCapabilities, isValidExpiry, validatePlaybackUrl } from './safe-url';
+import { subtitleTrackProxyPath } from '$lib/server/subtitles/track-proxy';
 import type { ContentType, NormalizedMediaItem } from '$lib/server/content/types';
 import type { ProviderAdapter, ResolverDependencies, ResolverRequest, SourceResult, TrustedResolutionConfig } from './types';
 import { sandboxPolicyFromCapabilities, resolveSandboxRuntime } from '$lib/shared/sandbox-policy';
@@ -65,13 +66,28 @@ function resultFromAdapter(result: Awaited<ReturnType<ProviderAdapter['resolve']
   const effectiveOrigins = [...new Set([...providerOrigins, ...sourceOrigins])];
   const allowDynamic = allowDynamicEmbedOriginsFromCapabilities(providerCaps) || allowDynamicEmbedOriginsFromCapabilities(sourceCaps);
   const url = validatePlaybackUrl(result.url, result.type, effectiveOrigins, allowDynamic);
+  // FIX 3 (2026-12-26) — SUBTITLE TRACK PROXY REWRITE (the single choke
+  // point for EVERY adapter). A cross-origin <track src> NEVER loads: the
+  // browser requires a crossorigin attribute on the <video>, which Mavero
+  // must NOT add (it would break the native-HLS providers — verified live
+  // in real Chrome 2026-12-26: a cross-origin VTT with ACAO:* and no
+  // crossorigin attribute produced ZERO cues). Rewriting every absolute
+  // cross-origin caption URL into the same-origin track-proxy path clears
+  // BOTH gates (the browser CORS gate AND CSP media-src) for all adapters —
+  // the Vidstream captions (img1.fodcyy.com, which serves NO ACAO header at
+  // all), the VidGrid tracks (lmscript.xyz) and any future source. Same-
+  // origin tracks (VDRK proxy paths, relative URLs) pass through unchanged.
+  const subtitles = result.subtitles?.map((track) => {
+    const proxied = subtitleTrackProxyPath(track.url);
+    return proxied ? { ...track, url: proxied } : track;
+  });
   return {
     type: result.type,
     url,
     providerId: context.config.provider.id,
     sourceId: context.config.source.id,
     mediaType: context.request.mediaType,
-    subtitles: result.subtitles,
+    subtitles,
     qualities: result.qualities,
     headers: result.headers,
     expiresAt: result.expiresAt,

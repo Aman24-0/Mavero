@@ -66,19 +66,20 @@
       if (selectedTextTrack !== null) selectedTextTrack = null;
       return;
     }
-    const tracks = Array.from(videoElement.textTracks);
-    let index = -1;
-    if (selectedSubtitleUrl) {
-      const trackEls = Array.from(videoElement.querySelectorAll('track'));
-      index = trackEls.findIndex((el) => el.getAttribute('src') === selectedSubtitleUrl);
-      // Parity fallback with the legacy selector: label/language match.
-      if (index < 0) index = tracks.findIndex((candidate) => candidate.label === selectedSubtitleUrl || candidate.language === selectedSubtitleUrl);
-    }
-    const next = index >= 0 ? tracks[index] ?? null : null;
+    // FIX 3 (2026-12-26) — resolve the selected TextTrack by ELEMENT IDENTITY
+    // (HTMLTrackElement.track), never by positional index into
+    // videoElement.textTracks: an engine (hls.js) can add its own TextTracks
+    // to the element, which desyncs a DOM-position index from the
+    // textTracks list (the wrong track would get 'hidden' and the overlay
+    // would paint an empty one). The src-attribute match is unchanged.
+    const selectedEl = selectedSubtitleUrl
+      ? (Array.from(videoElement.querySelectorAll('track')) as HTMLTrackElement[]).find((el) => el.getAttribute('src') === selectedSubtitleUrl)
+      : null;
+    const next = selectedEl?.track ?? null;
     if (next !== selectedTextTrack) selectedTextTrack = next;
-    for (let i = 0; i < tracks.length; i += 1) {
-      const mode = i === index ? (subtitleOverlaySuppressed ? 'showing' : 'hidden') : 'disabled';
-      if (tracks[i].mode !== mode) tracks[i].mode = mode;
+    for (const track of Array.from(videoElement.textTracks)) {
+      const mode = track === next ? (subtitleOverlaySuppressed ? 'showing' : 'hidden') : 'disabled';
+      if (track.mode !== mode) track.mode = mode;
     }
   }
   $: {
@@ -774,10 +775,26 @@
       on:canplay={() => dispatch('canplay')}
       on:progress={() => dispatch('progress')}
     >
-      <track kind="captions" src={activeSubtitles?.[0]?.url ?? 'data:text/vtt,WEBVTT'} srclang={activeSubtitles?.[0]?.language ?? 'en'} label={activeSubtitles?.[0]?.label ?? activeSubtitles?.[0]?.language ?? 'Captions unavailable'} />
-      {#each (activeSubtitles ?? []).slice(1) as subtitle, index}
-        <track kind="captions" src={subtitle.url} srclang={subtitle.language ?? 'und'} label={subtitle.label ?? subtitle.language ?? `Subtitle ${index + 2}`} />
-      {/each}
+      <!-- FIX 3 (2026-12-26) — KEYED track list. The old markup
+           special-cased track[0] outside an UNKEYED {#each}, so whenever the
+           subtitle list MUTATED after mount (external VDRK tracks arriving,
+           episode switches), Svelte patched the EXISTING <track> elements'
+           src attributes in place — and a browser NEVER reloads a <track>
+           whose src attribute changed after insertion (the TextTrack keeps
+           the OLD resource forever, typically the empty data: placeholder).
+           The selection then mapped to that stale TextTrack and NOTHING
+           rendered. The keyed each (key = the track URL) makes Svelte
+           create a FRESH element for every new/changed key — a fresh
+           element is inserted with its FINAL src, so its TextTrack loads
+           the right file. With the FIX 3 resolver-side proxy rewrite every
+           url here is same-origin, so each TextTrack actually loads. -->
+      {#if (activeSubtitles ?? []).length === 0}
+        <track kind="captions" src="data:text/vtt,WEBVTT" srclang="en" label="Captions unavailable" />
+      {:else}
+        {#each activeSubtitles as subtitle (subtitle.url)}
+          <track kind="captions" src={subtitle.url} srclang={subtitle.language ?? 'und'} label={subtitle.label ?? subtitle.language ?? 'Subtitle'} />
+        {/each}
+      {/if}
     </video>
   {:else if source?.type === 'embed' && source.url}
     {#key iframeKey}

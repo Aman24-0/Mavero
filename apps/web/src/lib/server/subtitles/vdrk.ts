@@ -41,8 +41,10 @@ import { validateSubtitleLabel, VDRK_VTT_ORIGIN } from '$lib/shared/subtitles';
 export { VDRK_VTT_ORIGIN };
 
 /** Observed VTT response cap — real files are ~50 KB; 2 MB is generous. */
-const VTT_MAX_BYTES = 2_000_000;
-const VTT_FETCH_TIMEOUT_MS = 8_000;
+// Exported for the generic remote-track proxy (FIX 3) so both proxies enforce
+// the SAME bounded-read caps.
+export const VTT_MAX_BYTES = 2_000_000;
+export const VTT_FETCH_TIMEOUT_MS = 8_000;
 const CACHE_MAX_ENTRIES = 48;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
