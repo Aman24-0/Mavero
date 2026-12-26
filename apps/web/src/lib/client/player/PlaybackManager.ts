@@ -161,9 +161,12 @@ type ResolvePayload = { ok?: boolean; source?: unknown; error?: { code?: string;
 const PRE_RESOLVED_TTL_MS = 120_000;
 type PreResolvedEntry = { source: PlayerSource; at: number; key: string };
 
-/** Cache key — the full request identity (never shared across episodes). */
+/** Cache key — the full request identity (never shared across episodes).
+ *  movieboxSubjectId is part of the identity: a play made BEFORE the
+ *  client-side search landed (no VidBox rows) must never be served to a
+ *  later play that carries the id. */
 function preResolveKey(body: Record<string, unknown>): string {
-  return `${String(body.contentId ?? '')}:${String(body.mediaType ?? '')}:${body.season ?? ''}:${body.episode ?? ''}:${String(body.sourceId ?? '')}`;
+  return `${String(body.contentId ?? '')}:${String(body.mediaType ?? '')}:${body.season ?? ''}:${body.episode ?? ''}:${String(body.sourceId ?? '')}:${String(body.movieboxSubjectId ?? '')}`;
 }
 
 /**
@@ -173,7 +176,7 @@ function preResolveKey(body: Record<string, unknown>): string {
  * (e.g. the DirectStream fan-out) — a later switch to Y must hit the cache.
  */
 function preResolveKeyFor(body: Record<string, unknown>, resolvedSourceId: string): string {
-  return `${String(body.contentId ?? '')}:${String(body.mediaType ?? '')}:${body.season ?? ''}:${body.episode ?? ''}:${resolvedSourceId}`;
+  return `${String(body.contentId ?? '')}:${String(body.mediaType ?? '')}:${body.season ?? ''}:${body.episode ?? ''}:${resolvedSourceId}:${String(body.movieboxSubjectId ?? '')}`;
 }
 
 export class PlaybackManager {
@@ -364,6 +367,11 @@ export class PlaybackManager {
         // ignore this field. MegaPlay's resolver adapter substitutes the
         // URL path segment based on this value.
         if (request.variant) body.variant = request.variant;
+        // VidBox (2026-12-27): forward the MovieBox subjectId when the
+        // CLIENT-SIDE search (started at page mount, in PARALLEL with the
+        // resolve) has already produced one. Absent → the VidBox adapter
+        // bails soft and the other adapters serve this play.
+        if (request.movieboxSubjectId) body.movieboxSubjectId = request.movieboxSubjectId;
         // 2026-12-02 — carry the human title so a failure alert can name the
         // content instead of "tmdb ?". Purely informational: the resolver
         // ignores unknown fields.
@@ -1052,6 +1060,15 @@ export type ResolverRequest = {
    * anime resolver). Other adapters silently ignore it.
    */
   variant?: string;
+  /**
+   * VidBox (2026-12-27): the MovieBox subjectId found by the CLIENT-SIDE
+   * search (lib/client/moviebox/search.ts) running in this browser. The
+   * watch route peeks it when building the request and forwards it ONLY
+   * when the search already finished — a still-running search skips VidBox
+   * for this play (the id is cached and sent on the next one). The server
+   * passes it to the TV BFF play-info; every other adapter ignores it.
+   */
+  movieboxSubjectId?: string;
   /**
    * VidRift (documented `vidrift:nextup-info`): Mavero's authoritative
    * next-episode context for the CURRENT episode — `{ season, episode }`,

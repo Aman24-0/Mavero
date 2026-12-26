@@ -21,6 +21,7 @@
   import { recordCloudHistory, syncAuthenticatedState } from '$lib/client/progress/cloud';
   import type { PlaybackContext } from '$lib/client/progress/types';
   import { PlaybackManager, type ResolutionState } from '$lib/client/player/PlaybackManager';
+  import { startMovieboxSearch, peekMovieboxSubjectId } from '$lib/client/moviebox/search';
   import { nextEpisodeTarget } from '$lib/shared/player-state';
   // TV PLAY CRASH FIX (widget build only — see $lib/tv/watch): the .wgt has
   // no server load, so `data.item` / `data.streamingConfig` / `data.episodes`
@@ -281,6 +282,28 @@
   // notifies subscribers on every state patch; this route's subscriber
   // copies the snapshot into these locals.
   const manager = new PlaybackManager();
+
+  // ----- VidBox (2026-12-27): CLIENT-SIDE MovieBox search, IN PARALLEL -----
+  //
+  // The mobile MovieBox BFF blocks DATACENTER IPs (403 from Netlify), so the
+  // SEARCH runs HERE — in the user's browser (a residential IP) — while the
+  // SERVER resolves the stream through the TV BFF. The search starts the
+  // moment the item is known (before the user even presses Play), fire-and-
+  // forget: it never blocks the resolve, never throws, and logs ONE line on
+  // failure. `peekMovieboxSubjectId` below picks the id up only when the
+  // search already finished; a play pressed before that simply skips VidBox
+  // (the browser cache serves the id on the next play).
+  $: if (item?.title) {
+    const searchType = contentType === 'anime' ? 'series' : contentType === 'series' ? 'series' : 'movie';
+    const searchTmdbId = item.externalIds?.tmdb ?? item.id;
+    startMovieboxSearch({
+      mediaType: searchType,
+      tmdbId: searchTmdbId,
+      title: item.title,
+      year: typeof item.year === 'number' && item.year > 1900 ? item.year : undefined,
+    });
+  }
+
   let resolvedSource: PlayerSource | null = null;
   let resolutionState: ResolutionState = 'idle';
   let resolutionMessage = '';
@@ -953,6 +976,14 @@
       const requestSeason = playbackMediaType === 'series' ? season : undefined;
       const requestEpisode = playbackMediaType === 'series' ? episode : undefined;
       const request: Parameters<typeof manager.loadSource>[0] = { sourceId, contentId: item.id, mediaType: playbackMediaType, season: requestSeason, episode: requestEpisode };
+      // VidBox (2026-12-27): peek the CLIENT-SIDE MovieBox search result at
+      // REQUEST-BUILD time (not a reactive snapshot — the search may land
+      // while the player UI is open and the peek must see it). When the
+      // search has not finished yet the field is omitted: the VidBox adapter
+      // bails soft, the other adapters serve this play, and the next play
+      // sends the cached id.
+      const movieboxSubjectId = peekMovieboxSubjectId(playbackMediaType, item.externalIds?.tmdb ?? item.id);
+      if (movieboxSubjectId) request.movieboxSubjectId = movieboxSubjectId;
       // VidRift (documented vidrift:nextup-info): forward Mavero's
       // authoritative next-episode context. Client-side only — the resolver
       // POST body is built field-by-field and does not include it. Adapters

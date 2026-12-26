@@ -6,6 +6,7 @@
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
+  import { searchMovieboxSubject } from '$lib/client/moviebox/search';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -157,6 +158,7 @@
 
   let testMediaType = $state<'movie' | 'series'>('movie');
   let testTmdbId = $state<number | null>(null);
+  let testTitle = $state('');
   let testSeason = $state<number | null>(1);
   let testEpisode = $state<number | null>(1);
   let testAdapter = $state<'all' | 'vidstream' | 'vidmovies' | 'vidbox'>('all');
@@ -164,6 +166,8 @@
   let testError = $state('');
   let testResults = $state<TestAdapterReport[]>([]);
   let testContentId = $state('');
+  /** True when the CLIENT-SIDE VidBox search produced no subjectId. */
+  let vidboxSearchFailed = $state(false);
 
   async function runTest() {
     if (testRunning) return;
@@ -179,7 +183,28 @@
     testRunning = true;
     testError = '';
     testResults = [];
+    vidboxSearchFailed = false;
     try {
+      // VidBox (2026-12-27): the SERVER cannot search MovieBox (the mobile
+      // BFF 403s datacenter IPs) — THIS browser (the admin's residential
+      // IP) searches first and hands the subjectId to the test endpoint,
+      // exactly like the real resolve. Fail-soft: a failed search only
+      // skips VidBox (reported clearly below), never the whole test.
+      const needsVidbox = testAdapter === 'vidbox' || testAdapter === 'all';
+      let subjectId: string | null = null;
+      if (needsVidbox) {
+        const title = testTitle.trim();
+        if (!title) {
+          vidboxSearchFailed = true;
+        } else {
+          subjectId = await searchMovieboxSubject({ mediaType: testMediaType, tmdbId, title });
+          vidboxSearchFailed = !subjectId;
+        }
+        if (vidboxSearchFailed && testAdapter === 'vidbox') {
+          testError = 'VidBox: search failed (no subjectId) — the MovieBox search in this browser found nothing. Enter the exact title and try again.';
+          return;
+        }
+      }
       const res = await fetch('/api/admin/directstream/test', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -188,6 +213,7 @@
           tmdbId,
           ...(testMediaType === 'series' ? { season: Number(testSeason), episode: Number(testEpisode) } : {}),
           ...(testAdapter !== 'all' ? { adapter: testAdapter } : {}),
+          ...(subjectId ? { movieboxSubjectId: subjectId } : {}),
         }),
       });
       const body = await res.json();
@@ -221,12 +247,22 @@
     return parts.join('\n');
   }
 
+  /** The VidBox row's honest failure reason when the CLIENT search failed. */
+  function vidboxNote(report: TestAdapterReport): string | null {
+    if (report.adapter === 'vidbox' && vidboxSearchFailed) return 'search failed (no subjectId)';
+    return null;
+  }
+
+  function errorCodeText(report: TestAdapterReport): string {
+    return vidboxNote(report) ?? report.errorCode ?? '—';
+  }
+
   const overallLine = $derived(
     testResults
       .map((report) => {
         const seconds = (report.durationMs / 1000).toFixed(1);
         const servers = `${report.servers} server${report.servers === 1 ? '' : 's'}`;
-        const tail = report.status === 'ok' ? (report.probe?.httpStatus != null ? `manifest ${report.probe.httpStatus}` : '') : (report.errorCode ?? 'fail');
+        const tail = report.status === 'ok' ? (report.probe?.httpStatus != null ? `manifest ${report.probe.httpStatus}` : '') : (vidboxNote(report) ?? report.errorCode ?? 'fail');
         return `${report.label}: ${report.status === 'ok' ? 'OK' : 'FAIL'} · ${seconds}s · ${servers}${tail ? ` · ${tail}` : ''}`;
       })
       .join(' · '),
@@ -373,6 +409,10 @@
         <span>TMDB id</span>
         <input type="number" min="1" placeholder="693134" bind:value={testTmdbId} disabled={testRunning} />
       </label>
+      <label class="test-field test-field-title">
+        <span>Title · VidBox search</span>
+        <input type="text" placeholder="Dune: Part Two" bind:value={testTitle} disabled={testRunning} />
+      </label>
       {#if testMediaType === 'series'}
         <label class="test-field">
           <span>Season</span>
@@ -395,6 +435,9 @@
     </div>
 
     {#if testError}<div class="mav-error">{testError}</div>{/if}
+    {#if vidboxSearchFailed && testAdapter === 'all' && !testError}
+      <div class="mav-error">VidBox: search failed (no subjectId) — the client-side MovieBox search found nothing for “{testTitle.trim() || '—'}”. The other adapters were still tested.</div>
+    {/if}
 
     {#if testRunning}
       <div class="mav-empty">Resolving {testMediaType === 'series' ? `S${testSeason}E${testEpisode}` : 'movie'} · TMDB {testTmdbId} — this can take a few seconds per adapter…</div>
@@ -416,7 +459,7 @@
                     <span class="probe" class:probe-ok={report.probe.ok} title={probeTitle(report)}>{probeText(report)}</span>
                     {#if report.firstServerHost}<span class="probe-host">{report.firstServerHost}</span>{/if}
                   {:else}
-                    <span class="mav-mono">{report.errorCode ?? '—'}</span>
+                    <span class="mav-mono" class:mav-warn={!!vidboxNote(report)}>{errorCodeText(report)}</span>
                   {/if}
                 </td>
               </tr>
@@ -482,6 +525,7 @@
   .test-field select, .test-field input { background: var(--a2-surface-3); border: 1px solid var(--a2-border); border-radius: 9px; color: var(--a2-text); font-size: 12.5px; padding: 7px 10px; min-width: 110px; }
   .test-field input:focus, .test-field select:focus { outline: none; border-color: var(--a2-cyan); }
   .test-field input[type="number"] { width: 110px; }
+  .test-field-title input { min-width: 180px; }
   .mav-overall { font-size: 12.5px; font-weight: 600; padding: 10px 12px; border-radius: 11px; background: var(--a2-surface-1); border: 1px solid var(--a2-border); margin-bottom: 12px; overflow-wrap: anywhere; }
   .probe { font-family: var(--a2-font-mono); font-size: 11.5px; color: var(--a2-text); cursor: help; }
   .probe-ok { color: #6ee7b7; }

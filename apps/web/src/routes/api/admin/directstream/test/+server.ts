@@ -12,9 +12,9 @@ import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, 
 /**
  * Admin-only DirectStream TEST + HEALTH panel backend (2026-12-26).
  *
- * POST { mediaType, tmdbId, season?, episode?, adapter? } — runs the REAL
- * DirectStream resolution for ONE title, PER ADAPTER, and reports each
- * adapter's health without polluting ANY production state:
+ * POST { mediaType, tmdbId, season?, episode?, adapter?, movieboxSubjectId? }
+ * — runs the REAL DirectStream resolution for ONE title, PER ADAPTER, and
+ * reports each adapter's health without polluting ANY production state:
  *
  *   * the individual member adapters are called DIRECTLY (the same resolve
  *     the player's fan-out runs) — the vidsrc-scrape MERGE is deliberately
@@ -23,8 +23,13 @@ import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, 
  *     cooldown write;
  *   * no GA event (GA is client-side anyway);
  *   * the only caches touched are the app-level read caches the adapters
- *     own (MovieBox token/subject, preflight) — performance caches, not
- *     state.
+ *     own (MovieBox token, preflight) — performance caches, not state.
+ *
+ * `movieboxSubjectId` (optional, digits only) is the MovieBox subject id the
+ * PANEL found with the CLIENT-SIDE search (the admin's browser = residential
+ * IP; the server cannot search the mobile BFF). It is threaded into the
+ * resolver request EXACTLY like the real resolve — without it the VidBox
+ * adapter bails with MISSING_IDENTIFIER, which is the honest result.
  *
  * Per adapter the response reports: status ok/fail, the typed errorCode,
  * durationMs, server count, subtitle count, the FIRST server's HOST ONLY
@@ -221,6 +226,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const wanted = typeof body.adapter === 'string' && body.adapter in TEST_ADAPTERS ? (body.adapter as TestAdapterKey) : null;
   const selected: TestAdapterKey[] = wanted ? [wanted] : (Object.keys(TEST_ADAPTERS) as TestAdapterKey[]);
 
+  // VidBox (2026-12-27): the panel's CLIENT-SIDE search result (digits only,
+  // the same validation the resolver request parser applies). Absent/malformed
+  // → the resolver request carries no subjectId → VidBox reports
+  // MISSING_IDENTIFIER (the honest outcome — the server cannot search).
+  const movieboxSubjectId = typeof body.movieboxSubjectId === 'string' && /^\d{6,25}$/.test(body.movieboxSubjectId) ? body.movieboxSubjectId : undefined;
+
   // Load the content ONCE (the same TMDB detail the player's resolve loads).
   const contentId = `${mediaType}-${tmdbRaw}`;
   let content;
@@ -235,6 +246,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     contentId,
     mediaType,
     ...(season !== undefined ? { season, episode } : {}),
+    ...(movieboxSubjectId ? { movieboxSubjectId } : {}),
   };
   const context: ResolverContext = {
     request: resolverRequest,

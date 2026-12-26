@@ -1,15 +1,21 @@
 /**
- * VidBox — the MovieBox DirectStream source (2026-12-26).
+ * VidBox — the MovieBox DirectStream source (2026-12-27).
  *
  * THIRD DirectStream server group (fan-out order: Vidstream → VidMovies →
  * VidBox). The name was previously owned by a retired Stremio-addon adapter;
  * that file is gone and this adapter owns the name now.
  *
- * PROTOCOL: the full reverse-engineered MovieBox chain lives in
- * `./moviebox/` — the HMAC-MD5 gateway signing (signer.ts) and the 3-layer
- * fail-safe resolution TV play-info → mobile play-info (decoy-filtered) →
- * UGC download-list (client.ts). This adapter only MAPS the resolved CDN
- * URLs into the shared DirectStream server-row shape.
+ * PROTOCOL (2026-12-27, "VidBox LAST TRY" split): the SEARCH runs in the
+ * USER'S BROWSER (`lib/client/moviebox/search.ts` — the mobile BFF blocks
+ * datacenter IPs, so the server can never search). The browser hands the
+ * resolved `movieboxSubjectId` to the resolve request; THIS adapter passes
+ * it to the TV BFF play-info/v2 server-side (`./moviebox/client.ts`), which
+ * DOES work from Netlify. A subjectId from ANY MovieBox search is a global
+ * snowflake — the TV BFF accepts it. When the request arrives WITHOUT a
+ * subjectId (the browser search had not finished yet, or it found nothing)
+ * the adapter bails with the typed MISSING_IDENTIFIER — fail-soft, one warn
+ * line, VidBox reappears on the next play (the browser caches the id).
+ * The mobile BFF is NEVER called from the server.
  *
  * MAPPING (product requirement — same contract as the other groups):
  *   * `server` is ALWAYS the literal 'VidBox' → the LEFT-RAIL group button.
@@ -91,12 +97,16 @@ export const vidboxAdapter: ProviderAdapter = {
       throw new ResolverError('UNSUPPORTED_MEDIA_TYPE');
     }
 
-    // 2. Identity: MovieBox keys on the TITLE (+ year) — the TMDB id is only
-    //    the admin-facing handle. The resolver context always carries the
-    //    normalized title; a missing title fails closed.
-    const title = context.content.title?.trim();
-    if (!title) throw new ResolverError('MISSING_IDENTIFIER');
-    const year = typeof context.content.year === 'number' && context.content.year > 1900 ? context.content.year : undefined;
+    // 2. Identity: the CLIENT-SIDE browser search supplies the MovieBox
+    //    subjectId (a 19-digit snowflake) on the resolve request. Without
+    //    it there is NOTHING this adapter can do server-side (the mobile
+    //    BFF 403s datacenter IPs — it must never be called) — bail with the
+    //    typed code; the next play carries the id from the browser cache.
+    const subjectId = context.request.movieboxSubjectId;
+    if (!subjectId) {
+      console.warn('[vidbox] no movieboxSubjectId on the resolve request — the browser search has not produced one yet (skipped; retried on the next play)');
+      throw overrideMessage(new ResolverError('MISSING_IDENTIFIER'), 'VidBox is waiting for its MovieBox id — try again.');
+    }
 
     // 3. Series require season + episode (positive integers).
     let season: number | undefined;
@@ -106,21 +116,21 @@ export const vidboxAdapter: ProviderAdapter = {
       episode = requirePositiveInt(context.request.episode);
     }
 
-    // 4. The 3-layer fail-safe resolution (signing + auth + search + decoy
-    //    filter all live in ./moviebox/client.ts). A typed MovieBoxError is
-    //    re-thrown as RESOLUTION_UNAVAILABLE (the merge treats it as "group
-    //    absent", one warn line); anything unknown maps the same way.
+    // 4. The TV BFF resolution (signing + auth + decoy filter live in
+    //    ./moviebox/client.ts). A typed MovieBoxError is re-thrown as
+    //    RESOLUTION_UNAVAILABLE (the merge treats it as "group absent", one
+    //    warn line); anything unknown maps the same way.
     let streams: Awaited<ReturnType<typeof resolveMovieBoxStreams>>;
     try {
       streams = await resolveMovieBoxStreams({
-        title,
-        year,
+        subjectId,
         mediaType: context.request.mediaType,
         season,
         episode,
       });
     } catch (error) {
       if (error instanceof MovieBoxError) {
+        console.warn(`[vidbox] ${error.message}`);
         throw overrideMessage(new ResolverError('RESOLUTION_UNAVAILABLE'), 'VidBox unavailable. Please try another source.');
       }
       console.warn('[vidbox] unknown resolution failure —', error instanceof Error ? error.message : String(error));

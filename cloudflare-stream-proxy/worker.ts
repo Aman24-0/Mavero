@@ -744,12 +744,27 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // 504 Gateway Timeout so the scraper can fall back fast
                 // (instead of hanging until the Worker's own runtime limit).
                 const UPSTREAM_TIMEOUT_MS = 10_000;
+                // 2026-12-27 — MovieBox CDN 429 RETRY: the MovieBox CDN
+                // (hakunaymatata.com / aoneroom.com) rate-limits the Worker's
+                // first fetch with 429 while accepting an immediate retry.
+                // Wait ~1s and retry (max 2 retries) before giving up — the
+                // 10s upstream budget still bounds the whole phase (a retry
+                // that runs out of budget surfaces as the 504 below).
+                const RATE_LIMIT_RETRY_MAX = 2;
+                const RATE_LIMIT_RETRY_DELAY_MS = 1_000;
                 let upstream: Response;
                 try {
                         const controller = new AbortController();
                         const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
                         try {
                                 upstream = await fetch(target.toString(), { headers, redirect: 'follow', signal: controller.signal });
+                                let retries = 0;
+                                while (upstream.status === 429 && retries < RATE_LIMIT_RETRY_MAX) {
+                                        retries += 1;
+                                        await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_DELAY_MS));
+                                        console.error(`[stream-proxy] upstream 429 for ${target.host}${target.pathname} — retry ${retries}/${RATE_LIMIT_RETRY_MAX}`);
+                                        upstream = await fetch(target.toString(), { headers, redirect: 'follow', signal: controller.signal });
+                                }
                         } finally {
                                 clearTimeout(timer);
                         }

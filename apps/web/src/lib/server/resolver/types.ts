@@ -44,6 +44,18 @@ export type ResolverRequest = {
    * 'dub' for MegaPlay).
    */
   variant?: string;
+  /**
+   * VidBox (2026-12-27): the MovieBox subjectId found by the CLIENT-SIDE
+   * search in the user's browser (`lib/client/moviebox/search.ts`) — the
+   * mobile BFF blocks datacenter IPs, so the browser (residential IP)
+   * searches and the SERVER resolves through the TV BFF with this id.
+   * Digits only, ≤ 25 chars (parseResolverRequest validates strictly);
+   * absent when the browser search has not finished (or found nothing) —
+   * the VidBox adapter then bails with MISSING_IDENTIFIER and the play is
+   * served by the other adapters (the id is cached in the browser for the
+   * next play). Every other adapter ignores this field.
+   */
+  movieboxSubjectId?: string;
 };
 
 export type ContentIdentifiers = {
