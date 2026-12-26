@@ -335,9 +335,10 @@ async function h5Search(body: string, label: string): Promise<MovieBoxPayload> {
       headers: {
         accept: 'application/json, text/plain, */*',
         'content-type': 'application/json',
-        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        referer: 'https://moviebox.ph/',
-        origin: 'https://moviebox.ph',
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        // 2026-12-26 (round 5) — Qwen-verified H5 Referer: movieboxonline.org.
+        referer: 'https://movieboxonline.org/',
+        origin: 'https://movieboxonline.org',
         'x-request-lang': 'en',
         'x-client-info': H5_CLIENT_INFO,
         'x-client-token': clientToken(sec),
