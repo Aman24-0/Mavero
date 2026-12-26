@@ -46,6 +46,12 @@ const TV_PLAY_INFO_PATH = '/wefeed-tv-bff/subject/play-info/v2';
 // the mirror. (Public MovieBox API docs: the old GET form is gone → 404.)
 const MOBILE_SEARCH_PATH = '/wefeed-mobile-bff/subject-api/search';
 const MOBILE_SEARCH_V2_PATH = '/wefeed-mobile-bff/subject-api/search/v2';
+// 2026-12-26 (round 2) — the mobile BFF 403s the TV X-Client-Info profile, and
+// the H5 web BFF has a plain (unsigned) search: POST
+// https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search with the body
+// { keyword, page, perPage, subjectType } and the h5 headers below.
+const H5_BFF_BASE = 'https://h5-api.aoneroom.com';
+const H5_SEARCH_PATH = '/wefeed-h5api-bff/subject/search';
 const MOBILE_PLAY_INFO_PATH = '/wefeed-mobile-bff/subject-api/play-info';
 const MOBILE_UGC_FIRST_PATH = '/wefeed-mobile-bff/ugc/video/first-by-subject';
 const MOBILE_UGC_DOWNLOAD_LIST_PATH = '/wefeed-mobile-bff/ugc/collection/download-list';
@@ -91,6 +97,27 @@ const X_CLIENT_INFO = JSON.stringify({
   timezone: 'Asia/Kolkata',
 });
 
+/** The MOBILE profile (X-Client-Info) — the mobile BFF rejects the TV profile
+ *  with a 403. Values mirror the public MovieBox Android client. */
+const MOBILE_CLIENT_INFO = JSON.stringify({
+  package_name: 'com.community.mbox.in',
+  version_name: '4.0.03.0920.03',
+  version_code: 50020130,
+  os: 'android',
+  os_version: '14',
+  device_id: randomUUID(),
+  install_store: 'official',
+  brand: 'Google',
+  model: 'Pixel 8',
+  system_language: 'en',
+  net: 'NETWORK_WIFI',
+  region: 'IN',
+  timezone: 'Asia/Calcutta',
+});
+
+/** The H5 (web) BFF only wants a tiny client-info JSON + x-request-lang. */
+const H5_CLIENT_INFO = JSON.stringify({ timezone: 'Asia/Kolkata' });
+
 type TokenCache = { token: string; expiresAt: number };
 let cachedToken: TokenCache | null = null;
 
@@ -127,6 +154,7 @@ async function signedFetch(input: {
   query?: Record<string, string>;
   body?: string;
   authenticated?: boolean;
+  clientInfo?: string;
   label: string;
 }): Promise<MovieBoxPayload> {
   const query = input.query ?? {};
@@ -135,7 +163,7 @@ async function signedFetch(input: {
   const body = input.body ?? '';
   const headers: Record<string, string> = {
     accept: MOVIEBOX_ACCEPT,
-    'x-client-info': X_CLIENT_INFO,
+    'x-client-info': input.clientInfo ?? X_CLIENT_INFO,
   };
   const ts = Date.now().toString();
   headers['x-client-token'] = clientToken(ts);
@@ -259,6 +287,36 @@ function yearOf(entry: Record<string, unknown>): number | null {
  * both sides know it), caches the mapping for 24h. ONE warn line per failed
  * candidate endpoint.
  */
+/**
+ * The H5 (web) BFF search — unsigned, POST JSON body, tiny headers. Used as
+ * the last search candidate when the mobile BFF answers 403.
+ */
+async function h5Search(body: string, label: string): Promise<MovieBoxPayload> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${H5_BFF_BASE}${H5_SEARCH_PATH}`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'x-request-lang': 'en',
+        'x-client-info': H5_CLIENT_INFO,
+      },
+      body,
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new MovieBoxError('HTTP_ERROR', `${label} HTTP ${response.status}`);
+    try {
+      return (await response.json()) as MovieBoxPayload;
+    } catch {
+      throw new MovieBoxError('BAD_JSON', `${label} returned non-JSON`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function resolveSubjectId(input: {
   title: string;
   year?: number;
@@ -268,23 +326,26 @@ async function resolveSubjectId(input: {
   if (cached && cached.expiresAt > Date.now()) return cached.subjectId;
 
   const kw = input.title.trim();
-  const candidates: Array<{ base: string; path: string; label: string }> = [
-    { base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_PATH, label: 'mobile-bff search' },
-    { base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_V2_PATH, label: 'mobile-bff search/v2' },
-  ];
   const searchBody = JSON.stringify({ keyword: kw, page: 1, perPage: 20 });
+  const candidates: Array<{ label: string; run: () => Promise<MovieBoxPayload> }> = [
+    {
+      label: 'mobile-bff search',
+      run: () => signedFetch({ base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_PATH, method: 'POST', body: searchBody, authenticated: true, clientInfo: MOBILE_CLIENT_INFO, label: 'mobile-bff search' }),
+    },
+    {
+      label: 'mobile-bff search/v2',
+      run: () => signedFetch({ base: MOBILE_BFF_BASE, path: MOBILE_SEARCH_V2_PATH, method: 'POST', body: searchBody, authenticated: true, clientInfo: MOBILE_CLIENT_INFO, label: 'mobile-bff search/v2' }),
+    },
+    {
+      label: 'h5-bff search',
+      run: () => h5Search(searchBody, 'h5-bff search'),
+    },
+  ];
   let lastError: MovieBoxError | null = null;
   for (const candidate of candidates) {
     let entries: unknown[];
     try {
-      const payload = await signedFetch({
-        base: candidate.base,
-        path: candidate.path,
-        method: 'POST',
-        body: searchBody,
-        authenticated: true,
-        label: candidate.label,
-      });
+      const payload = await candidate.run();
       const data = dataOf(payload);
       entries = firstArray(data, ['list', 'items', 'subjects', 'results', 'data']);
       if (entries.length === 0 && Array.isArray(data)) entries = data;
