@@ -33,8 +33,8 @@ export type ResolverClient = SupabaseClient<Database>;
  * Resolves ONLY the requested source, and ONLY when that source's own
  * adapter is a zero-network template adapter (integration types 'template',
  * 'direct', 'embed' — the provider templates render by string substitution
- * and return instantly). The DirectStream fan-out (vidstream / vidmovies /
- * vidgrid — the 'api'/'vidsrc-scrape' adapters) is NEVER attempted here, and
+ * and return instantly). The DirectStream fan-out (the 'api'/'vidsrc-scrape'
+ * adapters — vidstream / vidmovies) is NEVER attempted here, and
  * neither is the fallback walk: those belong to the slow phase (the existing
  * full `resolveSource` call, which stays unchanged).
  *

@@ -1,7 +1,7 @@
 /**
  * VidMovies (ski245raja MP4) resolver adapter — round 50 (2026-11).
  *
- * SECOND DirectStream server group (fan-out order: Vidstream → VidMovies → VidGrid).
+ * SECOND DirectStream server group (fan-out order: Vidstream → VidMovies).
  * Scrapes
  * `https://ski245raja.bar/fast/{imdbId}` for direct MP4 URLs and exposes ONE
  * SERVER ROW PER AUDIO LANGUAGE in the player's Server sheet — exactly the way

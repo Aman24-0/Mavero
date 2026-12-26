@@ -93,7 +93,7 @@ export function createDefaultAdapters(): Record<IntegrationType, ProviderAdapter
 export function createDefaultAdapterIds(): Record<string, ProviderAdapter> {
   // The registry covers the DirectStream shared adapter only. The vidsrc-embed
   // adapter was REMOVED (2026-12-25) together with the vidsrc provider. The
-  // per-source groups (Vidstream / VidMovies / VidGrid) run INSIDE the
+  // per-source groups (Vidstream / VidMovies) run INSIDE the
   // DirectStream adapter's fan-out — they have no registry entry of their own.
   return {
     [VIDSRC_SCRAPE_ADAPTER_ID]: vidsrcScrapeProviderAdapter,

@@ -2599,8 +2599,8 @@
   }
 
   function handleMediaError() {
-    // 2026-12-26 (FIX 2b) — the VidGrid one-shot fresh recovery was REMOVED
-    // together with VidGrid's streaming rows (VidGrid is subtitles-only).
+    // 2026-12-26 (FIX 2b) — the one-shot fresh-recovery branch was REMOVED
+    // together with the group it served (that group is gone entirely now).
     // The original body runs directly: server walk → embed fallback → error.
     // Round 58 (J1) — the SERVER WALK runs FIRST for EVERY failure (a fatal
     // engine error, STREAM_NOT_FOUND / expired-token manifests, a failed

@@ -41,31 +41,34 @@ import { ResolverError } from './errors';
  * 2026-12-04 — Part 5: lowered from 8s to 5.5s.
  * 2026-12-05 — Bug 2: raised from 5.5s to 7s. A cold resolve at 6010ms
  * timed out and alerted, but the resolve was HEALTHY — it succeeded ~2s
- * after the deadline fired. The parallel fan-out (vidstream 2.5s + vidmovies 2.5s +
- * vidgrid 2.5s) fits in 7s; 5.5s was too tight for a cold Lambda that
+ * after the deadline fired. The parallel fan-out (each adapter budgeted at
+ * 2.5s) fits in 7s; 5.5s was too tight for a cold Lambda that
  * also pays boot + DB + Redis connect on top of the adapter budgets.
  * Netlify kills a function at ~10s; 7s leaves headroom and still returns
  * before the client gives up (15s client-side timeout).
  *
- * 2026-12-25 — raised from 9s to 10s (VidGrid providers sweep). With the
- * VidGrid budget at 8s the resolve landed at 8.5-9.4s — past the 9s deadline
- * and inside the "Slow request ... limit 9000 ms" alert on EVERY play.
+ * 2026-12-25 — raised from 9s to 10s (a long-budget member was added). With
+ * that member's budget at 8s the resolve landed at 8.5-9.4s — past the 9s
+ * deadline and inside the "Slow request ... limit 9000 ms" alert on EVERY play.
  *
  * 2026-12-25 (round 2) — raised from 10s to 12s per the owner's instruction
- * ("vidgrid adapter budget → 10_000; RESOLVER_OVERALL_DEADLINE_MS → 12_000;
+ * ("the long-budget member's adapter budget → 10_000;
+ * RESOLVER_OVERALL_DEADLINE_MS → 12_000;
  * the slow-request alert threshold follows the deadline constant" — the
  * alert calls in routes/api/playback/resolve/+server.ts read THIS constant,
  * so they follow automatically). The numbers must stay consistent:
- * vidgrid budget 10s < deadline 12s, ~2s headroom for boot + DB +
- * serialization. The shrunk VidGrid sweep (3 providers + a 4s per-src hop-3
- * deadline) answers in ~3.0-3.5s live, so the deadline is a backstop, not
- * the expected wall clock. CAVEAT (known, accepted): Netlify kills a
- * synchronous function at ~10s — if a resolve ever exceeds that before the
- * 12s deadline fires, the platform kills the function (the client's 15s
- * timeout then shows the generic drop). The vidgrid adapter's own 10s
+ * member budget 10s < deadline 12s, ~2s headroom for boot + DB +
+ * serialization. That member answered in ~3.0-3.5s live, so the deadline is
+ * a backstop, not the expected wall clock. CAVEAT (known, accepted): Netlify
+ * kills a synchronous function at ~10s — if a resolve ever exceeds that
+ * before the 12s deadline fires, the platform kills the function (the
+ * client's 15s timeout then shows the generic drop). The member's own
  * budget + the worker's bounded route make that window unreachable in
  * practice; the typed RESOLUTION_TIMEOUT still ships first on every path
  * that honours the deadline.
+ * 2026-12-26 — that long-budget member was REMOVED outright, but the 12s
+ * deadline is kept: it is a safe backstop for the remaining fan-out and
+ * lowering it again would churn the slow-request alerting for no gain.
  */
 export const RESOLVER_OVERALL_DEADLINE_MS = 12_000;
 

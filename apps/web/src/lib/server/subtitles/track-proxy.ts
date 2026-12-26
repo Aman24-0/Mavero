@@ -14,8 +14,6 @@
  * Verified against the live providers:
  *   * Vidstream captions (Citadel): img1.fodcyy.com serves the VTT with NO
  *     Access-Control-Allow-Origin header at all — unfixable browser-side;
- *   * VidGrid tracks: lmscript.xyz serves ACAO: * but the track load is
- *     still browser-blocked without the attribute;
  *   * VDRK already used its own same-origin proxy (vdrk.ts) and works.
  * CSP media-src is a SECOND independent gate for the raw hosts — routing the
  * tracks through this same-origin path clears BOTH gates at once.
@@ -121,20 +119,21 @@ function cacheSet(key: string, text: string): void {
  * 2026-12-26 — UPSTREAM IDENTITY + SAFE REDIRECT FOLLOW.
  *
  * The bare fetch (only an Accept header, `redirect: 'error'`) works for the
- * Vidstream captions (img1.fodcyy.com → 200) but lmscript.xyz (the VidGrid
- * subtitle host) REJECTS it — the track proxy answered 502 for every VidGrid
- * track while the file itself is a valid WebVTT. Caption CDNs gate on the
- * browser identity (User-Agent + the player's Referer/Origin).
+ * Vidstream captions (img1.fodcyy.com → 200) but caption CDNs that gate on
+ * the player's identity REJECT it (verified live: a caption host answered
+ * 502 for every proxied track while the file itself was a valid WebVTT).
+ * Caption CDNs gate on the browser identity (User-Agent + the player's
+ * Referer/Origin).
  */
 const CAPTION_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-/** Host suffix → the origin whose player requests the caption file. */
-const CAPTION_REFERER_BY_HOST: ReadonlyArray<{ suffix: string; origin: string }> = [
-  // VidGrid (yapgrid) subtitles: the yapgrid player requests them; lmscript.xyz
-  // 403s a fetch without that identity.
-  { suffix: 'lmscript.xyz', origin: 'https://yapgrid.com' }
-];
+/**
+ * Host suffix → the origin whose player requests the caption file. Empty
+ * today (the one entry it had served a removed caption host); the map stays
+ * as the extension point for the next identity-gated caption CDN.
+ */
+const CAPTION_REFERER_BY_HOST: ReadonlyArray<{ suffix: string; origin: string }> = [];
 
 function captionOriginFor(hostname: string): string {
   const host = hostname.toLowerCase().replace(/\.$/, '');
@@ -209,8 +208,9 @@ export async function fetchRemoteVttText(upstreamUrl: string): Promise<RemoteVtt
   try {
     const upstream = await fetchCaptionFollowingRedirects(upstreamUrl, controller.signal);
     if (!upstream || !upstream.ok) {
-      // 2026-12-26 — log the REAL upstream status (host only, never the URL):
-      // the VidGrid 502s were invisible before (403 vs 404 vs redirect).
+      // Log the REAL upstream status (host only, never the URL): a 403 vs
+      // 404 vs redirect distinction is the difference between an identity
+      // gate and a dead file — invisible from the 502 the route returns.
       console.warn('[subtitle-track-proxy] upstream fetch failed', {
         host: captionHostOf(upstreamUrl),
         status: upstream?.status ?? 0
