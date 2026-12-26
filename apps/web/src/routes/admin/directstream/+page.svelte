@@ -6,7 +6,7 @@
   import AdminAppShell from '$lib/components/admin2/AdminAppShell.svelte';
   import { createOptimisticToggle } from '$lib/shared/optimistic-toggle.svelte';
   import { unwrapAction } from '$lib/shared/action-response';
-  import { searchMovieboxSubject } from '$lib/client/moviebox/search';
+  import { searchMovieboxSubject, movieboxSearchFailureReason } from '$lib/client/moviebox/search';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -201,7 +201,8 @@
           vidboxSearchFailed = !subjectId;
         }
         if (vidboxSearchFailed && testAdapter === 'vidbox') {
-          testError = 'VidBox: search failed (no subjectId) — the MovieBox search in this browser found nothing. Enter the exact title and try again.';
+          const why = movieboxSearchFailureReason();
+          testError = `VidBox: search failed (no subjectId)${why ? ` — ${why}` : ''}. Enter the exact title and try again.`;
           return;
         }
       }
@@ -249,7 +250,10 @@
 
   /** The VidBox row's honest failure reason when the CLIENT search failed. */
   function vidboxNote(report: TestAdapterReport): string | null {
-    if (report.adapter === 'vidbox' && vidboxSearchFailed) return 'search failed (no subjectId)';
+    if (report.adapter === 'vidbox' && vidboxSearchFailed) {
+      const why = movieboxSearchFailureReason();
+      return why ? `search failed — ${why}` : 'search failed (no subjectId)';
+    }
     return null;
   }
 
@@ -436,7 +440,7 @@
 
     {#if testError}<div class="mav-error">{testError}</div>{/if}
     {#if vidboxSearchFailed && testAdapter === 'all' && !testError}
-      <div class="mav-error">VidBox: search failed (no subjectId) — the client-side MovieBox search found nothing for “{testTitle.trim() || '—'}”. The other adapters were still tested.</div>
+      <div class="mav-error">VidBox: search failed (no subjectId) — the client-side MovieBox search found nothing for “{testTitle.trim() || '—'}”{movieboxSearchFailureReason() ? ` (${movieboxSearchFailureReason()})` : ''}. The other adapters were still tested.</div>
     {/if}
 
     {#if testRunning}

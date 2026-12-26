@@ -284,6 +284,23 @@ const FETCH_TIMEOUT_MS = 6_000;
 /** Overall search budget (login + search + one auth retry + H5 fallback). */
 const SEARCH_DEADLINE_MS = 10_000;
 
+/**
+ * 2026-12-27 — the LAST search failure, human-readable (e.g. "mobile search
+ * HTTP 403", "mobile search: Failed to fetch", "mobile search: 5 result(s),
+ * no title match"). The admin test panel shows it so a failed client search
+ * is diagnosable WITHOUT opening the browser console.
+ */
+let lastSearchFailure: string | null = null;
+
+export function movieboxSearchFailureReason(): string | null {
+  return lastSearchFailure;
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message || error.name;
+  return String(error);
+}
+
 type MovieBoxPayload = Record<string, unknown>;
 
 // ---------------------------------------------------------------------------
@@ -460,6 +477,10 @@ function matchSubject(entries: MovieBoxPayload[], title: string, year?: number):
 async function runSearch(input: { title: string; year?: number }): Promise<string | null> {
   const mobileBody = JSON.stringify({ keyword: input.title, type: 0, page: 1, pageSize: 5 });
   const h5Body = JSON.stringify({ keyword: input.title, page: 1, perPage: 20, subjectType: 0 });
+  lastSearchFailure = null;
+  const note = (reason: string): void => {
+    lastSearchFailure = lastSearchFailure ? `${lastSearchFailure} · ${reason}` : reason;
+  };
 
   // Primary — the MOBILE BFF from the user's residential IP.
   try {
@@ -472,20 +493,26 @@ async function runSearch(input: { title: string; year?: number }): Promise<strin
       attempt = await mobileSearchOnce({ token, body: mobileBody });
     }
     if (attempt.status >= 200 && attempt.status < 300) {
-      const match = matchSubject(entriesOf(attempt.payload), input.title, input.year);
+      const entries = entriesOf(attempt.payload);
+      const match = matchSubject(entries, input.title, input.year);
       if (match) return match;
+      note(`mobile search: ${entries.length} result(s), no title match`);
+    } else {
+      note(`mobile search HTTP ${attempt.status}`);
     }
-  } catch {
-    /* fall through to the H5 fallback */
+  } catch (error) {
+    note(`mobile search: ${errorText(error)}`);
   }
 
   // Fallback — the H5 web BFF (no Authorization; its own seconds-ts token).
   try {
     const payload = await h5Search(h5Body);
-    const match = matchSubject(entriesOf(payload), input.title, input.year);
+    const entries = entriesOf(payload);
+    const match = matchSubject(entries, input.title, input.year);
     if (match) return match;
-  } catch {
-    /* both candidates failed — reported by the caller */
+    note(`h5 search: ${entries.length} result(s), no title match`);
+  } catch (error) {
+    note(`h5 search: ${errorText(error)}`);
   }
   return null;
 }
