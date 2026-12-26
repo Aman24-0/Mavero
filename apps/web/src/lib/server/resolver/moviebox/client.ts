@@ -295,6 +295,11 @@ async function h5Search(body: string, label: string): Promise<MovieBoxPayload> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
+    // The H5 web client ALSO sends x-client-token (its ts is in SECONDS) —
+    // without it the search answers 400. (Reference: the public moviebox.js
+    // H5 client: Accept/Content-Type json, X-Client-Info {timezone},
+    // X-Request-Lang en, X-Client-Token `${sec},${md5(reverse(sec))}`.)
+    const sec = Math.floor(Date.now() / 1000).toString();
     const response = await fetch(`${H5_BFF_BASE}${H5_SEARCH_PATH}`, {
       method: 'POST',
       headers: {
@@ -302,6 +307,7 @@ async function h5Search(body: string, label: string): Promise<MovieBoxPayload> {
         'content-type': 'application/json',
         'x-request-lang': 'en',
         'x-client-info': H5_CLIENT_INFO,
+        'x-client-token': clientToken(sec),
       },
       body,
       signal: controller.signal,
@@ -326,7 +332,7 @@ async function resolveSubjectId(input: {
   if (cached && cached.expiresAt > Date.now()) return cached.subjectId;
 
   const kw = input.title.trim();
-  const searchBody = JSON.stringify({ keyword: kw, page: 1, perPage: 20 });
+  const searchBody = JSON.stringify({ keyword: kw, page: 1, perPage: 20, subjectType: 0 });
   const candidates: Array<{ label: string; run: () => Promise<MovieBoxPayload> }> = [
     {
       label: 'mobile-bff search',
