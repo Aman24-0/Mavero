@@ -186,16 +186,14 @@
       if (data.user) {
         const cloud = await batchDeleteCloudFavorites(localResult.succeeded.map((it) => ({ contentType: it.contentType, contentId: it.contentId })));
         if (!cloud.ok || cloud.failed.length > 0) cloudFailed = true;
-        // Always refresh local state from the authoritative cloud after
-        // a cloud operation — the sync may have reconciled other rows.
-        await syncAuthenticatedState().then(async (synced) => {
-          if (synced.authenticated) {
-            progressRecords = synced.progress;
-            records = mergeFavoritesWithProgress(synced.favorites, synced.progress, synced.favoriteDeletions);
-            syncStatus = synced.status;
-          }
-        }).catch(() => { /* sync errors are surfaced via syncStatus */ });
       }
+
+      // FIX (8-12s delete): the local removal + cloud RPC is everything the
+      // UI needs — update the local UI state IMMEDIATELY from the local
+      // result. The tombstones already prevent resurrection, so the heavy
+      // GET /api/account/sync below runs in the BACKGROUND (fire-and-forget)
+      // instead of blocking the toast for p90 ≈ 4.6s / p99 ≈ 5.8s (plus the
+      // local refresh chain — observed 8–12s end to end).
       await refreshLocalState();
 
       const removedCount = localResult.succeeded.length;
@@ -212,6 +210,7 @@
         clearSelection();
         selectionMode = false;
         haptic('destructive');
+        scheduleBackgroundSync();
         return;
       }
       if (removedCount > 0) {
@@ -228,11 +227,29 @@
       if (removedCount === 0 && localResult.failed.length === 0 && expectedCount > 0) {
         showErrorToast('Could not remove the selected titles. Please try again.');
       }
+      scheduleBackgroundSync();
     } catch {
       showErrorToast('Could not remove the selected titles. Please try again.');
     } finally {
       busy = false;
     }
+  }
+
+  // FIX (8-12s delete) — the full cloud reconciliation runs OFF the delete
+  // path. The tombstone (written both locally and by the cloud RPC) makes
+  // the deletion authoritative, so this sync can never resurrect a removed
+  // title — it only reconciles the REST of the library (other-device rows,
+  // progress, stale favorites). Same state updates the old awaited sync did;
+  // the only difference is the user stops waiting for it.
+  function scheduleBackgroundSync() {
+    if (!data.user) return;
+    void syncAuthenticatedState().then((synced) => {
+      if (synced.authenticated) {
+        progressRecords = synced.progress;
+        records = mergeFavoritesWithProgress(synced.favorites, synced.progress, synced.favoriteDeletions);
+        syncStatus = synced.status;
+      }
+    }).catch(() => { /* sync errors are surfaced via syncStatus */ });
   }
 
   async function refreshLocalState() {

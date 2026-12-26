@@ -11,20 +11,17 @@
   //     (None/Outline/Shadow/Box);
   //   * Reset — restores the default appearance AND offset.
   //
-  // Focused-fix Issue 2 (2026-10): the sheet is now organised into TWO
-  // tabs — Languages (the default) and Settings — so the user reaches
-  // subtitle sync / appearance with ONE tap, regardless of how many
-  // subtitle tracks the source exposes (a source like Swapped ships
-  // 15+ languages and used to force a long scroll to reach sync). Tab
-  // state is pure local UI state — switching tabs NEVER resets the
-  // selected subtitle track or unsaved/current preferences; the parent
-  // shell stays the single source of truth for both. The existing
-  // PlayerOptionSheet chrome (dialog semantics, focus trap+restore,
-  // Escape/outside-click, safe-area, independent scroll) is reused
-  // unchanged.
+  // FIX 3 (2026-12-26) — the sheet is THE subtitle surface again: the
+  // Settings sheet's "Language" row OPENS this sheet, so the full language
+  // list returns (it was stripped in Part 6 as a duplicate of the Settings
+  // sheet's inline picker — that inline picker is now gone). ALL available
+  // subtitles are listed, GROUPED BY LANGUAGE (clean names from
+  // cleanSubtitleLanguageName — never raw file-name labels), Off first.
+  // Selecting a row sets the track via the existing onSubtitle contract.
   import { Check, RotateCcw, Settings2, Languages } from 'lucide-svelte';
   import PlayerOptionSheet from './PlayerOptionSheet.svelte';
   import type { PlayerSubtitleTrack } from '$lib/shared/player';
+  import { cleanSubtitleLanguageName, SUBTITLE_LANGUAGE_FALLBACK } from '$lib/shared/subtitle-language';
   import {
     DEFAULT_SUBTITLE_PREFERENCES,
     SUBTITLE_COLOR_PRESETS,
@@ -65,6 +62,27 @@
   type SubtitleTab = 'languages' | 'settings';
   let activeTab: SubtitleTab = 'languages';
 
+  // FIX 3 — ALL available subtitles, GROUPED BY LANGUAGE. The group key is
+  // the clean language name (shared helper — identical to the value the
+  // Settings sheet's Language row shows); tracks whose language cannot be
+  // derived fall under the honest fallback group. Order: languages keep
+  // their first-appearance order; Off is a separate row above the groups.
+  $: languageGroups = (() => {
+    const groups: Array<{ name: string; tracks: PlayerSubtitleTrack[] }> = [];
+    const byName = new Map<string, PlayerSubtitleTrack[]>();
+    for (const track of tracks) {
+      const name = cleanSubtitleLanguageName(track) || SUBTITLE_LANGUAGE_FALLBACK;
+      const list = byName.get(name);
+      if (list) list.push(track);
+      else {
+        const fresh: PlayerSubtitleTrack[] = [track];
+        byName.set(name, fresh);
+        groups.push({ name, tracks: fresh });
+      }
+    }
+    return groups;
+  })();
+
   // Round 36 E / Round 42/45/53 — subtitle source selector. Tracks with
   // origin: 'vidstream' are grouped under the "Vidstream" source, tracks
   // Subtitle source labels: the origin tag stamped by the adapter that produced
@@ -100,13 +118,37 @@
   $: sizeAtMax = prefs.sizeScale >= SUBTITLE_SIZE_SCALE.max;
 </script>
 
-<PlayerOptionSheet title="Sync & style" {anchor} {closing} {onClose}>
-  <!-- Part 6 — the sheet is now the ADVANCED subtitle surface ONLY: sync/
-       offset, vertical position, text colour, border/outline, reset. The
-       Language + Size + Background controls that used to live here were
-       DUPLICATES of the Settings sheet's rows — they are stripped. No tab
-       header (one surface). -->
+<PlayerOptionSheet title="Subtitles" {anchor} {closing} {onClose}>
+  <!-- FIX 3 (2026-12-26) — the LANGUAGE list is back: all available
+       subtitles, grouped by language, Off first. Selecting sets the track
+       (the sheet closes through the parent's own close flow). Below it the
+       ADVANCED surface (sync/offset, vertical position, colour,
+       border/outline, reset) is unchanged. -->
   <div class="tab-panel">
+    <!-- Section: Language — Off row + one group per language. -->
+    <div class="section-label lang-label"><Languages size={12} strokeWidth={2} aria-hidden="true" /> Language</div>
+    <div class="track-list" role="listbox" aria-label="Subtitle language">
+      <button class="track-row" class:selected={selectedSubtitle === ''} role="option" aria-selected={selectedSubtitle === ''} type="button" onclick={() => onSubtitle('')}>
+        <span class="row-mark" aria-hidden="true">{#if selectedSubtitle === ''}<Check size={13} />{/if}</span>
+        <span class="row-copy"><strong>Off</strong><small>No subtitles</small></span>
+      </button>
+      {#each languageGroups as group (group.name)}
+        <div class="lang-group-name">{group.name}</div>
+        {#each group.tracks as track (track.url)}
+          {@const trackSubtitle = track.label && track.label !== group.name ? track.label : ''}
+          <button class="track-row" class:selected={selectedSubtitle === track.url} role="option" aria-selected={selectedSubtitle === track.url} type="button" onclick={() => onSubtitle(track.url)}>
+            <span class="row-mark" aria-hidden="true">{#if selectedSubtitle === track.url}<Check size={13} />{/if}</span>
+            <span class="row-copy">
+              <strong>{cleanSubtitleLanguageName(track) || SUBTITLE_LANGUAGE_FALLBACK}</strong>
+              {#if trackSubtitle}<small>{trackSubtitle}</small>{/if}
+            </span>
+          </button>
+        {/each}
+      {:else}
+        <div class="notice-row">{notice || 'No subtitles available'}</div>
+      {/each}
+    </div>
+
     <!-- Section: Subtitle Sync / Offset. Positive = LATER (the convention
          is stated verbatim next to the control). -->
     <div class="section-label" id="mav-sub-sync-label">Subtitle sync</div>
@@ -204,8 +246,12 @@
     flex-direction: column;
     min-height: 0;
   }
-  .section-label { color: var(--pg-ink-deep, #8b95a3); font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; padding: 12px 6px 6px; border-top: 1px solid var(--pg-line-soft, rgba(12, 16, 24, 0.07)); margin-top: 8px; }
+  .section-label { color: var(--pg-ink-deep, #8b95a3); font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; padding: 12px 6px 6px; border-top: 1px solid var(--pg-line-soft, rgba(12, 16, 24, 0.07)); margin-top: 8px; display: flex; align-items: center; gap: 5px; }
   .section-label:first-child { border-top: 0; margin-top: 0; padding-top: 4px; }
+  /* FIX 3 — the Language section header carries a small icon; the per-
+     language group names are quiet sub-heads inside the list. */
+  .lang-label svg { opacity: 0.75; }
+  .lang-group-name { padding: 8px 12px 2px; color: var(--pg-ink-dim, #5b6573); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .track-list { display: grid; gap: 3px; }
   .track-row { display: flex; align-items: center; gap: 11px; min-height: 46px; border: 1px solid transparent; border-radius: 10px; padding: 7px 12px; color: var(--pg-ink-dim, #5b6573); background: transparent; cursor: pointer; text-align: left; font: inherit; }
   .track-row:hover, .track-row:focus-visible, .track-row.selected { border-color: var(--pg-line, rgba(12, 16, 24, 0.1)); background: rgba(255, 77, 125, 0.13); }

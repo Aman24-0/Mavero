@@ -178,10 +178,18 @@
 </PlayerGlassSheet>
 
 <style>
-  .cols { display: grid; grid-template-columns: 1fr 1fr 0.95fr; gap: 8px; width: min(560px, calc(100vw - 32px)); }
+  /* FIX 6 — portrait overflow. The old width used VIEWPORT units
+     (calc(100vw - 32px) portrait / calc(100vw - 20px) landscape) while the
+     glass sheet itself is inset + has its own 14px padding, so the grid
+     was wider than the sheet's CONTENT box and the right-hand source label
+     (e.g. "Vidstream") spilled past the sheet's right edge. The grid now
+     fills the sheet's content box (width: 100%) and every flex child can
+     shrink (min-width: 0) with overflow hidden + ellipsis, so nothing ever
+     leaves the sheet in portrait or landscape. */
+  .cols { display: grid; grid-template-columns: 1fr 1fr 0.95fr; gap: 8px; width: 100%; max-width: 560px; }
   .col { min-width: 0; }
-  .col-title { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pg-ink-deep, #8b95a3); padding: 0 8px 6px; }
-  .col-list { display: flex; flex-direction: column; gap: 2px; max-height: 196px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 2px; }
+  .col-title { font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pg-ink-deep, #8b95a3); padding: 0 8px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .col-list { display: flex; flex-direction: column; gap: 2px; max-height: 196px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 2px; min-width: 0; overflow-x: hidden; }
   .col-list::-webkit-scrollbar { width: 4px; }
   .col-list::-webkit-scrollbar-thumb { background: rgba(12, 16, 24, 0.18); border-radius: 99px; }
 
@@ -189,13 +197,17 @@
     display: flex; align-items: center; gap: 7px; padding: 8px 9px; border-radius: 10px;
     cursor: pointer; border: 0; background: transparent; color: var(--pg-ink, #0e1218);
     font: inherit; text-align: left; width: 100%;
+    /* FIX 6 — a row can never push wider than its column. */
+    min-width: 0; max-width: 100%; overflow: hidden;
     transition: background 0.14s var(--pg-ease, ease-out);
   }
   .row:hover { background: rgba(12, 16, 24, 0.06); }
   .row:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 1px; }
   .row[aria-selected='true'] { background: rgba(255, 77, 125, 0.13); color: var(--pg-accent-ink, #c81f52); font-weight: 650; }
   .rn { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .rm { margin-left: auto; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; color: var(--pg-ink-deep, #8b95a3); flex: 0 0 auto; display: inline-flex; align-items: center; }
+  /* FIX 6 — the right-hand meta label ("Vidstream", "Auto") may shrink too:
+     without it the label forced the row past the sheet edge in portrait. */
+  .rm { margin-left: auto; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; color: var(--pg-ink-deep, #8b95a3); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; }
   .dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: rgba(12, 16, 24, 0.16); box-shadow: none; }
   /* BUG 2: health dots — green = played, red = failed, neutral = untried */
   .dot-green { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16); }
@@ -207,13 +219,14 @@
 
   /* Narrow phones: two columns, quality spans the full width below. */
   @media (max-width: 720px) {
-    .cols { grid-template-columns: 1fr 1fr; width: calc(100vw - 32px); }
+    .cols { grid-template-columns: 1fr 1fr; }
+    .col { min-width: 0; overflow: hidden; }
     .col:last-child { grid-column: 1 / -1; }
     .col:last-child .col-list { max-height: 110px; }
   }
   /* Landscape phones: the lists shrink and scroll — never overflow. */
   @media (orientation: landscape) and (max-height: 560px) {
-    .cols { width: min(520px, calc(100vw - 20px)); }
+    .cols { max-width: 520px; }
     .col-list { max-height: 140px; }
   }
   @media (prefers-reduced-motion: reduce) {

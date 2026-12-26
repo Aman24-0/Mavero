@@ -78,6 +78,11 @@
   import { markPlayerMilestone, measurePlayerStartup } from '$lib/client/player/player-timing';
   // C) Error telemetry — trackPlaybackFailure for player-side failures.
   import { trackPlaybackFailure } from '$lib/client/analytics/track';
+  // FIX 1 — in-player episode sheet: unreleased episodes must be INACTIVE.
+  // The shared helper (the same one SeasonEpisodes.svelte uses) decides
+  // release eligibility from the episode's airDate; missing/invalid dates
+  // stay conservatively released (trusted-availability fallback).
+  import { isEpisodeReleased } from '$lib/shared/episode-eligibility';
   // Embed message defense-in-depth: postMessage provider adapters drop any
   // message whose event.source is not the ACTIVE embed iframe's window while
   // this shell has one bound (origin validation stays the primary gate).
@@ -3865,6 +3870,17 @@
     ? episodes
     : (seasonView && seasonView.season === sheetDisplaySeason ? seasonView.episodes : []);
 
+  // FIX 1 — release eligibility for the episode-sheet rows. Pure wrapper
+  // around the shared helper, called the same way SeasonEpisodes.svelte
+  // calls it ({ hasConfirmedPlayableSource: true } — the sheet only lists
+  // episodes of a source the user is already playing, so the flag is true).
+  // An episode with a FUTURE airDate is not released: its row renders
+  // disabled (no click, dimmed, "Upcoming" badge) and can never load
+  // sources. Missing/invalid airDate stays conservatively released.
+  function episodeIsReleased(episode: PlayerEpisode): boolean {
+    return isEpisodeReleased(episode, { hasConfirmedPlayableSource: true });
+  }
+
   $: sheetState = (sheetDisplaySeason === null || sheetDisplaySeason === currentSheetSeason)
     ? 'ready' as const
     : ((seasonView && seasonView.season === sheetDisplaySeason ? seasonView.state : 'loading') as 'loading' | 'error' | 'ready');
@@ -4541,14 +4557,19 @@
                  (16:9), "2. Episode 2" title, "62 min · Jun 26, 2026" meta,
                  2-line description. The ACTIVE episode is full opacity with a
                  light border; the rest are faded/dimmed. -->
-            <button class="sheet-option episode-row" class:active={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number} aria-current={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number ? 'true' : undefined} type="button" onclick={() => chooseEpisode({ season: episode.season, episode: episode.number, title: episode.title })}>
+            <!-- FIX 1 — an UNRELEASED episode (future airDate) is inactive:
+                 disabled (no click, never loads sources), dimmed, and carries
+                 the "Upcoming" badge in place of the now-playing dot. Released
+                 rows are byte-identical to before. -->
+            {@const released = episodeIsReleased(episode)}
+            <button class="sheet-option episode-row" class:active={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number} class:ep-upcoming={!released} aria-current={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number ? 'true' : undefined} type="button" disabled={!released} aria-label={released ? undefined : `${episode.title} — upcoming, not yet available`} onclick={() => { if (released) chooseEpisode({ season: episode.season, episode: episode.number, title: episode.title }); }}>
               <span class="episode-still" aria-hidden="true">{#if episode.still}<img src={episode.still} alt="" loading="lazy" width="96" height="54" />{/if}</span>
               <span class="episode-copy">
                 <strong>{String(episode.number).padStart(2, '0')}. {episode.title}</strong>
                 <small>{episode.runtime ?? 'Episode'}{episode.airDate ? ` · ${formatAirDate(episode.airDate)}` : ''}</small>
                 {#if episode.overview}<span class="episode-overview">{episode.overview}</span>{/if}
               </span>
-              {#if currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number}<span class="now-playing-dot" title="Now playing" aria-hidden="true"></span>{/if}
+              {#if !released}<span class="ep-upcoming-badge">Upcoming</span>{:else if currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number}<span class="now-playing-dot" title="Now playing" aria-hidden="true"></span>{/if}
             </button>
           {/each}
         {/if}
@@ -5195,6 +5216,31 @@
      it can never push into the next row. */
   .episode-copy { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
   .now-playing-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--pg-accent, #ff4d7d); box-shadow: 0 0 8px rgba(255, 77, 125, 0.65); }
+  /* FIX 1 — UNRELEASED episode rows are inactive: dimmed, no hover lift, no
+     click (the button is disabled). The "Upcoming" badge reuses the
+     SeasonEpisodes.svelte .ep-upcoming-badge PATTERN (muted outline pill,
+     informational — not actionable) rendered in place of the now-playing
+     dot, with the player's own palette tokens. */
+  .episode-sheet .sheet-option.episode-row.ep-upcoming, .episode-sheet .sheet-option.episode-row.ep-upcoming:hover { opacity: 0.38; cursor: default; }
+  .episode-sheet .sheet-option.episode-row.ep-upcoming:disabled { border: 1px solid transparent; background: transparent; }
+  .ep-upcoming-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    align-self: center;
+    min-height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--pl-line, rgba(255, 255, 255, 0.12));
+    border-radius: 999px;
+    color: var(--pl-ink-3, rgba(255, 255, 255, 0.58));
+    background: transparent;
+    font: inherit;
+    font-size: 0.55rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
   /* EPISODE-LIST OVERLAP FIX: `flex: 0 0 auto` is the actual fix — a row
      must NEVER be compressed by the list's flex column. Content-driven
      height (height: auto, no min-height: 0) so the still + 2-line overview

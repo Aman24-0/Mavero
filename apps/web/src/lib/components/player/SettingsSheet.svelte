@@ -33,9 +33,10 @@
   //     subtitle sheet (sync offset, position, colour, border) is not lost.
   import PlayerGlassSheet from './PlayerGlassSheet.svelte';
   import InlinePicker from './InlinePicker.svelte';
-  import { AudioLines, Captions, Gauge, Maximize2, Play, SkipForward, Sparkles, Languages, Type, Square, Settings2 } from 'lucide-svelte';
+  import { AudioLines, Captions, ChevronRight, Gauge, Maximize2, Play, SkipForward, Sparkles, Languages, Type, Settings2 } from 'lucide-svelte';
   import { playbackSpeeds } from '$lib/shared/player';
   import type { PlayerAudioTrackOption, PlayerSubtitleTrack } from '$lib/shared/player';
+  import { cleanSubtitleLanguageName, SUBTITLE_LANGUAGE_FALLBACK } from '$lib/shared/subtitle-language';
   import {
     DEFAULT_SUBTITLE_PREFERENCES,
     SUBTITLE_SIZE_SCALE,
@@ -51,8 +52,12 @@
   export let onSubtitle: (url: string) => void = () => {};
   export let subtitlePrefs: SubtitlePreferences = DEFAULT_SUBTITLE_PREFERENCES;
   export let onSubtitlePreferences: (prefs: SubtitlePreferences) => void = () => {};
-  /** Opens the existing rich subtitle sheet (sync offset, position, colour). */
+  /** Opens the existing rich subtitle sheet — sync offset, position, colour
+   *  AND (FIX 3) the full language picker. */
   export let onOpenAdvancedSubtitles: () => void = () => {};
+  /** FIX 3 — the Language row opens the subtitle sheet (all available
+   *  subtitles, grouped by language). Same surface as Sync & style. */
+  export let onOpenSubtitleSheet: () => void = () => {};
   export let displayMode: 'fit' | 'fill' | 'stretch' = 'fit';
   export let onDisplayMode: (mode: 'fit' | 'fill' | 'stretch') => void = () => {};
   // v3 — Aspect ratio: cycles Original / 16:9 / 4:3 / 2.39:1. 'original' = the
@@ -80,7 +85,7 @@
   export let onClose: () => void = () => {};
   export let onOpenChange: (open: boolean) => void = () => {};
 
-  // ----- Playback: Speed (the InlinePicker's option list) -----
+  // ----- Playback: Speed — FIX 4, segmented CHIP selection (no scroll list) -----
   $: speedOptions = playbackSpeeds.map((speed) => `${speed}x`);
   $: speedSelected = `${playbackRate}x`;
   function selectSpeed(value: string): void {
@@ -88,29 +93,28 @@
     if (Number.isFinite(numeric)) onPlaybackRate(numeric);
   }
 
-  // Subtitle group (Part 7 — Language/Size/Background are InlinePickers now)
+  // Subtitle group (FIX 3 — the Language row shows ONLY the clean language
+  // name and OPENS the subtitle sheet; no inline scroll list, no raw labels).
   $: subtitleOn = selectedSubtitle !== '';
-  $: subtitleLanguageOptions = ['Off', ...subtitles.map((track) => track.label ?? track.language ?? 'Track')];
-  $: subtitleLanguageSelected = selectedSubtitle ? (subtitles.find((track) => track.url === selectedSubtitle)?.label ?? subtitles.find((track) => track.url === selectedSubtitle)?.language ?? 'On') : 'Off';
+  $: selectedSubtitleTrack = selectedSubtitle ? subtitles.find((track) => track.url === selectedSubtitle) : null;
+  $: subtitleLanguageValue = subtitles.length === 0
+    ? (subtitleNotice || 'None')
+    : (selectedSubtitleTrack
+      ? (cleanSubtitleLanguageName(selectedSubtitleTrack) || SUBTITLE_LANGUAGE_FALLBACK)
+      : (subtitleOn ? SUBTITLE_LANGUAGE_FALLBACK : 'Off'));
   function toggleSubtitles(): void {
     if (subtitles.length === 0) return;
     if (subtitleOn) onSubtitle('');
     else onSubtitle(subtitles[0]?.url ?? '');
   }
-  function selectSubtitleLanguage(value: string): void {
-    if (value === 'Off') { onSubtitle(''); return; }
-    const idx = value === 'Off' ? -1 : subtitleLanguageOptions.indexOf(value) - 1;
-    const track = subtitles[idx];
-    if (track) onSubtitle(track.url);
-  }
   // Size: four honest steps inside the SANITIZED bounds (0.7–1.6).
+  // FIX 4 — segmented CHIP selection (no scroll list).
   const SIZE_STEPS: ReadonlyArray<{ value: number; label: string }> = [
     { value: 0.8, label: 'Small' },
     { value: 1, label: 'Medium' },
     { value: 1.3, label: 'Large' },
     { value: 1.6, label: 'XL' },
   ];
-  $: sizeOptions = SIZE_STEPS.map((step) => step.label);
   $: sizeSelected = SIZE_STEPS.find((step) => Math.abs(step.value - subtitlePrefs.sizeScale) < 0.001)?.label ?? `${Math.round(subtitlePrefs.sizeScale * 100)}%`;
   function selectSubtitleSize(label: string): void {
     const step = SIZE_STEPS.find((s) => s.label === label);
@@ -139,7 +143,7 @@
     if (track) onAudioTrack(track.id);
   }
 
-  // ----- Video: Scaling segmented + Aspect ratio cycle -----
+  // ----- Video: Scaling segmented + Aspect ratio — FIX 4, chips for both -----
   const displayOptions: ReadonlyArray<{ id: 'fit' | 'fill' | 'stretch'; label: string }> = [
     { id: 'fit', label: 'Fit' },
     { id: 'fill', label: 'Fill' },
@@ -151,7 +155,6 @@
     { id: '4/3', label: '4:3' },
     { id: '2.39/1', label: '2.39:1' },
   ];
-  $: aspectOptions = ASPECT_STEPS.map((step) => step.label);
   $: aspectSelected = ASPECT_STEPS.find((step) => step.id === aspectOverride)?.label ?? 'Original';
   function selectAspect(label: string): void {
     const step = ASPECT_STEPS.find((s) => s.label === label);
@@ -162,7 +165,15 @@
 <PlayerGlassSheet title="Settings" sub="player" placement="right" scrollBody {anchor} {closing} {onClose} {onOpenChange}>
   <div class="sgroup">
     <div class="sgroup-title">Playback</div>
-    <InlinePicker label="Speed" icon={Gauge} options={speedOptions} selected={speedSelected} onSelect={selectSpeed} />
+    <div class="srow static">
+      <span class="si"><Gauge size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+      <span class="sl">Speed</span>
+      <span class="seg seg-wrap" role="group" aria-label="Speed">
+        {#each speedOptions as option (option)}
+          <button type="button" aria-pressed={speedSelected === option} onclick={() => selectSpeed(option)}>{option}</button>
+        {/each}
+      </span>
+    </div>
   </div>
 
   <div class="sgroup">
@@ -177,9 +188,25 @@
       {/if}
     </button>
     {#if subtitles.length}
-      <InlinePicker label="Language" icon={Languages} options={subtitleLanguageOptions} selected={subtitleLanguageSelected} onSelect={selectSubtitleLanguage} />
+      <!-- FIX 3 — the Language row shows ONLY the clean language name and
+           opens the subtitle sheet (all available subtitles, grouped by
+           language). No inline scroll list of raw labels. -->
+      <button class="srow" type="button" aria-haspopup="dialog" aria-label={`Subtitle language: ${subtitleLanguageValue} — tap to choose`} onclick={onOpenSubtitleSheet}>
+        <span class="si"><Languages size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span class="sl">Language</span>
+        <span class="sv">{subtitleLanguageValue}</span>
+        <span class="chev" aria-hidden="true"><ChevronRight size={13} strokeWidth={2.2} /></span>
+      </button>
     {/if}
-    <InlinePicker label="Subtitle size" icon={Type} options={sizeOptions} selected={sizeSelected} onSelect={selectSubtitleSize} />
+    <div class="srow static">
+      <span class="si"><Type size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+      <span class="sl">Subtitle size</span>
+      <span class="seg seg-wrap" role="group" aria-label="Subtitle size">
+        {#each SIZE_STEPS as step (step.label)}
+          <button type="button" aria-pressed={sizeSelected === step.label} onclick={() => selectSubtitleSize(step.label)}>{step.label}</button>
+        {/each}
+      </span>
+    </div>
     <button class="srow" type="button" aria-label="Subtitle sync and style" onclick={onOpenAdvancedSubtitles}>
       <span class="si"><Settings2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
       <span class="sl">Sync &amp; style</span><span class="sv">More…</span>
@@ -197,7 +224,15 @@
         {/each}
       </span>
     </div>
-    <InlinePicker label="Aspect ratio" icon={Maximize2} options={aspectOptions} selected={aspectSelected} onSelect={selectAspect} />
+    <div class="srow static">
+      <span class="si"><Maximize2 size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+      <span class="sl">Aspect ratio</span>
+      <span class="seg seg-wrap" role="group" aria-label="Aspect ratio">
+        {#each ASPECT_STEPS as step (step.label)}
+          <button type="button" aria-pressed={aspectSelected === step.label} onclick={() => selectAspect(step.label)}>{step.label}</button>
+        {/each}
+      </span>
+    </div>
   </div>
 
   <div class="sgroup">
@@ -260,14 +295,25 @@
   .sl { font-size: 12.5px; font-weight: 550; }
   .sv { margin-left: auto; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 11px; color: var(--pg-ink-deep, #8b95a3); flex: 0 0 auto; }
   .srow-note { padding: 2px 9px 8px 36px; margin: 0; font-size: 10.5px; line-height: 1.45; color: var(--pg-ink-deep, #8b95a3); }
+  /* FIX 3 — the Language row's chevron (it opens the subtitle sheet). */
+  .chev { flex: 0 0 auto; color: var(--pg-ink-deep, #8b95a3); display: inline-flex; align-items: center; }
 
+  /* FIX 4 — every multi-option row uses the SAME segmented chip control the
+     Scaling row introduced. `.seg-wrap` rows (Speed / Subtitle size /
+     Aspect ratio) let the chips WRAP when the row does not fit. */
   .seg { display: flex; gap: 4px; margin-left: auto; background: rgba(12, 16, 24, 0.06); padding: 3px; border-radius: 9px; }
+  .seg-wrap { flex-wrap: wrap; max-width: 62%; justify-content: flex-end; }
   .seg button {
     border: 0; background: transparent; color: var(--pg-ink-dim, #5b6573); font: inherit;
     font-size: 11px; font-weight: 600; padding: 5px 9px; border-radius: 7px; cursor: pointer;
     transition: background 0.14s var(--pg-ease, ease-out), color 0.14s var(--pg-ease, ease-out);
   }
-  .seg button[aria-pressed='true'] { background: #fff; color: var(--pg-ink, #0e1218); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+  /* FIX 5 — the ACTIVE chip must ALWAYS use a DARK ink. `.theme-dark`
+     redefines --pg-ink to #f5f5f7 (near-white), which used to make the
+     white-on-white active chip ("Fill", "Dark") unreadable. The chip's
+     background is fixed #fff, so the ink is fixed dark #0e1218 — theme
+     independent. */
+  .seg button[aria-pressed='true'] { background: #fff; color: #0e1218; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
   .seg button:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 1px; }
 
   .switch { width: 36px; height: 21px; border-radius: 99px; background: rgba(12, 16, 24, 0.16); position: relative; margin-left: auto; transition: background 0.18s var(--pg-ease, ease-out); flex: 0 0 auto; }
