@@ -117,6 +117,79 @@ function cacheSet(key: string, text: string): void {
   remoteCache.set(key, { text, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
+/**
+ * 2026-12-26 — UPSTREAM IDENTITY + SAFE REDIRECT FOLLOW.
+ *
+ * The bare fetch (only an Accept header, `redirect: 'error'`) works for the
+ * Vidstream captions (img1.fodcyy.com → 200) but lmscript.xyz (the VidGrid
+ * subtitle host) REJECTS it — the track proxy answered 502 for every VidGrid
+ * track while the file itself is a valid WebVTT. Caption CDNs gate on the
+ * browser identity (User-Agent + the player's Referer/Origin).
+ */
+const CAPTION_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+/** Host suffix → the origin whose player requests the caption file. */
+const CAPTION_REFERER_BY_HOST: ReadonlyArray<{ suffix: string; origin: string }> = [
+  // VidGrid (yapgrid) subtitles: the yapgrid player requests them; lmscript.xyz
+  // 403s a fetch without that identity.
+  { suffix: 'lmscript.xyz', origin: 'https://yapgrid.com' }
+];
+
+function captionOriginFor(hostname: string): string {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  for (const entry of CAPTION_REFERER_BY_HOST) {
+    if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return entry.origin;
+  }
+  return `https://${host}`;
+}
+
+function captionHeadersFor(url: string): Record<string, string> {
+  let origin = '';
+  try { origin = captionOriginFor(new URL(url).hostname); } catch { origin = ''; }
+  const headers: Record<string, string> = {
+    accept: 'text/vtt,text/plain,*/*',
+    'user-agent': CAPTION_UA,
+    'accept-language': 'en-US,en;q=0.9'
+  };
+  if (origin) {
+    headers.referer = `${origin}/`;
+    headers.origin = origin;
+  }
+  return headers;
+}
+
+const MAX_REDIRECT_HOPS = 3;
+
+/** A host-only label for logs (never the full URL — it can carry tokens). */
+function captionHostOf(url: string): string {
+  try { return new URL(url).hostname; } catch { return 'invalid-url'; }
+}
+
+/**
+ * fetch() with a MANUAL, re-validated redirect follow: every hop must pass the
+ * same SSRF rules as the original URL (https, public DNS host, no userinfo) —
+ * a redirect can never smuggle a private/plain-http target in.
+ */
+async function fetchCaptionFollowingRedirects(startUrl: string, signal: AbortSignal): Promise<Response | null> {
+  let current = startUrl;
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+    const response = await fetch(current, {
+      signal,
+      redirect: 'manual',
+      headers: captionHeadersFor(current)
+    });
+    if (response.status < 300 || response.status >= 400) return response;
+    const location = response.headers.get('location');
+    if (!location) return response;
+    let next: string;
+    try { next = new URL(location, current).toString(); } catch { return null; }
+    if (subtitleTrackProxyPath(next) === null) return null;
+    current = next;
+  }
+  return null;
+}
+
 export type RemoteVttResult =
   | { ok: true; text: string }
   | { ok: false; status: 400 | 502 | 503 | 504 };
@@ -134,12 +207,16 @@ export async function fetchRemoteVttText(upstreamUrl: string): Promise<RemoteVtt
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), VTT_FETCH_TIMEOUT_MS);
   try {
-    const upstream = await fetch(upstreamUrl, {
-      signal: controller.signal,
-      redirect: 'error',
-      headers: { accept: 'text/vtt,text/plain,*/*' },
-    });
-    if (!upstream.ok) return { ok: false, status: 502 };
+    const upstream = await fetchCaptionFollowingRedirects(upstreamUrl, controller.signal);
+    if (!upstream || !upstream.ok) {
+      // 2026-12-26 — log the REAL upstream status (host only, never the URL):
+      // the VidGrid 502s were invisible before (403 vs 404 vs redirect).
+      console.warn('[subtitle-track-proxy] upstream fetch failed', {
+        host: captionHostOf(upstreamUrl),
+        status: upstream?.status ?? 0
+      });
+      return { ok: false, status: 502 };
+    }
     const contentType = (upstream.headers.get('content-type') ?? '').toLowerCase();
     const declaredLength = Number.parseInt(upstream.headers.get('content-length') ?? '', 10);
     if (Number.isFinite(declaredLength) && declaredLength > VTT_MAX_BYTES) return { ok: false, status: 502 };
@@ -167,7 +244,10 @@ export async function fetchRemoteVttText(upstreamUrl: string): Promise<RemoteVtt
     // Content gate: text/vtt by content-type, or the WEBVTT magic bytes in
     // the body itself. Everything else fails closed (never an open proxy).
     const isVtt = contentType.includes('text/vtt') || /^\uFEFF?\s*WEBVTT/i.test(text);
-    if (!isVtt) return { ok: false, status: 502 };
+    if (!isVtt) {
+      console.warn('[subtitle-track-proxy] upstream body is not WebVTT', { host: captionHostOf(upstreamUrl), contentType });
+      return { ok: false, status: 502 };
+    }
     cacheSet(upstreamUrl, text);
     return { ok: true, text };
   } catch (error) {
