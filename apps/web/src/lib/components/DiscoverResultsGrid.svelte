@@ -277,10 +277,12 @@
   function whyLine(item: MediaItem): string {
     const parts: string[] = [];
     // The item's OWN matching genres — only what the row actually has.
+    // FINAL POLISH C: the genre words render in their display case
+    // ("Comedy · Drama"), never lowercased.
     const itemGenres = new Set((item.genres ?? []).map((genre) => genre.toLowerCase()));
     for (const id of filter.genreIds) {
-      const name = genreLabel(id).toLowerCase();
-      if (itemGenres.has(name)) parts.push(name);
+      const name = genreLabel(id);
+      if (itemGenres.has(name.toLowerCase())) parts.push(name);
     }
     // Matched tag labels — only when the row genuinely carries them
     // (list rows carry no TMDB keyword data, so this is usually
@@ -289,7 +291,7 @@
       const itemTags = new Set(item.tags.map((tag) => tag.toLowerCase()));
       for (const id of filter.keywordIds) {
         const tag = DISCOVER_TAG_BY_ID.get(id);
-        if (tag && (itemTags.has(tag.name) || itemTags.has(tag.label.toLowerCase()))) parts.push(tag.label.toLowerCase());
+        if (tag && (itemTags.has(tag.name) || itemTags.has(tag.label.toLowerCase()))) parts.push(tag.label);
       }
     }
     if (parts.length > 0) return parts.slice(0, 3).join(' · ');
@@ -303,18 +305,12 @@
 </script>
 
 <div class="dgrid">
-  <!-- P4 — the not-interested feedback line: only while N > 0. Undo
-       clears the device-local list and every hidden title returns. -->
-  {#if hiddenIds.length > 0}
-    <div class="dgrid-hidden" role="status">
-      <span>Hidden {hiddenIds.length} {hiddenIds.length === 1 ? 'title' : 'titles'}</span>
-      <button class="dgrid-undo" type="button" onclick={undoHidden}>
-        <Undo2 size={12} aria-hidden="true" /> <span>Undo</span>
-      </button>
-    </div>
-  {/if}
+  <!-- FINAL POLISH A2 — ONE compact results header line: the count +
+       the summary / preset / vibe phrase, the Hidden N · Undo chip and
+       the sort control share the same header row (wrapping on narrow
+       screens, never overflowing at 360px). -->
   <div class="dgrid-head">
-    <div class="dgrid-copy">
+    <div class="dgrid-line">
       {#if upstreamError && items.length === 0}
         <h2 class="dgrid-title">Results unavailable</h2>
       {:else}
@@ -323,14 +319,24 @@
       {#if vibePhrase}
         <!-- P3 — the vibe header: the phrase + the understood summary
              ("dark thriller under 2 hours" — Thriller · ≤ 120 min). -->
-        <p class="dgrid-preset"><strong>“{vibePhrase}”</strong>{vibeSummary ? ` — ${vibeSummary}` : ''}</p>
+        <p class="dgrid-sub"><strong>“{vibePhrase}”</strong>{vibeSummary ? ` — ${vibeSummary}` : ''}</p>
       {:else if presetTitle}
         <!-- P2 — the mood/collection header: "Chilling — slow-burn
-             horror and thrillers". The expanded chip summary stays in
-             the filter bar's chip row right below. -->
-        <p class="dgrid-preset"><strong>{presetTitle}</strong>{presetBlurb ? ` — ${presetBlurb}` : ''}</p>
+             horror and thrillers". -->
+        <p class="dgrid-sub"><strong>{presetTitle}</strong>{presetBlurb ? ` — ${presetBlurb}` : ''}</p>
       {:else if summary}
-        <p class="dgrid-summary">{summary}</p>
+        <p class="dgrid-sub">{summary}</p>
+      {/if}
+      {#if hiddenIds.length > 0}
+        <!-- P4 — the not-interested feedback chip lives IN the header
+             line now: "Hidden N · Undo". Undo clears the device-local
+             list and every hidden title returns. -->
+        <div class="dgrid-hidden" role="status">
+          <span>Hidden {hiddenIds.length} {hiddenIds.length === 1 ? 'title' : 'titles'}</span>
+          <button class="dgrid-undo" type="button" onclick={undoHidden}>
+            <Undo2 size={12} aria-hidden="true" /> <span>Undo</span>
+          </button>
+        </div>
       {/if}
     </div>
     <label class="dgrid-sort">
@@ -396,40 +402,62 @@
 
 <style>
   .dgrid {
-    display: flex; flex-direction: column; gap: 14px;
+    display: flex; flex-direction: column; gap: 12px;
     /* The same gutter every DiscoverSection rail owns — the grid aligns
        with the filter bar above it and the rails it replaces. */
     padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px));
+    margin-top: 2px;
   }
-  .dgrid-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-  .dgrid-copy { min-width: 0; }
-  .dgrid-title { margin: 0; font-size: 1.02rem; font-weight: 800; letter-spacing: -0.01em; }
-  /* P4 — the "Hidden N titles · Undo" feedback line. */
+  /* FINAL POLISH A2 — the merged header line: title + summary + Hidden
+     chip on one wrapping row, sort pinned right. */
+  .dgrid-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .dgrid-line {
+    display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+    flex: 1 1 auto; min-width: 0;
+  }
+  .dgrid-title { margin: 0; font-size: 0.98rem; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+  .dgrid-sub { margin: 0; font-size: 0.64rem; color: var(--color-text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dgrid-sub strong { color: var(--color-text); font-weight: 700; }
+  /* P4 — the "Hidden N · Undo" chip rides the header line. */
   .dgrid-hidden {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 7px 12px;
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 3px 8px;
     border: 1px dashed var(--color-border);
-    border-radius: 10px;
+    border-radius: 999px;
     color: var(--color-text-muted);
-    font-size: .66rem;
+    font-size: .62rem;
+    white-space: nowrap;
   }
-  .dgrid-hidden-empty { border-style: solid; }
   .dgrid-undo {
-    display: inline-flex; align-items: center; gap: 5px;
-    border: 0; background: transparent; padding: 4px 6px;
+    display: inline-flex; align-items: center; gap: 4px;
+    border: 0; background: transparent; padding: 2px 3px;
     border-radius: 8px;
-    color: var(--color-warning);
-    font-size: .66rem; font-weight: 800; cursor: pointer;
+    color: var(--color-text);
+    font-size: .62rem; font-weight: 800; cursor: pointer;
   }
+  .dgrid-undo:hover { color: var(--color-primary); }
   .dgrid-undo:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
-  .dgrid-summary { margin: 3px 0 0; font-size: 0.64rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dgrid-preset { margin: 3px 0 0; font-size: 0.74rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dgrid-preset strong { color: var(--color-text); font-weight: 700; }
+  /* The full-width variant — every loaded title hidden on this device
+     (a body state, not the header chip). */
+  .dgrid-hidden-empty {
+    width: 100%;
+    justify-content: space-between;
+    padding: 7px 12px;
+    border-radius: 10px;
+    border-style: solid;
+    font-size: .66rem;
+    white-space: normal;
+  }
+  .dgrid-sort { margin-left: auto; }
   .dgrid-sort select {
     appearance: none;
+    height: 30px;
     border: 1px solid var(--color-border-strong);
     border-radius: 10px;
-    padding: 7px 10px;
+    padding: 0 10px;
     background: var(--color-surface-raised);
     color: var(--color-text);
     font-size: 0.7rem;
@@ -452,7 +480,10 @@
     margin: 0; padding: 0 2px;
     font-size: 0.6rem;
     font-family: ui-monospace, monospace;
-    color: var(--color-warning);
+    /* FINAL POLISH B — the why-line carries the app's white accent
+       (was amber), C: the genre words keep their display case. */
+    color: var(--color-primary);
+    opacity: .82;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .dgrid-error {

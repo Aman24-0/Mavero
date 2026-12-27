@@ -33,8 +33,8 @@
   // Discover redesign P2 — the discovery layer on the default view:
   // mood chips row + collection rails + Hidden gems rail (same URL
   // state).
-  // Discover redesign P3 — the AI vibe box (the amber card ABOVE the
-  // mood chips): a phrase becomes the SAME filter state through the
+  // Discover redesign P3 — the AI vibe box (the compact one-line card
+  // ABOVE the mood chips): a phrase becomes the SAME filter state through the
   // /api/discover/vibe endpoint (OpenRouter + offline parser fallback)
   // and is applied through the SAME URL state; the session (phrase +
   // understood chips) lives with the page so the grid header can show
@@ -232,7 +232,7 @@
     };
   }
 
-  const FAMILIES: SectionFamily[] = [
+  const CORE_FAMILIES: SectionFamily[] = [
     {
       key: 'theatre',
       title: 'Running in theatre 🎥',
@@ -276,7 +276,15 @@
         series: { section: 'top-rated-series' },
         anime: { section: 'top-rated-anime' }
       }
-    },
+    }
+  ];
+
+  // FINAL POLISH D — the genre families are a SEPARATE list: the visual
+  // order on the default view is core rails (theatre → new-ott →
+  // popular → top-rated) → COLLECTION rails + Hidden gems → genre
+  // families → Adult Shows. (The batch fetch tiers are fetch-priority
+  // only — the server dedup order is unchanged.)
+  const GENRE_FAMILIES: SectionFamily[] = [
     genreFamily('action', 'Action'),
     genreFamily('adventure', 'Adventure'),
     genreFamily('comedy', 'Comedy'),
@@ -1202,13 +1210,14 @@
          ============================================================ -->
     {#if !IS_WGT_BUILD}
       <!-- ============================================================
-           Discover redesign P3 — AI VIBE BOX (the amber card at the
-           top of the body, ABOVE the mood chips). A phrase becomes the
-           SAME filter state (OpenRouter LLM → offline parser fallback,
-           both server-side; the client re-parses offline only as the
-           last resort) and is applied through the SAME URL state — the
-           results grid shows with the phrase as its header. The
-           "I understood" chips edit the filter like the normal chips.
+           Discover redesign P3 — AI VIBE BOX (the compact one-line
+           card at the top of the body, ABOVE the mood chips). A phrase
+           becomes the SAME filter state (OpenRouter LLM → offline
+           parser fallback, both server-side; the client re-parses
+           offline only as the last resort) and is applied through the
+           SAME URL state — the results grid shows with the phrase as
+           its header. The "I understood" chips edit the filter like
+           the normal chips.
            ============================================================ -->
       <DiscoverVibeBox
         session={vibeSession}
@@ -1251,7 +1260,6 @@
       />
     {:else if hasCatalog}
       {#if localContinue.length}<ContentRail title="Continue watching" items={localContinue} href="/library?status=watching" compact />{/if}
-
       <!-- ============================================================
            Discover redesign P4 — PERSONAL RAILS (right after Continue
            watching, before the generic rails; each skips SILENTLY when
@@ -1288,18 +1296,22 @@
 
       <!-- ============================================================
            Discover V2 — data-driven section list (MAV-20 Phase B:
-           consolidated chip FAMILIES).
+           consolidated chip FAMILIES). FINAL POLISH D — the visual
+           order is: CORE rails (theatre → new-ott → popular →
+           top-rated) → COLLECTION rails + Hidden gems → GENRE families
+           → Adult Shows. ONE snippet renders a family so both loops
+           share the exact same markup.
            Each family renders ONE DiscoverSection with Movie / TV Shows /
            Anime chips; the component is RE-KEYED on chip switch so the
            new variant mounts with fresh state (no items/pagination/
            loading/error leakage). Each section owns its own independent
            filter state (language, provider, page, items, loading,
-           error). Show more appends as an inline terminal card;
-           language switch replaces; sections never interfere with each
-           other. No fixtures are used as successful results — a failed
+           error). Pagination is the E3 sentinel auto-append; language
+           switch replaces; sections never interfere with each other.
+           No fixtures are used as successful results — a failed
            upstream query renders the section as empty/unavailable.
            ============================================================ -->
-      {#each FAMILIES as fam (fam.key)}
+      {#snippet railFamily(fam: SectionFamily)}
         {#key `${fam.key}:${selectedTypeFor(fam)}`}
           {@const variantType = selectedTypeFor(fam)}
           {@const variant = fam.variants[variantType]}
@@ -1322,14 +1334,19 @@
             batchStatus={batchStatusFor(variant)}
           />
         {/key}
+      {/snippet}
+      {#each CORE_FAMILIES as fam (fam.key)}
+        {@render railFamily(fam)}
       {/each}
       <!-- ============================================================
-           Discover redesign P2 — COLLECTION RAILS + HIDDEN GEMS (the
-           discovery layer, between the existing rails and the Adult
-           section). Each is a normal horizontal rail (title + "View
-           all →") whose items are the collection filter's page 1 from
-           the SAME /api/discover/filter module (rail=1); "View all"
-           applies the collection to the grid through the SAME URL
+           Discover redesign P2 + FINAL POLISH D — COLLECTION RAILS +
+           HIDDEN GEMS moved UP: they sit between the Top Rated rail
+           and the genre families (the owner-audited order: the
+           discovery layer is reachable, the page is not 27 rails of
+           unrelated stuff). Each is a normal horizontal rail (title +
+           "View all →") whose items are the collection filter's page 1
+           from the SAME /api/discover/filter module (rail=1); "View
+           all" applies the collection to the grid through the SAME URL
            state (?collection=<id>). Rails load lazily (fetch near the
            viewport), render a skeleton while loading and skip
            silently when empty. None duplicates an existing rail —
@@ -1351,6 +1368,11 @@
           query={HIDDEN_GEMS_RAIL_QUERY}
         />
       {/if}
+      <!-- FINAL POLISH D — the 9 genre families render AFTER the
+           collection rails (the audited order). -->
+      {#each GENRE_FAMILIES as fam (fam.key)}
+        {@render railFamily(fam)}
+      {/each}
       <!-- Phase 8: Indian Adult Shows — the LAST content rail before the
            footer, now backed by the Phase 7 dedicated Adult Discover API.
            Only rendered when the server says adult access is allowed (the
@@ -1418,11 +1440,13 @@
      opens it through the client store with the tapped item. -->
 <DiscoverCardActions onApplyMoreLikeThis={handleMoreLikeThis} />
 
-<!-- Discover redesign P4 — SURPRISE ME (the amber floating pill above
-     the bottom nav; bottom-left so the ScrollToTop FAB keeps its
-     bottom-right spot). Resolves ONE random title from the ACTIVE
-     filter / the Picked-for-you pool / a popular page — never a
-     not-interested item — and navigates to its detail page. -->
+<!-- Discover redesign P4 — SURPRISE ME (the floating pill above the
+     bottom nav; bottom-left so the ScrollToTop FAB keeps its
+     bottom-right spot; the Discover body carries matching bottom
+     clearance so the last rail never sits under either). Resolves ONE
+     random title from the ACTIVE filter / the Picked-for-you pool / a
+     popular page — never a not-interested item — and opens the E4
+     compact bottom sheet (never navigates automatically). -->
 {#if !IS_WGT_BUILD}
   <DiscoverSurpriseButton {filter} {filterActive} pickedForYouQuery={pickedRailQuery} />
 {/if}
@@ -1531,14 +1555,26 @@
   .hero-fallback { min-height: 50vh; background: var(--color-bg); }
 
   /* === BODY === */
-  .discover-body { padding: 0 0 40px; }
+  /* FINAL POLISH C — the Discover body carries ENOUGH BOTTOM CLEARANCE
+     that the last rail's cards never sit under the floating Surprise
+     pill (bottom-left) or the ScrollToTop FAB (bottom-right): both sit
+     ~96px above the viewport floor on mobile, so the body reserves
+     ~160px; desktop (pill at ~28px) reserves ~104px. */
+  .discover-body { padding: 0 0 168px; }
 
-  /* Discover redesign P1 — breathing room between the filter bar and
-     the content it controls (rails or results grid). */
-  .discover-body > :global(.dfb) { margin-bottom: 14px; }
-  .discover-body > :global(.dgrid) { margin-top: 4px; }
+  /* FINAL POLISH A2 — the top-stack blocks own their own compact
+     rhythm (the vibe box, mood chips and filter bar carry their own
+     10–12px bottom margins); no extra page-level spacing. */
+  .discover-body > :global(.dgrid) { margin-top: 2px; }
 
-  .catalog-warning { margin: 16px var(--d-gutter) 0; padding: 10px 12px; border: 1px solid rgba(255,194,71,.3); border-radius: var(--radius-sm); color: var(--color-warning); font-size: .7rem; }
+  /* FINAL POLISH B — the catalog warning is neutral (the amber warning
+     color is gone from Discover). */
+  .catalog-warning { margin: 14px var(--d-gutter) 0; padding: 10px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); color: var(--color-text-muted); font-size: .7rem; }
+
+  /* Desktop clearance — the floating pill sits at the corner height. */
+  @media (min-width: 641px) {
+    .discover-body { padding-bottom: 104px; }
+  }
 
   /* Tablet hero — slightly shorter than desktop, more compact copy. */
   @media (max-width: 900px) {

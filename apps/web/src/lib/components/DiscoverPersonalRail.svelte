@@ -157,6 +157,7 @@
 <!-- items === [] (or the fetch failed): skip silently. -->
 
 <style>
+  /* FINAL POLISH C — the same vertical rhythm as every other rail. */
   .dprl { margin-top: clamp(28px, 4vw, 46px); }
   .dprl-head {
     padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px));

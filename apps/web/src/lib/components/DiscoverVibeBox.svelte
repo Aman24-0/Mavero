@@ -1,8 +1,14 @@
 <script lang="ts">
   // ============================================================
-  // Discover redesign P3 — the AI VIBE BOX (the amber card at the top
-  // of the Discover body, ABOVE the mood chips; the mockup's "AI PICK ·
-  // natural language" card).
+  // Discover redesign P3 — the AI VIBE BOX (FINAL POLISH A1: a COMPACT
+  // one-line box at the top of the Discover body, above the mood chips).
+  //
+  // No eyebrow, no heading — just the input (placeholder "What do you
+  // feel like watching?") + [Ask] on one row. The 5 example chips are
+  // HIDDEN by default and appear only while the input is focused (CSS
+  // :focus-within) — they hide again on blur; after a successful ask
+  // the "I understood" row replaces them. The compact card uses the
+  // app's white accent tokens (no amber).
   //
   // One-line phrase + [Ask] → POST /api/discover/vibe → the returned
   // DiscoverFilterState is applied through the SAME URL state as the
@@ -130,15 +136,16 @@
 </script>
 
 <section class="dvb" aria-label="AI vibe search">
-  <div class="dvb-eyebrow">AI PICK · natural language</div>
-  <h2 class="dvb-title">What do you feel like watching?</h2>
+  <!-- FINAL POLISH A1 — compact one-line box: input + [Ask], no
+       eyebrow/heading. The example chips live in the DOM only while no
+       session is active and are revealed by :focus-within alone. -->
   <form class="dvb-form" onsubmit={submit}>
     <input
       class="dvb-input"
       type="text"
       bind:value={draft}
       maxlength={160}
-      placeholder={'"dark thriller under 2 hours"'}
+      placeholder="What do you feel like watching?"
       aria-label="Describe what you feel like watching"
       enterkeyhint="search"
     />
@@ -182,37 +189,28 @@
 </section>
 
 <style>
+  /* FINAL POLISH A1 + B — the compact one-line card: the padding and
+     radius shrink to match the input row, and the accent is the app's
+     white primary (never amber). The example chips are hidden until
+     the box gains focus (:focus-within) and hide again on blur. */
   .dvb {
-    margin: 0 var(--d-gutter, clamp(16px, 5vw, 48px)) 14px;
-    padding: 14px 16px 13px;
-    border: 1px solid rgba(245, 165, 36, 0.32);
-    border-radius: 14px;
-    background: rgba(245, 165, 36, 0.06);
-  }
-  .dvb-eyebrow {
-    font-size: 0.58rem;
-    font-weight: 800;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--color-warning);
-  }
-  .dvb-title {
-    margin: 4px 0 10px;
-    font-size: 1.02rem;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    color: var(--color-text);
+    margin: 0 var(--d-gutter, clamp(16px, 5vw, 48px)) 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 12px;
+    background: var(--color-primary-soft);
   }
   .dvb-form { display: flex; gap: 8px; min-width: 0; }
   .dvb-input {
     flex: 1 1 auto;
     min-width: 0;
-    padding: 9px 12px;
+    height: 34px;
+    padding: 0 12px;
     border: 1px solid var(--color-border-strong);
     border-radius: 10px;
     background: var(--color-surface-raised);
     color: var(--color-text);
-    font-size: 0.82rem;
+    font-size: 0.78rem;
   }
   .dvb-input::placeholder { color: var(--color-text-deep); }
   .dvb-input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
@@ -222,24 +220,30 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 9px 16px;
-    border: 1px solid var(--color-warning);
+    height: 34px;
+    padding: 0 16px;
+    border: 1px solid var(--color-primary);
     border-radius: 10px;
-    background: rgba(245, 165, 36, 0.16);
-    color: var(--color-warning);
-    font-size: 0.78rem;
+    background: var(--color-primary);
+    color: #050708;
+    font-size: 0.74rem;
     font-weight: 800;
     cursor: pointer;
-    transition: background var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
+    transition: filter var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
   }
-  .dvb-ask:hover { background: rgba(245, 165, 36, 0.26); }
+  .dvb-ask:hover { filter: brightness(1.06); }
   .dvb-ask:disabled { opacity: 0.55; cursor: default; }
   .dvb-spin { animation: dvb-rotate 0.9s linear infinite; }
   @keyframes dvb-rotate { to { transform: rotate(360deg); } }
+  /* A1 — example chips: hidden by default, revealed ONLY while the
+     box holds focus (:focus-within); blur hides them again; a
+     successful ask swaps them for the "I understood" row. */
   .dvb-examples {
-    display: flex; flex-wrap: wrap; gap: 6px;
-    margin-top: 10px;
+    display: none;
+    flex-wrap: wrap; gap: 6px;
+    margin-top: 8px;
   }
+  .dvb:focus-within .dvb-examples { display: flex; }
   .dvb-example {
     padding: 5px 10px;
     border: 1px solid var(--color-border);
@@ -251,10 +255,10 @@
     cursor: pointer;
     transition: border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
   }
-  .dvb-example:hover { border-color: var(--color-warning); color: var(--color-text); }
+  .dvb-example:hover { border-color: var(--color-primary-border); color: var(--color-text); }
   .dvb-understood {
     display: flex; align-items: baseline; gap: 8px;
-    margin-top: 11px;
+    margin-top: 9px;
     min-width: 0;
   }
   .dvb-understood-label {
@@ -269,19 +273,19 @@
   .dvb-token {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 4px 9px;
-    border: 1px solid rgba(245, 165, 36, 0.4);
+    border: 1px solid var(--color-primary-border);
     border-radius: 999px;
-    background: rgba(245, 165, 36, 0.1);
-    color: var(--color-warning);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--color-text);
     font-size: 0.68rem;
     font-weight: 700;
     white-space: nowrap;
     cursor: pointer;
   }
-  .dvb-token:hover { border-color: var(--color-warning); }
+  .dvb-token:hover { border-color: var(--color-primary); }
   .dvb-empty {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    margin-top: 10px;
+    margin-top: 8px;
     font-size: 0.72rem;
     color: var(--color-text-muted);
   }
@@ -296,7 +300,7 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .dvb-empty-btn:hover { border-color: var(--color-warning); color: var(--color-warning); }
+  .dvb-empty-btn:hover { border-color: var(--color-primary-border); color: var(--color-text); }
   @media (prefers-reduced-motion: reduce) {
     .dvb-spin { animation: none; }
     .dvb-ask, .dvb-example { transition: none; }

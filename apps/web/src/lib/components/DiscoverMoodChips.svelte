@@ -49,31 +49,39 @@
 </div>
 
 <style>
+  /* FINAL POLISH A2 + B — one slim horizontal row (no second line) on
+     the SAME gutter as the filter bar and the rails; the pill height
+     matches the filter bar controls (34px) so the top block reads as
+     ONE rhythm. Active pill: the app's white accent (soft fill + white
+     border, never amber). */
   .dmc-row {
     display: flex; gap: 8px;
     overflow-x: auto; scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
     /* The same gutter the filter bar below and the rails own. */
     padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px)) 2px;
+    margin-bottom: 10px;
   }
   .dmc-row::-webkit-scrollbar { display: none; }
   .dmc-pill {
     flex: 0 0 auto;
-    padding: 8px 14px;
+    display: inline-flex; align-items: center;
+    height: 34px;
+    padding: 0 14px;
     border-radius: 999px;
     border: 1px solid var(--color-border);
     background: var(--color-surface-raised);
     color: var(--color-text-muted);
-    font-size: 0.76rem; font-weight: 600;
+    font-size: 0.74rem; font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
     transition: border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
   }
   .dmc-pill:hover { border-color: var(--color-border-strong); color: var(--color-text); }
   .dmc-pill.on {
-    border-color: var(--color-warning);
-    background: rgba(245, 165, 36, 0.13);
-    color: var(--color-warning);
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+    color: var(--color-text);
     font-weight: 700;
   }
   .dmc-pill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }

@@ -22,8 +22,8 @@
   // count the grid already reported is reused (no extra request).
   //
   // Mobile-first: the chips wrap, the sheet scrolls, nothing
-  // overflows at 360px. Include chips render amber, exclude chips
-  // red strikethrough (the mockup's 3-state contract).
+  // overflows at 360px. Include chips carry the app's white accent,
+  // exclude chips red strikethrough (the mockup's 3-state contract).
   // ============================================================
   import { X } from 'lucide-svelte';
   import { haptic } from '$lib/client/haptics';
@@ -503,9 +503,11 @@
     cursor: pointer;
   }
   .dfsheet-chip.on {
-    border-color: var(--color-warning);
-    color: var(--color-warning);
-    background: rgba(245, 165, 36, 0.13);
+    /* FINAL POLISH B — include state: the app's white accent (danger
+       stays ONLY on the exclude state below). */
+    border-color: var(--color-primary);
+    color: var(--color-text);
+    background: var(--color-primary-soft);
     font-weight: 700;
   }
   .dfsheet-chip.no {
@@ -552,11 +554,13 @@
   .dfsheet-apply {
     flex: 1 1 auto;
     border: 0; border-radius: 12px; padding: 12px;
-    background: var(--color-warning);
-    color: #1a1205;
+    /* FINAL POLISH B — the app's primary action (white, dark text). */
+    background: var(--color-primary);
+    color: #050708;
     font-weight: 800; font-size: 0.78rem;
     cursor: pointer;
   }
+  .dfsheet-apply:hover { filter: brightness(1.05); }
   @media (max-width: 420px) {
     .dfsheet-lab em { max-width: 55%; }
   }

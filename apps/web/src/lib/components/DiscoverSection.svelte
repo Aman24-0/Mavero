@@ -869,7 +869,9 @@
 
 <style>
   .discover-section {
-    margin-top: 36px;
+    /* FINAL POLISH C — the SAME vertical rhythm as every ContentRail
+       section on the page (one scale across all Discover blocks). */
+    margin-top: clamp(28px, 4vw, 46px);
     padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px));
   }
   .section-head {
@@ -896,35 +898,36 @@
   }
 
   /* MAV-20 Phase B — compact content-type chips beside the title.
-     Active chip: filled with the dynamic accent theme (the same
-     --color-primary token every Mavero control uses); inactive chips:
-     quiet bordered pills. Real buttons — keyboard focusable, visible
-     focus ring, aria-pressed state. */
+     FINAL POLISH A3 — these per-family chips are clearly SECONDARY to
+     the global All/Movies/Shows/Anime tabs: smaller, muted, and the
+     active chip is a SOFT highlight (no filled white pill — the global
+     tabs stay the primary control). Real buttons — keyboard focusable,
+     visible focus ring, aria-pressed state. */
   .type-chips {
-    display: inline-flex; align-items: center; gap: 5px;
+    display: inline-flex; align-items: center; gap: 4px;
     flex-shrink: 0;
   }
   .type-chip {
     display: inline-flex; align-items: center;
-    min-height: 26px;
-    padding: 0 11px;
-    border: 1px solid rgba(255, 255, 255, .14);
+    min-height: 24px;
+    padding: 0 9px;
+    border: 1px solid rgba(255, 255, 255, .1);
     border-radius: 999px;
     color: var(--muted, #969696);
-    background: rgba(255, 255, 255, .03);
+    background: transparent;
     font: inherit;
-    font-size: .64rem; font-weight: 700;
+    font-size: .6rem; font-weight: 600;
     letter-spacing: .02em;
     cursor: pointer;
     transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
   }
-  .type-chip:hover { color: var(--ink, #f5f5f5); background: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .26); }
+  .type-chip:hover { color: var(--ink, #f5f5f5); background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .2); }
   .type-chip:focus-visible { outline: 2px solid var(--color-focus, #f5f5f5); outline-offset: 1px; }
   .type-chip.active {
-    color: #050708;
-    background: var(--color-primary, #ffffff);
-    border-color: var(--color-primary, #ffffff);
-    box-shadow: 0 0 14px rgba(255, 255, 255, .22);
+    color: var(--color-text, #f5f5f5);
+    background: var(--color-primary-soft, rgba(255, 255, 255, .08));
+    border-color: var(--color-primary-border, rgba(255, 255, 255, .2));
+    font-weight: 700;
   }
 
   .section-link {
@@ -1020,23 +1023,24 @@
     color: var(--muted, #777);
     font-size: .74rem;
   }
-  .section-error { color: #ffb020; flex-direction: column; gap: 12px; }
-  /* Phase 2-L: retry button — same visual language as Show-more. */
+  .section-error { color: var(--color-text-muted, #777); flex-direction: column; gap: 12px; }
+  /* Phase 2-L: retry button — FINAL POLISH B: neutral accent styling
+     (amber is gone from Discover; danger stays only on exclude). */
   .retry-btn {
     display: inline-flex; align-items: center; gap: 6px;
     min-height: 34px;
     padding: 0 16px;
-    border: 1px solid rgba(255,176,32,.4);
+    border: 1px solid var(--color-border-strong, rgba(255, 255, 255, .18));
     border-radius: 999px;
-    color: #ffb020;
-    background: rgba(255,176,32,.08);
+    color: var(--color-text, #f5f5f5);
+    background: var(--color-primary-soft, rgba(255, 255, 255, .08));
     font: inherit;
     font-size: .7rem; font-weight: 700;
     cursor: pointer;
     transition: background 180ms ease, border-color 180ms ease;
   }
-  .retry-btn:hover:not(:disabled) { background: rgba(255,176,32,.16); border-color: rgba(255,176,32,.6); }
-  .retry-btn:focus-visible { outline: 2px solid #ffb020; outline-offset: 1px; }
+  .retry-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .3); }
+  .retry-btn:focus-visible { outline: 2px solid var(--color-focus, #f5f5f5); outline-offset: 1px; }
   .retry-btn:disabled { opacity: .5; cursor: not-allowed; }
   .retry-btn :global(svg) { animation: spin 1s linear infinite; }
   /* Phase 2-H: skeleton rail uses the same grid as the populated rail so
@@ -1047,7 +1051,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 640px) {
-    .discover-section { margin-top: 26px; }
+    .discover-section { margin-top: 24px; }
     .section-head { gap: 8px; }
     .section-title { font-size: 1.05rem; }
     .rail { grid-auto-columns: 40vw; gap: 10px; }

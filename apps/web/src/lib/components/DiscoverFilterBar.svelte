@@ -103,33 +103,41 @@
 </div>
 
 <style>
+  /* FINAL POLISH A2 + B — the filter bar keeps [Filters (N)] + the
+     All | Movies | Shows | Anime tabs on ONE row; the active-filter
+     chip row sits directly below (no headings). One height scale: the
+     Filters button, the tabs and the mood pills above all sit at 34px
+     (secondary controls elsewhere run smaller). The accent is the
+     app's white primary — never amber; danger stays ONLY on the
+     exclude chips. */
   .dfb {
-    display: flex; flex-direction: column; gap: 9px;
+    display: flex; flex-direction: column; gap: 8px;
     /* The same gutter every DiscoverSection rail owns — the bar and the
        grid align with the rails they sit above / replace. */
     padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px));
+    margin-bottom: 12px;
   }
   .dfb-bar { display: flex; align-items: center; gap: 8px; }
   .dfb-open {
     flex: none;
     display: inline-flex; align-items: center; gap: 7px;
-    padding: 9px 13px; border-radius: 12px;
+    height: 34px; padding: 0 13px; border-radius: 12px;
     border: 1px solid var(--color-border-strong);
     background: var(--color-surface-raised);
     color: var(--color-text);
-    font-size: 0.78rem; font-weight: 700;
+    font-size: 0.76rem; font-weight: 700;
     cursor: pointer;
   }
-  .dfb-open :global(svg) { color: var(--color-warning); }
+  .dfb-open :global(svg) { color: var(--color-text-muted); }
   .dfb-count {
     min-width: 18px; text-align: center;
-    font-size: 0.6rem; font-weight: 700;
-    background: var(--color-warning); color: #1a1205;
-    border-radius: 999px; padding: 1px 6px;
+    font-size: 0.6rem; font-weight: 800;
+    background: var(--color-primary); color: #050708;
+    border-radius: 999px; padding: 2px 6px;
   }
   .dfb-tabs { display: flex; gap: 6px; margin-left: auto; }
   .dfb-tab {
-    padding: 7px 11px; border-radius: 10px;
+    height: 34px; padding: 0 12px; border-radius: 10px;
     border: 1px solid var(--color-border);
     background: transparent;
     color: var(--color-text-muted);
@@ -146,9 +154,9 @@
     display: inline-flex; align-items: center; gap: 5px;
     font-size: 0.64rem; padding: 5px 9px;
     border-radius: 999px;
-    border: 1px solid var(--color-warning);
-    background: rgba(245, 165, 36, 0.13);
-    color: var(--color-warning);
+    border: 1px solid var(--color-primary-border);
+    background: var(--color-primary-soft);
+    color: var(--color-text);
     cursor: pointer;
   }
   .dfb-chip.exclude {
@@ -170,7 +178,7 @@
     /* Nothing overflows at 360px: tabs shrink to the four labels and
        the Filters button drops its label text (icon + badge remain). */
     .dfb-open span:not(.dfb-count) { display: none; }
-    .dfb-open { padding: 9px 11px; }
-    .dfb-tab { padding: 7px 9px; }
+    .dfb-open { padding: 0 11px; }
+    .dfb-tab { padding: 0 9px; }
   }
 </style>

@@ -177,19 +177,22 @@
 
   .dd-trigger {
     display: inline-flex; align-items: center; gap: 6px;
-    min-height: 30px;
-    padding: 0 10px 0 12px;
-    border: 1px solid rgba(255,255,255,.12);
+    /* FINAL POLISH A3 — the per-section dropdowns (All OTT, language)
+       are SECONDARY controls beside the rail title: compact + muted so
+       they never compete with the global All/Movies/Shows/Anime tabs. */
+    min-height: 28px;
+    padding: 0 9px 0 11px;
+    border: 1px solid rgba(255,255,255,.1);
     border-radius: 999px;
     color: #b7b7bd;
-    background: rgba(255,255,255,.04);
+    background: transparent;
     font: inherit;
-    font-size: .68rem; font-weight: 700;
+    font-size: .66rem; font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
     transition: color 180ms cubic-bezier(.22,1,.36,1), border-color 180ms cubic-bezier(.22,1,.36,1), background 180ms cubic-bezier(.22,1,.36,1);
   }
-  .dd-trigger:hover { color: #f5f5f5; border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.07); }
+  .dd-trigger:hover { color: #f5f5f5; border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.05); }
   .dd-trigger:focus-visible { outline: 2px solid #f5f5f5; outline-offset: 1px; }
   .dd-trigger[aria-expanded="true"] { color: #f5f5f5; border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.08); }
   .dd-label { overflow: hidden; text-overflow: ellipsis; max-width: 140px; }

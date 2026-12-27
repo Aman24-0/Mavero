@@ -562,7 +562,8 @@
      small "18+" badge so the Adult surface is clearly distinguishable from
      normal catalog surfaces without redesigning anything. */
   .adult-discover-section {
-    margin-top: 36px;
+    /* FINAL POLISH C — the same vertical rhythm as every other rail. */
+    margin-top: clamp(28px, 4vw, 46px);
     padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px));
   }
   /* ONE responsive header row at every width: the heading (left, ellipsis-
@@ -699,7 +700,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 640px) {
-    .adult-discover-section { margin-top: 28px; }
+    .adult-discover-section { margin-top: 24px; }
     .section-head { gap: 8px; }
     .section-title { font-size: 1.05rem; }
     .rail { grid-auto-columns: 40vw; gap: 10px; }
