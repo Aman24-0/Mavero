@@ -289,7 +289,7 @@ console.log('\n§4 — SEO follow-up (og:url origin, duplicate descriptions)');
   // Sitemap/robots policy untouched (comments stripped — the remediation
   // comments legitimately name the fixed root causes).
   const sitemap = readCode('src/routes/sitemap.xml/+server.ts');
-  ok(/canonicalHref\(path\)/.test(sitemap) && sitemap.includes("'/movies'") && !/url\.origin/.test(sitemap), '4i. the sitemap policy is unchanged (fixed origin, verified static pages only)');
+  ok(/canonicalHref\(path\)/.test(sitemap) && sitemap.includes("'/'") && !sitemap.includes("'/movies'") && !/url\.origin/.test(sitemap), '4i. the sitemap policy is unchanged (fixed origin, verified static page only; P5: the former collection routes are redirects, never listed)');
   ok(read('static/robots.txt').includes('Sitemap: https://maveroweb.space/sitemap.xml'), '4j. robots.txt still points at the production sitemap');
 }
 

@@ -1,43 +1,31 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// MAVERO — Explorer pages contract (Movies / TV Shows / Anime Explorer
-// redesign — the approved replacement for the Phase 4 destination
-// pages). UPDATED for Follow-up task 2 (final UI/UX correction +
-// responsive carousel hardening): sort/Show-more dimension, single
-// Language All, label-less chip rows, hardened spotlight.
+// MAVERO — Explorer contract (post Discover-redesign P5).
 //
-// Regression contract for the three dedicated Explorers:
+// Discover redesign P5 removed the three standalone Explorer LISTING
+// routes (they are redirect-only to /discover?type=… now — see the
+// ROUTES section) together with their loadExplorerData page loader and
+// the unfiltered spotlight/sections machinery. The ExplorerPage
+// COMPONENT survives (Upcoming renders it; the TV widget build reuses
+// its chrome) and the /api/explorer/feed endpoint survives (TV widget
+// + Upcoming Show-more). This contract now pins:
 //
-//   SOURCE     — one ExplorerPage component serves all three routes
-//                (spotlight + genre/language chips + Popular/Top Rated
-//                sections, or the filtered progressive feed). One
-//                loadExplorerData server loader + one /api/explorer/feed
-//                endpoint compose ONLY the existing cached TMDB paths —
-//                no new backend fetching, no duplicate page
-//                implementations.
-//   SPOTLIGHT  — exactly up to 6 slides, deterministic daily rotation
-//                (recent ~30-day candidates first, popularity-scored,
-//                sensible fallback fill), ~90% viewport width, 4-second
+//   ROUTES     — the three former listing routes are redirect-only
+//                (no UI, 308 → /discover?type=…).
+//   FEED       — explorerFeed composes ONLY the existing cached TMDB
+//                paths behind /api/explorer/feed (closed taxonomy
+//                validation, 1..20 serving window).
+//   SPOTLIGHT  — up to 6 slides, deterministic daily rotation, 4-second
 //                auto rotation, reduced-motion respected, Play/detail
-//                routes preserved, honest fallback block.
-//   CHIPS      — Genre + Language rows from the SHARED closed taxonomy
-//                (real TMDB ids per media type; anime language row is
-//                honestly All + Japanese), horizontally scrollable,
-//                inactive initially, sticky while browsing results.
-//   RESULTS    — the first batch is RESPONSIVE to grid capacity
-//                (columns × visible rows, bounded 8..30 — NEVER a
-//                hardcoded universal 20), then progressive/infinite
-//                loading via the feed endpoint with dedup + guard
-//                against duplicate requests.
-//   SECTIONS   — unfiltered: Popular + Top Rated per type, rendered
-//                through the existing ContentRail, cross-section
-//                deduped server-side, empty sections omitted.
-//   CLEANUP    — the old destination/collection UI (DestinationPage,
-//                CollectionPage, FilterBar, filter-types) is REMOVED —
-//                no old sections can render beneath the new Explorer.
-//   DATA       — no fixtures, no schema/auth/session changes, existing
-//                pagination/caching semantics preserved.
+//                routes preserved, honest fallback block (the
+//                SpotlightCarousel + ExplorerPage chrome used by
+//                Upcoming).
+//   CHIPS      — Genre + Language rows from the SHARED closed taxonomy.
+//   RESULTS    — the responsive first batch + infinite loading
+//                contracts of the shared component.
+//   CLEANUP    — the old destination/collection UI stays REMOVED.
+//   DATA       — no fixtures, no schema/auth/session changes.
 
 let passed = 0;
 function ok(message: string) {
@@ -55,29 +43,15 @@ const spotlight = read('../src/lib/components/SpotlightCarousel.svelte');
 const contentRail = read('../src/lib/components/ContentRail.svelte');
 const labelsModule = read('../src/lib/shared/content-labels.ts');
 const feedEndpoint = read('../src/routes/api/explorer/feed/+server.ts');
-const routes = {
-  movies: read('../src/routes/movies/+page.svelte'),
-  series: read('../src/routes/tv-shows/+page.svelte'),
-  anime: read('../src/routes/anime/+page.svelte')
-};
-const routeServers = {
-  movies: read('../src/routes/movies/+page.server.ts'),
-  series: read('../src/routes/tv-shows/+page.server.ts'),
-  anime: read('../src/routes/anime/+page.server.ts')
-};
 
 // ============================================================
-// 1. LOADER — composed from existing cached services only
+// 1. FEED LOADER — composed from existing cached services only
 // ============================================================
-assert.match(loader, /export async function loadExplorerData\(type: ContentType, url: URL\)/, 'loadExplorerData exported');
-for (const helper of ['collection(type, safePage, collectionFilters)', 'discover(type, 1)', 'popular(type, 1)', 'getTmdbAnimeMerged(']) {
-  assert.ok(loader.includes(helper), `the explorer loader composes the existing service: ${helper}`);
-}
-assert.ok(loader.includes('getTmdbHeroMoviePool') && loader.includes('getTmdbHeroSeriesPool'), 'spotlight candidates reuse the existing cached hero pools');
-assert.doesNotMatch(loader.slice(loader.indexOf('export async function loadExplorerData')), /tmdbRequest\(|fetch\(/, 'the page loader performs NO direct TMDB fetching (services only)');
-assert.match(loader, /getOrSetValidated/, 'the spotlight uses the validated cache discipline (empty is never cached for the TTL)');
-assert.match(loader, /SPOTLIGHT_CACHE_VERSION/, 'the spotlight cache key is versioned');
-ok('1. loadExplorerData composes only existing cached services (no new backend fetching)');
+assert.match(loader, /export async function explorerFeed\(type: ContentType, filters: ExplorerFilters, page: number\)/, 'explorerFeed exported (the filtered-feed service behind /api/explorer/feed)');
+assert.ok(loader.includes('collection(type, safePage, collectionFilters)') && loader.includes('popular(type, safePage)') && loader.includes('getTmdbAnimeMerged('), 'the feed composes the existing cached services only');
+assert.doesNotMatch(loader, /tmdbRequest\(|fetch\(/, 'the feed performs NO direct TMDB fetching (services only)');
+assert.doesNotMatch(loader, /export (async )?function (loadExplorerData|loadExplorerSpotlight|loadExplorerSections|parseExplorerPage|parseExplorerFilters)/, 'the P5 page-loader + spotlight/sections machinery is fully pruned (no dead exports)');
+ok('1. explorerFeed composes only existing cached services (no new backend fetching, no dead exports)');
 
 // ============================================================
 // 2. SPOTLIGHT — 6 slides, daily rotation, honest fallback
@@ -87,7 +61,6 @@ assert.match(heroSelect, /export function selectSpotlightLineup/, 'the pure spot
 assert.match(heroSelect, /bucket % \(maxOffset \+ 1\)/, 'spotlight rotation is deterministic + bucket-based (same day stable, days differ)');
 assert.match(heroSelect, /isFreshForHero\(item, activeSeriesIds, now\)/, 'fresh candidates reuse the existing 30-day/activity gates');
 assert.match(heroSelect, /fallback\.slice\(0, SPOTLIGHT_SIZE - spotlight\.length\)/, 'sensible fallback fill tops up ONLY the remaining slots');
-assert.match(loader, /slice\(0, SPOTLIGHT_SIZE\)/, 'the loader caps the lineup at 6 slides');
 assert.match(spotlight, /const SPOTLIGHT_ROTATION_MS = 4000/, 'auto rotation is 4 seconds');
 assert.match(spotlight, /MAX_SLIDES = 6/, 'the carousel rendering window is exactly 6 slides');
 // LT-18: the carousel is now a cinematic FULL-BLEED hero (Discover's
@@ -107,7 +80,7 @@ assert.match(spotlight, /watchPath\(slide\.id, slide\.type, slide\.isAnime, slid
 assert.match(spotlight, /appendReturnTo\(detailPath\(slide\.id/, 'More details preserves the existing detail route (via the shared route helper, with the Explorer origin)');
 assert.match(spotlight, /appendReturnTo\(watchPath\(slide\.id, slide\.type, slide\.isAnime, slide\.animeFormat\), returnTo\)/, 'Play carries the Explorer origin too');
 assert.match(explorerPage, /explorer-hero-fallback/, 'honest fallback block when the catalog cannot supply a lineup');
-assert.doesNotMatch(spotlight + loader, /Math\.random/, 'no render-time randomization (SSR/hydration stability)');
+assert.doesNotMatch(spotlight + explorerPage, /Math\.random/, 'no render-time randomization (SSR/hydration stability)');
 ok('2. spotlight: 6 slides, 4s rotation, deterministic daily selection, 30-day freshness, honest fallback');
 
 // ============================================================
@@ -207,55 +180,41 @@ assert.match(feedEndpoint, /isExplorerGenre\(typeParam, genre\)/, 'the feed vali
 assert.match(feedEndpoint, /isExplorerLanguage\(typeParam, language\)/, 'the feed validates the language taxonomy');
 assert.match(feedEndpoint, /hasExplorerFilters\(filters\)/, 'the feed requires an active filter (unfiltered browsing stays server-rendered)');
 assert.match(feedEndpoint, /status: 400/, 'invalid filter values are rejected with 400 (closed contract)');
-// Loader URL parsing.
-assert.match(loader, /export function parseExplorerFilters\(url: URL, type: ContentType\)/, 'page URL filters are parsed server-side');
-assert.match(loader, /isExplorerGenre\(type, genreParam\)/, 'page genre params are validated against the closed taxonomy');
-assert.match(loader, /hasExplorerFilters\(filters\)/, 'the loader distinguishes filtered vs unfiltered state');
 ok('5. filtered results: responsive first batch (columns × rows, bounded), infinite deduped loading via a validated feed endpoint');
 
 // ============================================================
-// 6. UNFILTERED SECTIONS — Current Airing + Popular + Top Rated,
-//    deduped, distinct
+// 6. UNFILTERED SECTIONS — the shared ContentRail chrome survives;
+//    the P5 page-level section pipeline is gone (redirect-only routes)
 // ============================================================
-// Follow-up task 2 (§10): every section rail carries the canonical
-// Show-more CTA (header position, "Show more" label, the route's own
-// ?sort= query state). Current Airing (2026-11) renders ABOVE Popular
-// with per-card latest-episode badges — the dedicated
-// explorer_current_airing_test.ts pins the full feature contract.
 assert.match(explorerPage, /\{#each effSections as section \(section\.key\)\}[\s\S]*?<ContentRail title=\{section\.title\} items=\{section\.items\} href=\{section\.showMoreHref \|\| ''\} linkLabel="Show more" episodeBadges=\{section\.episodeBadges\} tvLoadMore=\{IS_WGT_BUILD && \(section as unknown as TvExplorerSection\)\.source \? tvSectionLoader\(section as unknown as TvExplorerSection\) : null\} \/>/, 'unfiltered sections render through the existing ContentRail with the Show-more CTA (Current Airing passes its per-card episode badges through; TV-UX pass: effSections falls back to the TV payload, whose rails carry the widget-only trailing loader)');
-assert.match(loader, /key: 'popular'[\s\S]*?key: 'top-rated'/, 'the server composes exactly the Popular + Top Rated sections');
-assert.match(loader, /SECTION_TITLES: Record<ContentType/, 'section titles are per-type');
-assert.match(loader, /showMoreHref: `\$\{DESTINATION_ROUTES\[type\]\}\?sort=popular`/, 'Popular Show-more targets the canonical ?sort=popular route state');
-assert.match(loader, /showMoreHref: `\$\{DESTINATION_ROUTES\[type\]\}\?sort=top-rated`/, 'Top Rated Show-more targets the canonical ?sort=top-rated route state');
-assert.match(loader, /excludeSeen\(topRatedRail\.items, seen\)/, 'Top Rated is deduplicated against Popular (no title repeats across sections)');
-assert.match(loader, /topRatedItems\.length < MIN_SECTION_ITEMS[\s\S]*?excludeSeen\(trending, new Set/, 'a dedup-thinned section is topped up with eligible non-duplicates');
-assert.match(loader, /if \(popularItems\.length > 0\)/, 'empty sections are omitted (never an empty section)');
-assert.match(loader, /sections: \[\] as ExplorerSection\[\]/, 'the filtered state returns NO sections (rails replaced by the filtered area — not stacked)');
+assert.ok(!loader.includes('SECTION_TITLES') && !loader.includes('excludeSeen') && !loader.includes('loadCurrentAiringSection'), 'the P5 page-level section composition is pruned from explorer-load (sections now come from the TV payload only)');
 // Discover stays distinct — the Explorer does NOT copy its section list.
 const discoverSectionList = readFileSync(new URL('../src/lib/components/DiscoverPage.svelte', import.meta.url), 'utf8');
 assert.doesNotMatch(explorerPage, /new-ott|theatre|popular-movie|popular-series|genre-action/, 'the Explorer does not copy Discover\u2019s section keys');
 assert.ok(discoverSectionList.includes("key: 'new-ott'"), 'Discover keeps its own New on OTT section (untouched)');
 assert.ok(discoverSectionList.includes("key: 'theatre'"), 'Discover keeps its own theatre section (untouched)');
-ok('6. sections: Popular + Top Rated via ContentRail, cross-section dedup, Discover remains a distinct architecture');
+ok('6. sections: the shared ContentRail chrome survives, Discover remains a distinct architecture');
 
 // ============================================================
-// 7. ROUTES — one component, one loader, three thin routes
+// 7. ROUTES — the three former listing routes are REDIRECT-ONLY
+//    (Discover redesign P5: Discover owns the listing UI; bookmarks,
+//    shared links and old sitemap URLs land on the type tab)
 // ============================================================
-for (const [key, src] of Object.entries(routes)) {
-  assert.match(src, /<ExplorerPage\s/, `${key} route renders ExplorerPage`);
-  assert.match(src, /spotlight=\{data\.spotlight\}/, `${key} route passes the spotlight through`);
-  assert.match(src, /filteredItems=\{data\.filteredItems\}/, `${key} route passes the filtered feed seed through`);
-  assert.match(src, /filters=\{data\.filters\}/, `${key} route passes the filter state through`);
-}
-for (const [key, src] of Object.entries(routeServers)) {
-  assert.match(src, /loadExplorerData\('[^']+', url\)/, `${key} server uses the shared explorer loader`);
-}
-ok('7. three thin routes over one shared component + loader (no duplicate implementations)');
+const fs = { exists: (p: string) => { try { readFileSync(new URL(p, import.meta.url)); return true; } catch { return false; } } };
+const legacyMoviesServer = read('../src/routes/movies/+page.server.ts');
+const legacySeriesServer = read('../src/routes/tv-shows/+page.server.ts');
+const legacyAnimeServer = read('../src/routes/anime/+page.server.ts');
+assert.match(legacyMoviesServer, /redirect\(308, `\/discover\?type=movie`\)/, 'the former movie listing route is a 308 redirect to the Discover type tab');
+assert.match(legacySeriesServer, /redirect\(308, `\/discover\?type=tv`\)/, 'the former series listing route is a 308 redirect to the Discover type tab');
+assert.match(legacyAnimeServer, /redirect\(308, `\/discover\?type=anime`\)/, 'the former anime listing route is a 308 redirect to the Discover type tab');
+assert.equal(fs.exists('../src/routes/movies/+page.svelte'), false, 'the former movie listing page component is deleted (redirect-only route)');
+assert.equal(fs.exists('../src/routes/tv-shows/+page.svelte'), false, 'the former series listing page component is deleted (redirect-only route)');
+assert.equal(fs.exists('../src/routes/anime/+page.svelte'), false, 'the former anime listing page component is deleted (redirect-only route; the /anime/[id] legacy detail redirect is untouched)');
+ok('7. redirect-only listing routes → /discover?type=… (no UI, no duplicate implementations)');
 
 // ============================================================
 // 8. OLD UI CLEANUP — the Phase 4 destination UI is gone
 // ============================================================
-const fs = { exists: (p: string) => { try { readFileSync(new URL(p, import.meta.url)); return true; } catch { return false; } } };
 assert.equal(fs.exists('../src/lib/components/DestinationPage.svelte'), false, 'DestinationPage.svelte is deleted');
 assert.equal(fs.exists('../src/lib/components/CollectionPage.svelte'), false, 'CollectionPage.svelte is deleted (no old collection grid below the new UI)');
 assert.equal(fs.exists('../src/lib/components/FilterBar.svelte'), false, 'FilterBar.svelte is deleted (no old filter chrome)');
@@ -288,7 +247,7 @@ ok('9. labels, a11y, motion and responsive grid contracts preserved');
 // 10. DATA SAFETY — no fixtures, existing semantics intact
 // ============================================================
 assert.doesNotMatch(explorerPage, /fixtureMedia/, 'the Explorer never renders fixture media');
-assert.match(loader, /provider !== 'fixtures'/, 'fixture responses are treated as unavailable (honesty contract)');
+assert.match(loader, /provider === 'fixtures'/, 'fixture responses are treated as unavailable (honesty contract)');
 assert.ok(contentRail.includes('role="list"'), 'ContentRail list semantics preserved');
 assert.match(loader, /MAX_EXPLORER_FEED_PAGE = 20/, 'the feed keeps the 1..20 serving window (the existing pagination contract)');
 // Follow-up task 2 (§10): the feed reuses the collection sort +

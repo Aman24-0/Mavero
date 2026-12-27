@@ -43,9 +43,9 @@ console.log('\n1 — shared canonical policy module');
   const seo = await import('$lib/shared/seo');
   ok(seo.PRODUCTION_ORIGIN === 'https://maveroweb.space', '1b. PRODUCTION_ORIGIN is the exact production domain');
   ok(seo.canonicalHref('/') === 'https://maveroweb.space', '1c. canonicalHref("/") → the bare production origin (no trailing slash)');
-  ok(seo.canonicalHref('/movies') === 'https://maveroweb.space/movies', '1d. canonicalHref("/movies") → production origin + path');
-  ok(seo.canonicalHref('movies') === 'https://maveroweb.space/movies', '1e. site-relative form is normalized to site-absolute');
-  ok(seo.canonicalHref('/movies?utm=x') === 'https://maveroweb.space/movies', '1f. canonicals never carry request parameters');
+  ok(seo.canonicalHref('/library') === 'https://maveroweb.space/library', '1d. canonicalHref("/library") → production origin + path');
+  ok(seo.canonicalHref('library') === 'https://maveroweb.space/library', '1e. site-relative form is normalized to site-absolute');
+  ok(seo.canonicalHref('/library?utm=x') === 'https://maveroweb.space/library', '1f. canonicals never carry request parameters');
 }
 
 // ---------------------------------------------------------------------------
@@ -62,7 +62,7 @@ console.log('\n2 — sitemap generation');
   ok(!sitemap.includes('$lib/data/content'), '2a. the sitemap no longer imports the FIXTURE catalog (the demo-URL root cause)');
   ok(!/url\.origin/.test(sitemap), '2b. the sitemap never derives its host from the incoming request');
   ok(sitemap.includes("canonicalHref(path)"), '2c. every <loc> is built through the shared canonical helper');
-  ok(sitemap.includes("'/'") && sitemap.includes("'/movies'") && sitemap.includes("'/tv-shows'") && sitemap.includes("'/anime'"), '2d. the verified static public pages are always present: / + the three collections (base + fallback)');
+  ok(sitemap.includes("'/'") && !sitemap.includes("'/movies'") && !sitemap.includes("'/tv-shows'") && !sitemap.includes("'/anime'"), '2d. the verified static public page (/) is always present; the three former collection routes are GONE (P5 — redirect targets never belong in a sitemap)');
   ok(!sitemap.includes('/discover'), '2e. /discover is EXCLUDED (its canonical points at / — a duplicate must not be listed)');
   for (const fixture of ['afterlight', 'the-last-signal', 'nocturne-city', 'paper-moons', 'emberline', 'atlas-9', 'velvet-sky', 'quiet-geometry', 'monsoon-radio', 'the-quiet-tide']) {
     if (sitemap.includes(fixture)) { ok(false, `2f. NO fixture detail URLs (${fixture} found in the sitemap source)`); }
@@ -104,7 +104,7 @@ console.log('\n4 — canonical/og:url policy');
   ok(/og:url" content=\{PRODUCTION_ORIGIN\}/.test(discover), '4c. DiscoverPage og:url = the production origin');
 
   const explorer = read('src/lib/components/ExplorerPage.svelte');
-  ok(explorer.includes('<link rel="canonical" href={canonicalHref(page.url.pathname)} />'), '4d. ExplorerPage (movies/tv-shows/anime) self-canonicalizes at the production origin (was: relative "/" — a homepage duplicate)');
+  ok(explorer.includes('<link rel="canonical" href={canonicalHref(page.url.pathname)} />'), '4d. ExplorerPage (Upcoming + the TV widget chrome) self-canonicalizes at the production origin (was: relative "/" — a homepage duplicate)');
   ok(!/rel="canonical" href=\{`\/`\}/.test(explorer), '4e. the old relative-"/" canonical is gone');
 
   const detail = read('src/lib/components/DetailPage.svelte');

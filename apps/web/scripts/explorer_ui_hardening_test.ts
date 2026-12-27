@@ -147,12 +147,12 @@ ok('C. filter UI: labels gone (aria kept), exactly one Language All (data fix), 
 // ============================================================
 assert.match(taxonomy, /export type ExplorerSort = 'popular' \| 'top-rated';/, 'the sort union is exactly popular | top-rated');
 assert.match(taxonomy, /export function isExplorerSort\(/, 'closed-union sort validation exists');
-assert.match(loader, /isExplorerSort\(sortParam\) \? sortParam : undefined/, 'the page loader validates the sort URL param against the closed union');
 assert.match(loader, /filters\.sort\)/, 'an active sort counts as a filter (the full-collection state)');
 assert.match(feedEndpoint, /isExplorerSort\(sort\)/, 'the feed endpoint validates sort');
 assert.match(feedEndpoint, /INVALID_SORT/, 'invalid sort values are rejected with 400 (closed contract)');
-assert.match(loader, /showMoreHref: `\$\{DESTINATION_ROUTES\[type\]\}\?sort=popular`/, 'Popular Show-more → the canonical ?sort=popular route');
-assert.match(loader, /showMoreHref: `\$\{DESTINATION_ROUTES\[type\]\}\?sort=top-rated`/, 'Top Rated Show-more → the canonical ?sort=top-rated route');
+// Discover redesign P5: the page-level Show-more hrefs (DESTINATION_ROUTES)
+// are gone with the listing pages — the full-collection state lives ONLY
+// behind /api/explorer/feed now. The service contracts survive verbatim.
 // The full-collection state reuses EXISTING services (no new endpoint).
 assert.match(loader, /if \(filters\.sort === 'popular' && !filters\.genre[\s\S]*?popular\(type, safePage\)/, 'popular continuation reuses the existing popular() service');
 assert.match(loader, /sort: filters\.sort === 'top-rated' \? 'Top rated' : 'For you'/, 'top-rated continuation reuses the existing Top rated collection ordering');

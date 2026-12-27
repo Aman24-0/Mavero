@@ -163,7 +163,7 @@ console.log('\n7 — robots.txt + sitemap route are untouched (regression guard)
   ok(robots.includes('Disallow: /admin'), '7b. robots.txt still disallows /admin');
   // The sitemap route handler is unchanged.
   const sitemap = read('src/routes/sitemap.xml/+server.ts');
-  ok(sitemap.includes("'/movies'") && sitemap.includes("'/tv-shows'") && sitemap.includes("'/anime'") && sitemap.includes("'/'"), '7c. the sitemap still emits the verified static public pages only');
+  ok(!sitemap.includes("'/movies'") && !sitemap.includes("'/tv-shows'") && !sitemap.includes("'/anime'") && sitemap.includes("'/'"), '7c. the sitemap emits the verified static page only (P5: the former collection routes are redirects, never sitemap entries)');
   // The sitemap source must NOT include the fixture catalog import (only the
   // remediation comments name it). Strip comments before asserting.
   const sitemapCode = sitemap

@@ -26,9 +26,9 @@ import { readFileSync } from 'node:fs';
 //                CHIP (an /account link). The AccountSheet stays reachable
 //                from the mobile pill's Account entry (≤1024px).
 //   ROUTES     — /discover/movies|series|anime are permanent 308
-//                compatibility redirects to /movies, /tv-shows, /anime
-//                (query strings preserved). The canonical page components
-//                live ONLY at the new paths — no duplicate implementations.
+//                redirects STRAIGHT to /discover?type=… (P5 retarget —
+//                no 308-to-308 chains). Since Discover redesign P5 the
+//                former top-level listing routes are redirect-only too.
 //   ACTIVE     — one isActive() semantics (exact match or nested path).
 //   MOBILE     — six equal grid columns, floating pill + glass/blur +
 //                haptics preserved. Phase 2: the pill serves the ENTIRE
@@ -102,17 +102,17 @@ assert.equal(entries.length, 4, 'exactly four link destinations + the Account co
 assert.ok(!entries.some((e) => e.label === 'Movies'), 'Movies is NOT a pill destination any more');
 assert.ok(!entries.some((e) => e.label === 'TV Shows'), 'TV Shows is NOT a pill destination any more');
 assert.ok(!entries.some((e) => e.label === 'Anime'), 'Anime is NOT a pill destination any more');
-ok('2. exact four link entries in the new order (Movies/TV Shows/Anime became chips)');
+ok('2. exact four link entries in the new order (Movies/TV Shows/Anime live as Discover type tabs since P5)');
 
-// The Discover chips carry the three collection routes, in the same order.
-const chipsBlock = appShell.match(/const discoverChips = \[([\s\S]*?)\] as const;/);
-assert.ok(chipsBlock, 'AppShell defines a discoverChips array');
-const chipLabels = [...chipsBlock[1].matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
-const chipHrefs = [...chipsBlock[1].matchAll(/href: '([^']+)'/g)].map((m) => m[1]);
-assert.deepEqual(chipLabels, ['Movie', 'TV Shows', 'Anime'], 'chips: Movie, TV Shows, Anime');
-assert.deepEqual(chipHrefs, ['/movies', '/tv-shows', '/anime'], 'chip hrefs point at the three collections');
-assert.match(appShell, /\{#if discoverFamily\}[\s\S]*?discover-chips/, 'the chips render only on the Discover family');
-ok('2b. Discover chips: Movie / TV Shows / Anime above the pill, Discover family only');
+// ============================================================
+// 2b. Discover redesign P5 — the Movie / TV Shows / Anime chips row is
+//     REMOVED: Discover's own type tabs own those destinations (no
+//     duplicate control next to the type tabs).
+// ============================================================
+assert.doesNotMatch(appShell, /discoverChips/, 'the discoverChips array is removed (P5: no floating chips row)');
+assert.doesNotMatch(appShell, /discover-chips/, 'the chips markup + styles are removed (P5)');
+assert.doesNotMatch(appShell, /with-chips/, 'the chips bottom-clearance class is removed (P5)');
+ok('2b. P5: the Discover chips row is gone — Discover type tabs own the content destinations');
 
 // ============================================================
 // 3. ICONS — lucide-svelte only, correct icon per destination
@@ -194,11 +194,18 @@ ok('4. My List + Account removed from primary navigation; account options are si
 // ============================================================
 // 5. ROUTE ARCHITECTURE — legacy paths are 308 redirects (Phase 1)
 // ============================================================
-assert.match(legacyMoviesServer, /redirect\(308, `\/movies\$\{url\.search\}`\)/, '/discover/movies is a permanent redirect to /movies (query preserved)');
-assert.match(legacySeriesServer, /redirect\(308, `\/tv-shows\$\{url\.search\}`\)/, '/discover/series is a permanent redirect to /tv-shows (query preserved)');
-assert.match(legacyAnimeServer, /redirect\(308, `\/anime\$\{url\.search\}`\)/, '/discover/anime is a permanent redirect to /anime (query preserved)');
-for (const server of [legacyMoviesServer, legacySeriesServer, legacyAnimeServer]) {
-  assert.doesNotMatch(server, /loadCollectionData/, 'legacy routes export no collection loader (no duplicate canonical implementation)');
+assert.match(legacyMoviesServer, /redirect\(308, `\/discover\?type=movie`\)/, '/discover/movies is a permanent redirect to the Discover movie tab (P5 target — no chain)');
+assert.match(legacySeriesServer, /redirect\(308, `\/discover\?type=tv`\)/, '/discover/series is a permanent redirect to the Discover TV tab (P5 target — no chain)');
+assert.match(legacyAnimeServer, /redirect\(308, `\/discover\?type=anime`\)/, '/discover/anime is a permanent redirect to the Discover anime tab (P5 target — no chain)');
+// P5: the former top-level listing routes are redirect-only too (no UI).
+const p5MoviesServer = read('../src/routes/movies/+page.server.ts');
+const p5SeriesServer = read('../src/routes/tv-shows/+page.server.ts');
+const p5AnimeServer = read('../src/routes/anime/+page.server.ts');
+assert.match(p5MoviesServer, /redirect\(308, `\/discover\?type=movie`\)/, 'the former movie listing route redirects to the Discover movie tab');
+assert.match(p5SeriesServer, /redirect\(308, `\/discover\?type=tv`\)/, 'the former series listing route redirects to the Discover TV tab');
+assert.match(p5AnimeServer, /redirect\(308, `\/discover\?type=anime`\)/, 'the former anime listing route redirects to the Discover anime tab');
+for (const server of [legacyMoviesServer, legacySeriesServer, legacyAnimeServer, p5MoviesServer, p5SeriesServer, p5AnimeServer]) {
+  assert.doesNotMatch(server, /loadCollectionData|loadExplorerData/, 'redirect routes export no page loader (no duplicate canonical implementation)');
 }
 // /profile and /account remain redirect-only compat routes to /settings
 // (Phase 3 flipped the old Phase C direction).
@@ -297,9 +304,11 @@ assert.doesNotMatch(discoverPage, /quick-chips/, 'quick-chips markup and styles 
 assert.doesNotMatch(discoverPage, /href: '\/discover\/(movies|series|anime)'/, 'Discover links no longer point at the old child pages');
 // MAV-20 contract (supersedes the older unconditional link): the anime
 // View-all link appears ONLY on the popular/top-rated anime chip
-// variants (genre anime chips intentionally have no View-all).
-assert.match(discoverPage, /viewAllHref=\{\(fam\.key === 'popular' \|\| fam\.key === 'top-rated'\) && variantType === 'anime' \? '\/anime' : ''\}/, 'anime rail View-all links target the first-class /anime route (popular/top-rated anime chips only)');
-ok('11. Discover no longer routes to the old child pages; anime View-all targets /anime');
+// variants (genre anime chips intentionally have no View-all). P5: it
+// targets the Discover anime type tab (the standalone listing route is
+// redirect-only).
+assert.match(discoverPage, /viewAllHref=\{\(fam\.key === 'popular' \|\| fam\.key === 'top-rated'\) && variantType === 'anime' \? '\/discover\?type=anime' : ''\}/, 'anime rail View-all links target the Discover anime type tab (popular/top-rated anime chips only)');
+ok('11. Discover no longer routes to the old child pages; anime View-all targets the Discover anime tab');
 
 // ============================================================
 // 12. ACCOUNT SHEET (LT-1) — Upcoming relocated above My List

@@ -255,12 +255,13 @@ const appFooter = await readFile(path.join(repoRoot, 'src/lib/components/AppFoot
 // M. Anime Explore — /anime can return movie + series and preserves canonical type.
 // ============================================================================
 {
-  // The /anime route (moved from /discover/anime in the Navigation &
-  // Settings Redesign Phase 1; Explorer page since the Explorer redesign)
-  // uses loadExplorerData('anime', url), which composes the SAME
-  // collection()/getTmdbAnimeMerged service path for the filtered feed.
+  // Discover redesign P5: the /anime listing route is REDIRECT-ONLY
+  // (→ /discover?type=anime). The merged anime feed it used to serve
+  // lives on as the explorerFeed service behind /api/explorer/feed,
+  // which composes the SAME collection()/getTmdbAnimeMerged service
+  // path for the filtered feed.
   const animeRoute = await readFile(path.join(repoRoot, 'src/routes/anime/+page.server.ts'), 'utf8');
-  assert.match(animeRoute, /loadExplorerData\('anime', url\)/, 'anime route uses loadExplorerData');
+  assert.match(animeRoute, /redirect\(308, `\/discover\?type=anime`\)/, 'anime listing route is a 308 redirect to the Discover type tab');
   const explorerLoader = await readFile(path.join(repoRoot, 'src/lib/server/content/explorer-load.ts'), 'utf8');
   assert.match(explorerLoader, /getTmdbAnimeMerged\(filters\.sort === 'top-rated' \? 'top-rated' : 'popularity', safePage, constraint\)/, 'the anime explorer feed composes the existing merged path (+ the top-rated Show-more mode)');
   // The collection() service function for anime now uses the merged path.
@@ -307,10 +308,11 @@ const appFooter = await readFile(path.join(repoRoot, 'src/lib/components/AppFoot
   assert.doesNotMatch(discoverPage, /quickChips/, 'quick chips const removed');
   assert.doesNotMatch(discoverPage, /quick-chips/, 'quick chips markup/styles removed');
   assert.doesNotMatch(discoverPage, /\/discover\/(movies|series|anime)/, 'no links to the legacy child pages remain');
-  // Anime chip View-all links target the first-class /anime route
-  // (MAV-20: the View-all renders on the ANIME VARIANT of the
-  // popular / top-rated families).
-  assert.match(discoverPage, /viewAllHref=\{\(fam\.key === 'popular' \|\| fam\.key === 'top-rated'\) && variantType === 'anime' \? '\/anime' : ''\}/, 'anime View-all targets /anime (anime chip only)');
+  // Anime chip View-all links target the Discover anime type tab
+  // (P5: the standalone listing route is redirect-only — the View-all
+  // renders on the ANIME VARIANT of the popular / top-rated families
+  // and points straight at the grid).
+  assert.match(discoverPage, /viewAllHref=\{\(fam\.key === 'popular' \|\| fam\.key === 'top-rated'\) && variantType === 'anime' \? '\/discover\?type=anime' : ''\}/, 'anime View-all targets the Discover anime type tab (anime chip only)');
   // Continue watching unchanged.
   assert.match(discoverPage, /ContentRail title="Continue watching"/);
   assert.match(discoverPage, /href="\/library\?status=watching"/);

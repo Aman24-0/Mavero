@@ -511,10 +511,12 @@
   <meta name="description" content={`Explore MAVERO's ${labels.prose}: spotlight picks, popular and top rated titles, and filters by genre and language.`} />
   <!-- Technical SEO remediation: self-canonical at the FIXED production
        origin + this page's own pathname. The previous relative `/` made
-       every collection page (/movies, /tv-shows, /anime) declare itself a
-       duplicate of the homepage while the sitemap listed them — conflicting
-       signals. The request contributes the pathname only; the host is the
-       shared constant (never page.url.origin). -->
+       the page declare itself a duplicate of the homepage while the
+       sitemap listed it — conflicting signals. The request contributes
+       the pathname only; the host is the shared constant (never
+       page.url.origin). (Since Discover redesign P5 the component is
+       Upcoming-only; the three former collection listing pages are
+       redirect-only routes.) -->
   <link rel="canonical" href={canonicalHref(page.url.pathname)} />
   <meta property="og:title" content={`${labels.plural} — Mavero`} />
   <meta property="og:description" content={`Explore MAVERO's ${labels.prose}: spotlight picks, popular and top rated titles, and filters by genre and language.`} />

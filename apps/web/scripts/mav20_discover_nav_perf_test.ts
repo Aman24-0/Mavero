@@ -35,9 +35,12 @@ const watchPage = await read('src/routes/watch/[type]/[id]/+page.svelte');
 const spotlight = await read('src/lib/components/SpotlightCarousel.svelte');
 const explorerPage = await read('src/lib/components/ExplorerPage.svelte');
 const movieRoute = await read('src/routes/movie/[id]/+page.svelte');
-const moviesRoute = await read('src/routes/movies/+page.svelte');
-const tvShowsRoute = await read('src/routes/tv-shows/+page.svelte');
-const animeRoute = await read('src/routes/anime/+page.svelte');
+// Discover redesign P5: the three standalone listing pages are GONE
+// (redirect-only routes) — the snapshot contract they used to carry is
+// asserted against the redirect stubs below.
+const moviesRedirectServer = await read('src/routes/movies/+page.server.ts');
+const tvShowsRedirectServer = await read('src/routes/tv-shows/+page.server.ts');
+const animeRedirectServer = await read('src/routes/anime/+page.server.ts');
 const movieServer = await read('src/routes/movie/[id]/+page.server.ts');
 // Deep-audit: /series/ + /anime/ are 308 redirect stubs since Phase 5 —
 // the canonical detail loads live on /tv-show/, /anime-series/, /anime-movie/.
@@ -178,7 +181,7 @@ function createCountingFetchRail(
   // A9. Anime variants render NO language dropdown (the anime catalog is
   // Japanese by construction — the Anime Explorer precedent).
   ok(/languageFilter=\{fam\.languageFilter && variantType !== 'anime'\}/.test(discoverPage), 'A9. anime chip variants render no language dropdown');
-  ok(/viewAllHref=\{\(fam\.key === 'popular' \|\| fam\.key === 'top-rated'\) && variantType === 'anime' \? '\/anime' : ''\}/.test(discoverPage), 'A9b. the anime View-all link targets the first-class /anime route (anime chip only)');
+  ok(/viewAllHref=\{\(fam\.key === 'popular' \|\| fam\.key === 'top-rated'\) && variantType === 'anime' \? '\/discover\?type=anime' : ''\}/.test(discoverPage), 'A9b. the anime View-all link targets the Discover anime type tab (P5: the standalone listing route is redirect-only)');
 
   // A10. The hero carousel is untouched (Phase B preserve contract).
   ok(discoverPage.includes('GALLERY_ROTATION_MS = 4000'), 'A10a. hero autoplay cadence unchanged (4s)');
@@ -284,7 +287,9 @@ function createCountingFetchRail(
   ok(/if \(variant\.type !== undefined\) \{\s*return tier1Status === 'pending' \|\| tier2Status === 'pending' \? 'pending' : 'failed';/.test(discoverPage), 'C2a. non-batch variants wait for both tiers (complete exclude list) then fetch independently');
 
   // C3. DiscoverSection's independent first load carries the exclude list.
-  ok(/const url = railUrl\(1, excludeIds\);/.test(discoverSection), "C3a. loadFirst independent fetch includes the cross-rail excludeIds");
+  // (P4 follow-up: the list now also folds in the device-local
+  // not-interested ids — see the P4 feedback loop.)
+  ok(/const url = railUrl\(1, \[\.\.\.excludeIds, \.\.\.notInterestedExclude\(\)\]\);/.test(discoverSection), "C3a. loadFirst independent fetch includes the cross-rail excludeIds (+ the device-local not-interested list)");
   // C4. The type dimension is part of the rail URL → the client rail cache
   // key isolates variants (no cross-type cache leakage).
   ok(/if \(requestType\) params\.set\('type', requestType\);/.test(discoverSection), 'C4a. requestType is part of the rail URL (cache-key isolation)');
@@ -300,7 +305,10 @@ function createCountingFetchRail(
 // ============================================================
 {
   // D1. The endcap is the LAST item INSIDE the rail grid, after the cards.
-  ok(/\{#each items as item \(item\.type \+ ':' \+ item\.id\)\}[\s\S]*?<MediaCard \{item\} \/>[\s\S]*?\{#if hasNextPage\}[\s\S]*?<div class="rail-endcap">/.test(discoverSection), 'D1a. DiscoverSection: the endcap renders after the cards, inside the rail');
+  // (P4 follow-up: the card list is visibleItems — the device-local
+  // not-interested removal filters it; MediaCard carries the feedback
+  // surface that opens the P4 card actions.)
+  ok(/\{#each visibleItems as item \(item\.type \+ ':' \+ item\.id\)\}[\s\S]*?<MediaCard \{item\} feedback[\s\S]*?\{#if hasNextPage\}[\s\S]*?<div class="rail-endcap">/.test(discoverSection), 'D1a. DiscoverSection: the endcap renders after the cards, inside the rail');
   ok(adultSection.includes('class="rail-endcap"'), 'D1b. AdultDiscoverSection uses the same endcap pattern');
   // D2. NO separate below-rail Show More button remains anywhere.
   ok(!/<button\s+class="show-more"/.test(discoverSection), 'D2a. DiscoverSection: no separate Show More row remains');
@@ -396,7 +404,7 @@ function createCountingFetchRail(
         removeEventListener: () => {}
       };
       const nav = await import('../src/lib/shared/navigation');
-      nav.recordInAppNavigation('/movies');
+      nav.recordInAppNavigation('/library');
       nav.navigateBackOr(() => { fallbackRan = true; });
       await new Promise((resolve) => setTimeout(resolve, 20));
       ok(!fallbackRan, 'E3a. behavioral: popstate fired → the fallback did NOT run (no double navigation)');
@@ -445,9 +453,12 @@ function createCountingFetchRail(
   ok(/registerFeedSnapshot\?\.\(\{/.test(explorerPage), 'E9a. ExplorerPage registers feed capture/restore handlers');
   ok(/lastSeed = filteredItems;/.test(explorerPage), 'E9b. restore consumes the server seed (the re-seed effect cannot clobber the restored accumulation)');
   ok(/requestSequence \+= 1;/.test(explorerPage), 'E9c. restore invalidates in-flight appends (stale-response protection)');
-  for (const [name, src] of [['movies', moviesRoute], ['tv-shows', tvShowsRoute], ['anime', animeRoute]] as const) {
-    ok(/export const snapshot = \{/.test(src), `E9d. /${name} exports the route-level snapshot`);
-    ok(/registerFeedSnapshot=\{\(handlers\) => \(feedSnapshot = handlers\)\}/.test(src), `E9e. /${name} delegates its snapshot to the ExplorerPage handlers`);
+  // P5: the three former listing routes are redirect-only — the route-level
+  // snapshot contract is theirs no more (no UI to restore); the redirect
+  // stubs must carry NO page component and NO loader.
+  for (const [name, src] of [['movies', moviesRedirectServer], ['tv-shows', tvShowsRedirectServer], ['anime', animeRedirectServer]] as const) {
+    ok(/redirect\(308, `\/discover\?type=/.test(src), `E9d. /${name} is a redirect-only route (→ /discover?type=…, no snapshot surface)`);
+    ok(!/loadExplorerData|loadCollectionData/.test(src), `E9e. /${name} carries no page loader (no duplicate implementation)`);
   }
 
   // E10. Detail loads: the classification N+1 is OFF the navigation
@@ -480,7 +491,10 @@ function createCountingFetchRail(
   // F1. Local-first paint: the local canonical records render immediately;
   // the cloud-authoritative refresh replaces them when the sync lands.
   ok(/void getContinueWatching\(\)\.then\(\(records\) => \{/.test(discoverPage), 'F1a. onMount paints the LOCAL canonical progress records first');
-  ok(/if \(cancelled\) return;\s*\n\s*localContinueItems = records\.map\(progressToMedia\);\s*\n\s*localContinueLoaded = true;/.test(discoverPage), 'F1b. the local-first paint sets the reactive states');
+  // P4 follow-up: both paints converge through applyWatchRecords() —
+  // it also feeds the personal rails (Because you watched / Picked for
+  // you) the SAME converged record list.
+  ok(/function applyWatchRecords\(records: WatchProgressRecord\[\]\) \{\s*\n\s*localContinueItems = records\.map\(progressToMedia\);\s*\n\s*personalRecords = records;\s*\n\s*personalReady = true;/.test(discoverPage), 'F1b. the local-first paint converges through applyWatchRecords (reactive states + the personal rails)');
   ok(/try \{ return await getContinueWatching\(\); \} catch \{ return \[\]; \}/.test(discoverPage), 'F1c. a transient sync failure degrades to the LOCAL records (rail not wiped)');
   ok(/syncAuthenticatedState\(\); return continueWatchingRecords\(cloud\.progress, cloud\.favorites\)/.test(discoverPage), 'F1d. the cloud refresh uses the EXISTING canonical records + merge semantics (no parallel store)');
 

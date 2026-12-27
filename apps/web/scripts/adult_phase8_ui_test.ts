@@ -273,7 +273,13 @@ const POLICY_OFF = { allowLoggedIn: false, allowGuest: false };
   assert.doesNotMatch(section, /'ullu'|'kooku'|'atrangii'|2902|4573|7355/, 'no hardcoded brand keys or network ids in the component');
   // Visibility is driven by the server-reported state, nothing else.
   assert.match(discoverPage, /\{#if adultCanAccess\}/, 'DiscoverPage renders the Adult surface only on the server-reported state');
-  assert.doesNotMatch(discoverPage, /localStorage|sessionStorage/, 'no browser-side persistent caching in DiscoverPage');
+  // Discover redesign P4: DiscoverPage carries NO browser-side CACHE of its
+  // own (no rail/catalog persistence). The ONLY sanctioned localStorage is
+  // the device-local feedback loop, which lives in the dedicated module
+  // ($lib/shared/discover-feedback.svelte.ts — keys mavero:discover:*),
+  // imported by DiscoverPage; nothing is sent anywhere new.
+  assert.doesNotMatch(discoverPage, /localStorage\.|sessionStorage\./, 'no browser-side persistent caching in DiscoverPage (all storage goes through the sanctioned modules)');
+  assert.match(discoverPage, /from '\$lib\/shared\/discover-feedback\.svelte'/, 'the only persistence DiscoverPage touches is the P4 device-local feedback module');
   assert.doesNotMatch(section, /localStorage|sessionStorage/, 'no browser-side persistent caching in the Adult rail');
   ok('10. UI cannot bypass API authorization (endpoint-only, closed params, no flags, no persistent cache)');
 }

@@ -191,10 +191,12 @@ const discoverPage = await readFile(new URL('../src/lib/components/DiscoverPage.
   assert.match(discoverPage, /localContinueItems = records\.map\(progressToMedia\)/, 'records convert through the shared presenter');
 
   // D. Initial load + Phase 9 refresh protections all assign the reactive state.
-  assert.match(discoverPage, /void loadContinue\(\)\.then\(\(records\) => \{ if \(cancelled\) return; localContinueItems = records\.map\(progressToMedia\); localContinueLoaded = true; \}\);/, 'onMount assigns both reactive states');
+  // (P4 follow-up: both paths converge through applyWatchRecords — it also
+  // feeds the personal rails the same converged record list.)
+  assert.match(discoverPage, /void loadContinue\(\)\.then\(\(records\) => \{ if \(cancelled\) return; applyWatchRecords\(records\); localContinueLoaded = true; \}\);/, 'onMount assigns both reactive states (through applyWatchRecords)');
   assert.match(discoverPage, /document\.addEventListener\('visibilitychange', handleDocumentVisibility\)/, 'visibilitychange reload intact');
   assert.match(discoverPage, /window\.addEventListener\('pageshow', handlePageShow\)/, 'pageshow/BFCache reload intact');
-  assert.match(discoverPage, /void loadContinue\(\)\.then\(\(records\) => \{ if \(destroyed\) return; localContinueItems = records\.map\(progressToMedia\); \}\);/, 'visibility/pageshow handlers refresh the reactive items');
+  assert.match(discoverPage, /void loadContinue\(\)\.then\(\(records\) => \{ if \(destroyed\) return; applyWatchRecords\(records\); \}\);/, 'visibility/pageshow handlers refresh the reactive items');
 
   // E. No polling / request loops introduced for Continue Watching.
   assert.doesNotMatch(discoverPage, /setInterval/, 'no polling intervals on Discover');

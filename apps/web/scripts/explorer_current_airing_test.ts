@@ -257,15 +257,13 @@ assert.match(adapter, /b\.lastEpisodeToAir\?\.airDate \?\? ''\)\.localeCompare\(
 assert.match(adapter, /getOrSetValidated<CurrentAiringResult>/, 'the rail result is cached via the validated (empty-never-cached) path');
 ok('adapter source contract: endpoint, predicates, classifier, sort, cache');
 
-assert.match(loader, /key: 'current-airing' \| 'popular' \| 'top-rated'/, 'ExplorerSection key union includes current-airing');
-assert.match(loader, /showMoreHref\?: string;/, 'showMoreHref is optional (Current Airing carries no dishonest CTA)');
-assert.match(loader, /episodeBadges\?: Record<string, string>;/, 'ExplorerSection carries the optional per-card badge map');
-assert.match(loader, /export function formatLatestEpisodeBadge/, 'the badge formatter is exported');
-assert.match(loader, /if \(type !== 'series' && type !== 'anime'\) return undefined;/, 'the section is TV-only (Movies page byte-identical)');
-assert.match(loader, /if \(result\.items\.length === 0\) return undefined;/, 'empty upstream → the section hides (never an empty rail)');
-assert.match(loader, /return undefined;\n  }\n}/, 'upstream failures are caught → the section hides (never a broken page)');
-assert.match(loader, /if \(airingSection && airingSection\.items\.length > 0\) \{[\s\S]*?airingSection\.items\.forEach\(\(item\) => seen\.add\(itemKey\(item\)\)\);[\s\S]*?sections\.push\(airingSection\);/, 'Current Airing is pushed FIRST (topmost rail) and feeds the cross-section dedup');
-ok('explorer-load source contract: TV-only, graceful hide, topmost + dedup');
+// Discover redesign P5: the page-level sections machinery (ExplorerSection
+// union, loadCurrentAiringSection, dedup) is pruned from explorer-load —
+// the current-airing section renders from the TV payload now. What
+// explorer-load keeps is the badge formatter /api/tv/home shares.
+assert.doesNotMatch(loader, /export (type |async function |function )(ExplorerSection|loadCurrentAiringSection|loadExplorerSections)/, 'the P5 page-level section machinery is pruned (no dead exports)');
+assert.match(loader, /export function formatLatestEpisodeBadge/, 'the badge formatter survives (shared with /api/tv/home)');
+ok('explorer-load source contract: P5 pruning + the shared badge formatter');
 
 assert.match(explorerPage, /episodeBadges=\{section\.episodeBadges\}/, 'ExplorerPage passes the badge map to ContentRail');
 assert.match(contentRail, /episodeBadges = undefined/, 'ContentRail defaults the badge map (every existing rail byte-identical)');

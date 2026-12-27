@@ -101,8 +101,9 @@ console.log('\n4 — sitemap remains clean (regression pin against future reintr
   for (const slug of fixtureSlugs) {
     ok(!sitemap.includes(slug), `4c. sitemap does NOT emit fixture slug "${slug}"`);
   }
-  // The verified static public pages remain.
-  ok(sitemap.includes("'/'") && sitemap.includes("'/movies'") && sitemap.includes("'/tv-shows'") && sitemap.includes("'/anime'"), '4d. the verified static public pages are still emitted');
+  // The verified static public page remains; the three former collection
+  // routes are redirect-only since Discover redesign P5 (never listed).
+  ok(sitemap.includes("'/'") && !sitemap.includes("'/movies'") && !sitemap.includes("'/tv-shows'") && !sitemap.includes("'/anime'"), '4d. the verified static public page is still emitted (P5: the former collection routes are redirects, not sitemap entries)');
 }
 
 console.log('\n5 — detail page routes still 404 on thrown service errors (existing behaviour preserved)');

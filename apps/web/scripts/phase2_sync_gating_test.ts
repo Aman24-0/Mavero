@@ -43,12 +43,9 @@ const read = (relative: string) => readFileSync(path.join(REPO_ROOT, relative), 
 const libraryAware = [
   '/library',
   '/discover',
-  // Navigation & Settings Redesign, Phase 1 — the collection destinations
-  // moved from /discover/{movies,series,anime} to first-class routes and
-  // keep the same library-aware behavior.
-  '/movies',
-  '/tv-shows',
-  '/anime',
+  // Discover redesign P5: the former standalone listing prefixes are
+  // gone (redirect-only → /discover, already library-aware); the
+  // detail-page prefixes below carry the same library-aware behavior.
   '/watch/movie/123',
   '/watch/series/series-8633518',
   '/watch/anime/anime-94605',

@@ -5,9 +5,13 @@ import type { ContentType } from '$data/content';
  *
  * ONE source of truth for how each content destination is presented in
  * user-facing copy (headings, titles, rails, meta). Consumed by
- * ExplorerPage (the Movies / TV Shows / Anime Explorers). Keeping this
- * map shared prevents the "Seriess"-class pluralization drift this
- * redesign already fixed once.
+ * ExplorerPage (the Upcoming page + the TV widget's Discover chrome).
+ * Keeping this map shared prevents the "Seriess"-class pluralization
+ * drift this redesign already fixed once.
+ *
+ * Discover redesign P5: the former DESTINATION_ROUTES map is DELETED —
+ * its three listing targets are redirect-only routes now (→
+ * /discover?type=…) and nothing links to them anymore.
  */
 export const DESTINATION_LABELS: Record<ContentType, { plural: string; singular: string; prose: string; description: string }> = {
   movie: {
@@ -28,11 +32,4 @@ export const DESTINATION_LABELS: Record<ContentType, { plural: string; singular:
     prose: 'anime',
     description: 'Browse the latest anime, ranked and ready for tonight.'
   }
-};
-
-/** Canonical route for each content destination (Phase 1). */
-export const DESTINATION_ROUTES: Record<ContentType, string> = {
-  movie: '/movies',
-  series: '/tv-shows',
-  anime: '/anime'
 };

@@ -42,14 +42,16 @@ async function loadTrendingMoviesByLanguages(languages: string[]): Promise<RailR
   }
 }
 
-// Explorer redesign note: the former paginated collection loader
-// (loadCollectionData + MAX_COLLECTION_PAGE) and the Phase 4 destination
-// loader (loadDestinationData + its rail helpers) were REMOVED — the
-// Explorer pages now load through loadExplorerData/explorerFeed in
-// explorer-load.ts, which composes the SAME collection()/discover()/
-// popular() service calls with the closed genre/language taxonomies.
-// Everything above (loadRail, loadTrendingMoviesByLanguages) still
-// serves the Discover page exactly as before.
+// Explorer redesign note (updated in Discover redesign P5): the former
+// paginated collection loader (loadCollectionData + MAX_COLLECTION_PAGE)
+// and the Phase 4 destination loader (loadDestinationData + its rail
+// helpers) were REMOVED — and the Explorer LISTING pages themselves are
+// gone too (redirect-only to /discover?type=… since P5). What remains of
+// explorer-load.ts is the filtered feed service (explorerFeed) behind
+// /api/explorer/feed — the SAME collection()/discover()/popular() service
+// calls with the closed genre/language taxonomies. Everything above
+// (loadRail, loadTrendingMoviesByLanguages) still serves the Discover
+// page exactly as before.
 
 // ============================================================
 // Discover Hero daily lineup.

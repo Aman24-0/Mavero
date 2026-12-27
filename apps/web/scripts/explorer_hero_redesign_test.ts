@@ -1,11 +1,13 @@
 // MAVERO — LT-18 Explorer Hero Redesign: focused regression suite.
 //
-// Covers LT-18 §5 (Movies / TV Shows / Anime hero carousel redesigned to
-// Discover's cinematic design language) with SOURCE-CONTRACT sections over
-// SpotlightCarousel.svelte + ExplorerPage.svelte + the three routes.
+// Covers LT-18 §5 (cinematic hero carousel in Discover's design language)
+// with SOURCE-CONTRACT sections over SpotlightCarousel.svelte +
+// ExplorerPage.svelte. Discover redesign P5 removed the three standalone
+// listing routes (redirect-only now) — §A pins the redirect contract;
+// the carousel itself is Upcoming's hero + the TV widget chrome.
 //
 // Directive case map (LT-18 §6F):
-//   Movies / TV Shows / Anime mount the carousel ....... §A
+//   the former listing routes are redirect-only ........... §A
 //   cinematic full-bleed visual language ................ §B
 //   content stack (kicker/title/meta/desc/CTAs) ......... §C
 //   cinematic pagination + slide navigation ............. §D
@@ -31,10 +33,11 @@ const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'u
 const spotlight = read('../src/lib/components/SpotlightCarousel.svelte');
 const explorer = read('../src/lib/components/ExplorerPage.svelte');
 const discover = read('../src/lib/components/DiscoverPage.svelte');
-const routes = {
-        movies: read('../src/routes/movies/+page.svelte'),
-        series: read('../src/routes/tv-shows/+page.svelte'),
-        anime: read('../src/routes/anime/+page.svelte')
+const readOrNull = (p: string): string | null => { try { return read(p); } catch { return null; } };
+const formerListingRoutes = {
+        movies: readOrNull('../src/routes/movies/+page.svelte'),
+        series: readOrNull('../src/routes/tv-shows/+page.svelte'),
+        anime: readOrNull('../src/routes/anime/+page.svelte')
 };
 
 /** Slice a source string from a start marker to just before an end marker. */
@@ -47,24 +50,20 @@ function sliceOf(source: string, start: string, end: string): string {
 }
 
 // ============================================================
-// §A — All three Explorers mount the redesigned carousel
+// §A — the former listing routes are REDIRECT-ONLY (P5); the
+//      carousel contract itself is component-level
 // ============================================================
 {
-        for (const [key, source] of Object.entries(routes)) {
-                assert.ok(
-                        source.includes('spotlight={data.spotlight}'),
-                        `${key} route passes the spotlight through (prop contract intact)`
-                );
-                assert.ok(
-                        source.includes('ExplorerPage'),
-                        `${key} route renders the shared ExplorerPage`
-                );
+        for (const [key, source] of Object.entries(formerListingRoutes)) {
+                assert.ok(source === null, `${key} listing page component is deleted (redirect-only since P5)`);
         }
+        const redirectServer = read('../src/routes/movies/+page.server.ts');
+        assert.ok(redirectServer.includes('redirect(308, `/discover?type=movie`)'), 'the former movie listing route redirects to the Discover type tab');
         // The public props/data contract is unchanged.
         assert.ok(spotlight.includes('items = []'), 'items prop preserved');
         assert.ok(spotlight.includes("ariaLabel = 'Spotlight'"), 'ariaLabel prop preserved');
         assert.ok(spotlight.includes('MAX_SLIDES = 6'), 'the 6-slide lineup window is preserved');
-        ok('A. Movies / TV Shows / Anime all mount the carousel; props + 6-slide contract intact');
+        ok('A. redirect-only listing routes; carousel props + 6-slide contract intact');
 }
 
 // ============================================================

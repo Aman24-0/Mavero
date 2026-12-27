@@ -51,9 +51,9 @@ const loader = read('../src/lib/server/content/explorer-load.ts');
 const types = read('../src/lib/server/content/types.ts');
 const tmdbAdapter = read('../src/lib/server/content/adapters/tmdb.ts');
 const routes = {
-  movies: read('../src/routes/movies/+page.svelte'),
-  series: read('../src/routes/tv-shows/+page.svelte'),
-  anime: read('../src/routes/anime/+page.svelte')
+  movies: read('../src/routes/movies/+page.server.ts'),
+  series: read('../src/routes/tv-shows/+page.server.ts'),
+  anime: read('../src/routes/anime/+page.server.ts')
 };
 const legacyServers = {
   movies: read('../src/routes/discover/movies/+page.server.ts'),
@@ -81,39 +81,46 @@ assert.doesNotMatch(bareCondition![1], /'\/movies'|'\/tv-shows'|'\/anime'/, 'the
 const elseBranch = rootLayout.slice(rootLayout.indexOf('{:else}'), rootLayout.indexOf('{/if}'));
 assert.match(elseBranch, /<AppShell currentPath=\{page\.url\.pathname\}/, 'the new destinations render inside AppShell');
 assert.doesNotMatch(elseBranch, /showMobileNav/, 'MAV-21: global navigation is unconditional (no /settings opt-out)');
-ok('1. /movies, /tv-shows, /anime render inside the consumer AppShell (no bare render)');
+ok('1. /discover (all type tabs) renders inside the consumer AppShell (no bare render)');
 
 // ============================================================
-// 2. NAV — AppShell carries the six destinations; no Discover dependency
+// 2. NAV — AppShell's IA after Discover redesign P5: Discover's own
+//    type tabs own the content destinations (the standalone listing
+//    entries + the floating chips row are REMOVED); Live TV stays.
 // ============================================================
-assert.match(appShell, /Discover[\s\S]*Movies[\s\S]*TV Shows[\s\S]*Anime[\s\S]*Live TV[\s\S]*Search/, 'consumer primary links: Discover/Movies/TV Shows/Anime/Live TV/Search (LT-1)');
+assert.match(appShell, /Upcoming[\s\S]*Live TV[\s\S]*Discover[\s\S]*Search/, 'consumer primary links: Upcoming/Live TV/Discover/Search (P5 pill)');
+assert.doesNotMatch(appShell, /href: '\/movies'|href: '\/tv-shows'|href: '\/anime'/, 'no nav entry points at the former listing routes (P5: Discover type tabs own them)');
+assert.doesNotMatch(appShell, /discover-chips/, 'the floating chips row is removed (no duplicate control next to the type tabs)');
 assert.match(appShell, /class="mobile-nav"/, 'mobile bottom nav still defined for consumer pages');
 assert.doesNotMatch(appShell, /\/admin|\/discover\/movies/, 'AppShell gains no route special cases (new destinations are normal AppShell pages)');
 // The back link to Discover is gone — these are not child pages anymore,
 // and the Explorer UI carries no Discover dependency.
 assert.doesNotMatch(explorerPage, /back-link/, 'no "← Discover" back link in the Explorer shell');
 assert.doesNotMatch(explorerPage, /href="\/discover"/, 'no Discover dependency remains in the Explorer shell');
-ok('2. AppShell carries the six destinations; the Explorer shell has no Discover dependency');
+ok('2. AppShell IA: Discover + its type tabs own the content destinations; Live TV kept');
 
 // ============================================================
-// 3. REDIRECTS — legacy paths redirect permanently, query preserved
+// 3. REDIRECTS — legacy paths redirect permanently to the Discover
+//    type tabs (retargeted in P5 — no 308-to-308 chains)
 // ============================================================
-assert.match(legacyServers.movies, /throw redirect\(308, `\/movies\$\{url\.search\}`\)/, '/discover/movies → 308 /movies with query');
-assert.match(legacyServers.series, /throw redirect\(308, `\/tv-shows\$\{url\.search\}`\)/, '/discover/series → 308 /tv-shows with query');
-assert.match(legacyServers.anime, /throw redirect\(308, `\/anime\$\{url\.search\}`\)/, '/discover/anime → 308 /anime with query');
+assert.match(legacyServers.movies, /throw redirect\(308, `\/discover\?type=movie`\)/, '/discover/movies → 308 the Discover movie tab');
+assert.match(legacyServers.series, /throw redirect\(308, `\/discover\?type=tv`\)/, '/discover/series → 308 the Discover TV tab');
+assert.match(legacyServers.anime, /throw redirect\(308, `\/discover\?type=anime`\)/, '/discover/anime → 308 the Discover anime tab');
 for (const [key, server] of Object.entries(legacyServers)) {
   assert.doesNotMatch(server, /loadCollectionData|loadExplorerData/, `${key} legacy route has no page loader (no duplicate implementation)`);
   assert.doesNotMatch(server, /export const actions/, `${key} legacy route exports no actions`);
 }
-ok('3. legacy routes are permanent query-preserving redirects with zero page implementation');
+// P5: the top-level listing routes are redirect-only too (no UI).
+for (const [key, server] of Object.entries(routes)) {
+  assert.match(server, /redirect\(308, `\/discover\?type=/, `${key} listing route redirects to the Discover type tab`);
+  assert.doesNotMatch(server, /loadCollectionData|loadExplorerData/, `${key} listing route has no page loader (no duplicate implementation)`);
+}
+ok('3. legacy + former listing routes are permanent redirects with zero page implementation');
 
 // ============================================================
-// 4. ROUTES — the new paths use the shared ExplorerPage (one Explorer
-//    per destination: spotlight + chips + sections / filtered feed)
+// 4. ROUTES — redirect-only since P5; the shared ExplorerPage chrome
+//    survives for Upcoming + the TV widget (spotlight + sections)
 // ============================================================
-assert.match(routes.movies, /<ExplorerPage\s+type="movie"/, '/movies renders the shared ExplorerPage');
-assert.match(routes.series, /<ExplorerPage\s+type="series"/, '/tv-shows renders the shared ExplorerPage');
-assert.match(routes.anime, /<ExplorerPage\s+type="anime"/, '/anime renders the shared ExplorerPage');
 assert.match(explorerPage, /<SpotlightCarousel items=\{effSpotlight\}/, 'the Explorer embeds the spotlight carousel (TV-UX pass: effSpotlight falls back to the TV payload on the widget build — server props stay primary on the web)');
 assert.match(explorerPage, /<ContentRail title=\{section\.title\} items=\{section\.items\} href=\{section\.showMoreHref \|\| ''\} linkLabel="Show more" episodeBadges=\{section\.episodeBadges\} tvLoadMore=\{IS_WGT_BUILD && \(section as unknown as TvExplorerSection\)\.source \? tvSectionLoader\(section as unknown as TvExplorerSection\) : null\} \/>/, 'unfiltered sections render through the existing ContentRail (+ the Follow-up task 2 Show-more CTA; Current Airing passes its per-card episode badges; TV-UX pass: the trailing tvLoadMore loader is widget-build-only and null on the web)');
 // Deep-audit: the pre-Phase-5 assertion pinned the inline string
@@ -122,8 +129,7 @@ assert.match(explorerPage, /<ContentRail title=\{section\.title\} items=\{sectio
 // truth for the public URL contract). The spotlight Play link MUST use the
 // shared watchPath helper with the slide's anime-aware classification.
 assert.match(spotlightCarousel, /watchPath\(slide\.id, slide\.type, slide\.isAnime, slide\.animeFormat\)/, 'spotlight Play links through the shared watch route helper (playback preserved, anime-aware)');
-for (const [key, src] of Object.entries(routes)) assert.match(src, /totalPages=\{data\.totalPages\}/, `${key} route passes totalPages through`);
-ok('4. the three first-class routes reuse one shared ExplorerPage (spotlight + chips + sections/feed)');
+ok('4. redirect-only listing routes; the shared ExplorerPage chrome survives (Upcoming + TV widget)');
 
 // ============================================================
 // 5. FILTER — canonical URLs, first-page reset, server-side safety
@@ -132,9 +138,10 @@ assert.match(explorerPage, /void goto\(`\$\{page\.url\.pathname\}\$\{query \? `\
 assert.match(explorerPage, /function updateFilters\(next: \{ genre\?: string; language\?: string; sort\?: string \}\)/, 'filter changes carry the Explorer dimensions (genre/language/sort)');
 assert.match(explorerPage, /function clearAllFilters\(\)/, 'clear filters drops genre + language + sort');
 assert.doesNotMatch(explorerPage, /localStorage|sessionStorage/, 'no browser persistence for filter state');
-assert.match(loader, /isExplorerGenre\(type, genreParam\)/, 'genre values validated against the closed taxonomy (server-side)');
-assert.match(loader, /isExplorerLanguage\(type, languageParam\)/, 'language values validated per type (server-side)');
-assert.match(loader, /page >= 1 && page <= MAX_EXPLORER_FEED_PAGE \? page : 1/, 'out-of-range pages clamp safely to 1 (server-side)');
+// P5: the URL filter contract moved entirely to the feed endpoint
+// (the SSR seed + its server-side parsing are gone with the pages).
+assert.match(loader, /explorerGenreId\(type, filters\.genre\)/, 'genre names resolve to real per-type TMDB ids (service-side)');
+assert.doesNotMatch(loader, /parseExplorerPage|isExplorerLanguage\(type, languageParam\)/, 'the P5 page-side URL parsing is pruned (the endpoint validates genre/language/sort)');
 assert.doesNotMatch(explorerPage, /feedItems = feedItems\.filter\(item => item\.genres/, 'no client-side genre filtering — the server feed stays authoritative');
 ok('5. filter behavior: canonical URLs, closed-taxonomy validation, server-side clamping');
 
@@ -221,7 +228,9 @@ assert.ok(labelsBlock, 'DESTINATION_LABELS source captured');
 assert.match(labelsBlock![1], /series: \{\s*plural: 'TV Shows'/, 'series destination is presented as "TV Shows"');
 assert.match(labelsBlock![1], /movie: \{\s*plural: 'Movies'/, 'movie destination is "Movies"');
 assert.match(labelsBlock![1], /anime: \{\s*plural: 'Anime'/, 'anime destination stays "Anime" (never "Animes")');
-assert.match(labelsModule, /export const DESTINATION_ROUTES: Record<ContentType, string> = \{\s*movie: '\/movies',\s*series: '\/tv-shows',\s*anime: '\/anime'\s*\}/, 'canonical routes map unchanged');
+// Discover redesign P5: the DESTINATION_ROUTES href map is DELETED
+// (its targets are redirect-only routes; nothing links to them).
+assert.doesNotMatch(labelsModule, /export const DESTINATION_ROUTES/, 'the redirect-targeted routes map is deleted (no dead exports)');
 // The card badge pipeline is untouched — classification still says
 // "Series" on cards (formatType), only destination copy is renamed.
 assert.match(mediaCard, /formatType|formatBadges|isAnime/, 'card classification badges still flow through the existing pipeline');

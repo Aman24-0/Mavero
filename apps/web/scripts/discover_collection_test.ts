@@ -2,20 +2,19 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 // MAVERO — Collection/feed pagination + filter contract (Explorer
-// redesign). The Explorer pages replaced the old paginated Collection
-// grid with the progressive feed; the SERVER contract stays anchored
-// on the same `collection()` service, now extended with the Explorer
-// language filter (validated against the existing DiscoverLanguage
-// union) and served through loadExplorerData (SSR seed) +
-// /api/explorer/feed (client-side pages).
+// redesign; updated for Discover redesign P5). The three standalone
+// listing routes are REDIRECT-ONLY since P5; the SERVER contract stays
+// anchored on the same `collection()` service, extended with the
+// Explorer language filter (validated against the existing
+// DiscoverLanguage union) and served through /api/explorer/feed
+// (client-side pages; the TV widget + Upcoming consume it).
 const loader = await readFile(new URL('../src/lib/server/content/explorer-load.ts', import.meta.url), 'utf8');
 const service = await readFile(new URL('../src/lib/server/content/service.ts', import.meta.url), 'utf8');
 const tmdbAdapter = await readFile(new URL('../src/lib/server/content/adapters/tmdb.ts', import.meta.url), 'utf8');
 const feedEndpoint = await readFile(new URL('../src/routes/api/explorer/feed/+server.ts', import.meta.url), 'utf8');
 const explorerPage = await readFile(new URL('../src/lib/components/ExplorerPage.svelte', import.meta.url), 'utf8');
-// The three Explorer routes now serve the Explorer experience via
-// loadExplorerData (which composes the SAME collection() service for
-// the filtered feed — the URL filter contract carries genre/language).
+// The three former Explorer routes are redirect-only since P5 (their
+// assertions below pin the redirect contract).
 const routes = await Promise.all([
   readFile(new URL('../src/routes/movies/+page.server.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/routes/tv-shows/+page.server.ts', import.meta.url), 'utf8'),
@@ -45,16 +44,18 @@ assert.ok(animeMerged, 'getTmdbAnimeMerged source captured');
 assert.doesNotMatch(animeMerged![0], /\btotalPages\b/, 'anime merged path does NOT report a total (never invent N)');
 assert.match(tmdbAdapter, /export type AnimeGenreConstraint = \{ movieGenreId\?: number; tvGenreId\?: number \}/, 'the anime genre constraint maps per-side ids');
 
-// ── Explorer feed loader contract. ──
-assert.match(loader, /url\.searchParams\.get\('page'\)/, 'the page param is still server-parsed');
+// ── Explorer feed loader contract (post Discover redesign P5 — the
+//    SSR seed is gone; the service feeds /api/explorer/feed only). ──
 assert.match(loader, /collection\(type, safePage, collectionFilters\)/, 'the movie/series feed calls the collection service');
 assert.match(loader, /hasNextPage: result\.hasNextPage/, 'hasNextPage flows through');
 assert.match(loader, /MAX_EXPLORER_FEED_PAGE = 20/, 'the 1..20 serving window survives (single named constant)');
-assert.match(loader, /parseExplorerPage/, 'out-of-range pages clamp safely to 1 (server-side)');
-assert.match(loader, /isExplorerGenre\(type, genreParam\)/, 'genre params are validated against the closed taxonomy (fail-safe)');
-assert.match(loader, /isExplorerLanguage\(type, languageParam\)/, 'language params are validated per type (fail-safe)');
 assert.match(loader, /explorerGenreId\(type, filters\.genre\)/, 'genre names resolve to REAL per-type TMDB ids before querying');
-for (const route of routes) assert.match(route, /loadExplorerData\('[^']+', url\)/);
+// Discover redesign P5: the three former listing routes are REDIRECT-ONLY
+// (no page loader; URL filter validation lives in the feed endpoint).
+for (const route of routes) {
+  assert.doesNotMatch(route, /loadExplorerData/, 'the former listing route has no page loader (redirect-only since P5)');
+  assert.match(route, /redirect\(308, `\/discover\?type=/, 'the former listing route redirects to the Discover type tab');
+}
 
 // ── Feed endpoint contract (client-side progressive pages). ──
 assert.match(feedEndpoint, /isContentType\(typeParam\)/, 'the endpoint validates the type union');
