@@ -149,7 +149,11 @@
     background: var(--color-text); color: #141210;
     border-color: var(--color-text); font-weight: 700;
   }
-  .dfb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  /* OWNER FEEDBACK — the active-chips row wraps and NEVER strands the
+     Clear all control: long chip labels ellipsize (no chip can push
+     the row into a horizontal overflow) and Clear all is a flex-fixed
+     item at the end of the wrapped flow, always reachable. */
+  .dfb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
   .dfb-chip {
     display: inline-flex; align-items: center; gap: 5px;
     font-size: 0.64rem; padding: 5px 9px;
@@ -158,7 +162,10 @@
     background: var(--color-primary-soft);
     color: var(--color-text);
     cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
   }
+  .dfb-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dfb-chip.exclude {
     border-color: var(--color-danger);
     background: rgba(255, 77, 109, 0.12);
@@ -166,6 +173,7 @@
   }
   .dfb-chip.exclude span { text-decoration: line-through; }
   .dfb-clear {
+    flex: 0 0 auto;
     margin-left: 2px;
     font-size: 0.62rem;
     color: var(--color-text-deep);

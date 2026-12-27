@@ -29,14 +29,24 @@
 //                 "not slasher" → excludeGenres / excludeKeywords —
 //                 scanned BEFORE includes so "not comedy" never also
 //                 adds +Comedy.
+//   v. VIBE GROUPS intent words (owner feedback) — gore/blood words
+//                 (gore, gory, bloody, blood, splatter, khoon, khoon
+//                 kharaba/kharabe) → Horror 27 + Thriller 53 + the
+//                 gore/splatter/blood keywords; violence words
+//                 (violent, violence, murder, massacre, torture,
+//                 cannibal, maar dhaad) → Thriller 53 + Action 28 +
+//                 the violence/massacre/murder/torture/cannibal
+//                 keywords. The parser reads the VIBE, not the words.
 //   d. TAGS       verified DISCOVER_TAGS keyword ids (+ simple plural
 //                 inflections: slashers, heists, zombies).
-//   c. GENRES     genre synonyms → taxonomy genre ids.
+//   c. GENRES     genre synonyms → taxonomy genre ids (Hinglish
+//                 included: darawani → Horror, hasi → Comedy,
+//                 pyar/pyaar → Romance).
 //   e. RUNTIME    "under 2 hours" / "<2h" / "under 120 min" → 120;
 //                 "short"/"quick" → 90.
 //   f. YEAR       "90s" → 1990–1999 · a 4-digit year → that year ·
-//                 "new"/"recent"/"latest" → yearFrom = current−1 ·
-//                 "classic"/"old" → yearTo 1999.
+//                 "new"/"recent"/"latest"/"nayi" → yearFrom = current−1 ·
+//                 "classic"/"old"/"purani" → yearTo 1999.
 //   g. RATING     good → 7 · great → 7.5 · best/highly rated → 8.
 //   h. LANGUAGE   korean→ko · japanese→ja · hindi/bollywood→hi ·
 //                 english/hollywood→en · spanish→es · turkish→tr ·
@@ -51,7 +61,10 @@
 // Also exported: discoverVibeTokensFromFilter() — rebuilds the
 // understood tokens FROM a filter state (used by the server to label
 // the VALIDATED LLM output honestly — the model's own `understood`
-// array is never trusted verbatim).
+// array is never trusted verbatim) — and
+// discoverVibeHasSemanticDimension(), the honest "NOT UNDERSTOOD"
+// guard (a type-only parse is not an understanding; it would render
+// a 20,000-title grid of everything).
 // ============================================================
 
 import {
@@ -60,7 +73,7 @@ import {
   DISCOVER_FILTER_LANGUAGES,
   DISCOVER_GENRES,
   DISCOVER_MOOD_BY_ID,
-  DISCOVER_TAG_BY_ID,
+  discoverKeywordLabel,
   DISCOVER_TAGS,
   discoverBundleToFilterState,
   mergeDiscoverBundleFilter,
@@ -117,13 +130,15 @@ function takeMatch(text: string, pattern: RegExp): { match: RegExpMatchArray; re
 }
 
 /** The unmatched remainder — stop words and empties stripped so the
- *  leftover reads like the user's own words ("villain"), not noise. */
+ *  leftover reads like the user's own words ("villain"), not noise.
+ *  The Hinglish connector words ("type ki", "wali") are stop words too. */
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'and', 'or', 'of', 'for', 'with', 'some', 'any', 'please', 'me', 'my', 'we', 'i', 'us',
   'want', 'wanna', 'need', 'like', 'feeling', 'feel', 'something', 'thing', 'stuff', 'watch', 'watching',
   'but', 'just', 'only', 'really', 'very', 'much', 'lots', 'lot',
   'to', 'on', 'in', 'at', 'that', 'this', 'it', 'its', 'is', 'are', 'be', 'give', 'about', 'from', 'night',
-  'tonight', 'now', 'today', 'vibe', 'vibes', 'recommend', 'recommendation', 'recommendations', 'good'
+  'tonight', 'now', 'today', 'vibe', 'vibes', 'recommend', 'recommendation', 'recommendations', 'good',
+  'type', 'kind', 'sort', 'ki', 'ke', 'ka', 'wala', 'wali', 'wale'
 ]);
 
 function unmatchedRemainder(text: string): string {
@@ -141,9 +156,9 @@ function unmatchedRemainder(text: string): string {
 /** Genre synonyms → taxonomy genre id (the P3 spec table; plurals and
  *  the obvious industry words included). */
 const GENRE_SYNONYMS: readonly { id: number; words: readonly string[] }[] = [
-  { id: 27, words: ['scary', 'horror', 'horrors', 'spooky', 'creepy'] },
-  { id: 35, words: ['funny', 'comedy', 'comedies'] },
-  { id: 10749, words: ['romantic', 'romance', 'love story', 'love stories'] },
+  { id: 27, words: ['scary', 'horror', 'horrors', 'spooky', 'creepy', 'darawani', 'darawna'] },
+  { id: 35, words: ['funny', 'comedy', 'comedies', 'hasi'] },
+  { id: 10749, words: ['romantic', 'romance', 'love story', 'love stories', 'pyar', 'pyaar', 'date', 'date night'] },
   { id: 28, words: ['action'] },
   { id: 878, words: ['sci fi', 'science fiction', 'scifi'] },
   { id: 53, words: ['thriller', 'thrillers', 'suspense'] },
@@ -192,6 +207,32 @@ function tagVariants(name: string): string[] {
   if (!folded.endsWith('s')) variants.push(`${folded}s`);
   return variants;
 }
+
+// -----------------------------------------------------------
+// VIBE WORD GROUPS (owner feedback — the parser must read the VIBE,
+// not just copy words). A word that carries an INTENT maps to BOTH
+// the matching genres AND the verified gore/violence tag ids, so the
+// offline fallback produces the same semantic result the LLM prompt
+// rules teach: "bloody gore movies" → Horror 27 + Thriller 53 + the
+// gore/splatter/blood keywords. Hinglish reads too: khoon / khoon
+// kharaba / khoon kharabe = blood & gore; maar dhaad = violence &
+// action. (darawani / hasi / pyar live in GENRE_SYNONYMS above; the
+// year words purani / nayi in the year matchers below.)
+// -----------------------------------------------------------
+const VIBE_GROUPS: readonly { words: readonly string[]; genreIds: readonly number[]; tagIds: readonly number[] }[] = [
+  {
+    // gore / blood intent
+    words: ['gore', 'gory', 'bloody', 'blood', 'splatter', 'khoon', 'khoon kharaba', 'khoon kharabe'],
+    genreIds: [27, 53],
+    tagIds: [10292, 344603, 284439] // gore · splatter · blood (verified)
+  },
+  {
+    // violence / killing intent
+    words: ['violent', 'violence', 'murder', 'murders', 'murderous', 'massacre', 'torture', 'cannibal', 'maar dhaad', 'maar dhad'],
+    genreIds: [53, 28],
+    tagIds: [312898, 14546, 9826, 13006, 14895] // violence · massacre · murder · torture · cannibal (verified)
+  }
+];
 
 const TAG_MATCHERS: readonly { id: number; words: readonly string[] }[] = DISCOVER_TAGS.map((tag) => ({
   id: tag.id,
@@ -257,12 +298,10 @@ export function discoverVibeTokensFromFilter(state: DiscoverFilterState): VibeTo
     tokens.push({ label: `No ${GENRE_WORD_BY_ID.get(id) ?? `Genre ${id}`}`, kind: 'excludeGenre', remove: { kind: 'excludeGenre', id } });
   }
   for (const id of state.keywordIds) {
-    const tag = DISCOVER_TAG_BY_ID.get(id);
-    tokens.push({ label: tag?.label ?? `Tag ${id}`, kind: 'tag', remove: { kind: 'keyword', id } });
+    tokens.push({ label: discoverKeywordLabel(id) ?? `Tag ${id}`, kind: 'tag', remove: { kind: 'keyword', id } });
   }
   for (const id of state.excludeKeywordIds) {
-    const tag = DISCOVER_TAG_BY_ID.get(id);
-    tokens.push({ label: `No ${tag?.label ?? `Tag ${id}`}`, kind: 'excludeTag', remove: { kind: 'excludeKeyword', id } });
+    tokens.push({ label: `No ${discoverKeywordLabel(id) ?? `Tag ${id}`}`, kind: 'excludeTag', remove: { kind: 'excludeKeyword', id } });
   }
   if (state.yearFrom !== null || state.yearTo !== null) {
     tokens.push({ label: yearLabel(state.yearFrom, state.yearTo), kind: 'year', remove: { kind: 'year' } });
@@ -289,6 +328,31 @@ function clampYear(value: number): number | null {
   return year >= 1900 && year <= YEAR_CAP + 1 ? year : null;
 }
 
+/** OWNER FEEDBACK — the honest "NOT UNDERSTOOD" guard: a parse that
+ *  carries NO semantic dimension (only `type`, i.e. no genres, no
+ *  keywords, no mood/collection, no year/rating/runtime/language)
+ *  is NOT an understanding — it would render a 20,000-title grid of
+ *  every movie. Used by the vibe box AND the server chain to treat
+ *  such parses as not-understood (the empty filter + the "Couldn't
+ *  read that" note). Sort alone is NOT semantic either (it only
+ *  re-orders the whole catalog). */
+export function discoverVibeHasSemanticDimension(state: DiscoverFilterState): boolean {
+  return (
+    state.preset !== null ||
+    state.genreIds.length > 0 ||
+    state.excludeGenreIds.length > 0 ||
+    state.keywordIds.length > 0 ||
+    state.excludeKeywordIds.length > 0 ||
+    state.yearFrom !== null ||
+    state.yearTo !== null ||
+    state.minRating !== null ||
+    state.minVotes !== null ||
+    state.maxVotes !== null ||
+    state.runtimeMax !== null ||
+    state.language !== null
+  );
+}
+
 export function parseDiscoverVibe(text: string): DiscoverVibeParse {
   const normalized = normalizePhrase(text);
   let rest = normalized;
@@ -309,22 +373,26 @@ export function parseDiscoverVibe(text: string): DiscoverVibeParse {
   const understood: VibeToken[] = [];
 
   const addGenre = (id: number, label: string) => {
-    if (!genreIds.includes(id)) genreIds.push(id);
+    // Dedupe BOTH the id list and the chip: a word can be matched by
+    // two passes (a vibe group + the plain genre pass) — one chip.
+    if (genreIds.includes(id)) return;
+    genreIds.push(id);
     understood.push({ label, kind: 'genre', remove: { kind: 'genre', id } });
   };
   const addExcludeGenre = (id: number) => {
-    if (!excludeGenreIds.includes(id)) excludeGenreIds.push(id);
+    if (excludeGenreIds.includes(id)) return;
+    excludeGenreIds.push(id);
     understood.push({ label: `No ${GENRE_WORD_BY_ID.get(id) ?? `Genre ${id}`}`, kind: 'excludeGenre', remove: { kind: 'excludeGenre', id } });
   };
   const addKeyword = (id: number) => {
-    if (!keywordIds.includes(id)) keywordIds.push(id);
-    const tag = DISCOVER_TAG_BY_ID.get(id);
-    understood.push({ label: tag?.label ?? `Tag ${id}`, kind: 'tag', remove: { kind: 'keyword', id } });
+    if (keywordIds.includes(id)) return;
+    keywordIds.push(id);
+    understood.push({ label: discoverKeywordLabel(id) ?? `Tag ${id}`, kind: 'tag', remove: { kind: 'keyword', id } });
   };
   const addExcludeKeyword = (id: number) => {
-    if (!excludeKeywordIds.includes(id)) excludeKeywordIds.push(id);
-    const tag = DISCOVER_TAG_BY_ID.get(id);
-    understood.push({ label: `No ${tag?.label ?? `Tag ${id}`}`, kind: 'excludeTag', remove: { kind: 'excludeKeyword', id } });
+    if (excludeKeywordIds.includes(id)) return;
+    excludeKeywordIds.push(id);
+    understood.push({ label: `No ${discoverKeywordLabel(id) ?? `Tag ${id}`}`, kind: 'excludeTag', remove: { kind: 'excludeKeyword', id } });
   };
   const hasExtras = () =>
     type !== 'all' ||
@@ -395,6 +463,22 @@ export function parseDiscoverVibe(text: string): DiscoverVibeParse {
     if (hit) {
       rest = hit.rest;
       addExcludeKeyword(tag.id);
+    }
+  }
+
+  // --- v. VIBE GROUPS (intent words → genres + verified tags, BEFORE
+  //        the plain tag/genre passes so "bloody gore movies" reads as
+  //        Horror + Thriller + gore/splatter/blood, not bare words)
+  for (const group of VIBE_GROUPS) {
+    const hit = takeMatch(rest, buildPhraseRegex(group.words));
+    if (hit) {
+      rest = hit.rest;
+      for (const id of group.genreIds) {
+        addGenre(id, GENRE_WORD_BY_ID.get(id) ?? `Genre ${id}`);
+      }
+      for (const id of group.tagIds) {
+        addKeyword(id);
+      }
     }
   }
 
@@ -485,12 +569,12 @@ export function parseDiscoverVibe(text: string): DiscoverVibeParse {
     }
   }
   if (yearFrom === null && yearTo === null) {
-    const recent = takeMatch(rest, /\b(?:new|recent|latest)\b/);
+    const recent = takeMatch(rest, /\b(?:new|recent|latest|nayi)\b/);
     if (recent) {
       rest = recent.rest;
       yearFrom = Math.max(1900, YEAR_CAP - 1);
     } else {
-      const classic = takeMatch(rest, /\b(?:classic|classics|old)\b/);
+      const classic = takeMatch(rest, /\b(?:classic|classics|old|purani)\b/);
       if (classic) {
         rest = classic.rest;
         yearTo = 1999;

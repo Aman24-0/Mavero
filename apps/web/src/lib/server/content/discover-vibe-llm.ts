@@ -5,10 +5,12 @@
 // fallback chain NEVER 500s:
 //
 //   1. CACHE FIRST — Upstash Redis key
-//      mavero:discover:vibe:v1:<sha256(normalised phrase)> (TTL 30d;
+//      mavero:discover:vibe:v2:<sha256(normalised phrase)> (TTL 30d;
 //      a totally-empty parse is cached for 24h so taxonomy growth can
 //      still rescue it) with a small in-memory TTL in front. A hit
-//      returns immediately with source: 'cache'.
+//      returns immediately with source: 'cache'. v2 (owner feedback):
+//      the semantic rewrite — new vocabulary, new schema, new prompt —
+//      so stale v1 answers (type-only parses) are never re-served.
 //   2. LLM — OpenRouter chat completion (OPENROUTER_API_KEY +
 //      OPENROUTER_MODEL from $env/dynamic/private; the key NEVER
 //      reaches the client). temperature 0, ~8s AbortSignal timeout,
@@ -47,11 +49,18 @@ import {
   isDiscoverFilterSort,
   isDiscoverGenreId,
   mergeDiscoverBundleFilter,
+  registerDiscoverKeywordLabels,
   DISCOVER_FILTER_DEFAULT,
   type DiscoverFilterState,
   type DiscoverFilterType
 } from '$lib/shared/discover-taxonomy';
-import { discoverVibeTokensFromFilter, parseDiscoverVibe, type VibeToken } from '$lib/shared/discover-vibe';
+import {
+  discoverVibeHasSemanticDimension,
+  discoverVibeTokensFromFilter,
+  parseDiscoverVibe,
+  type VibeToken
+} from '$lib/shared/discover-vibe';
+import { resolveKeywordIdByName } from './discover-filter';
 
 export type DiscoverVibeSource = 'llm' | 'parser' | 'cache';
 
@@ -62,11 +71,11 @@ export type DiscoverVibeResponse = {
   source: DiscoverVibeSource;
 };
 
-const CACHE_KEY_PREFIX = 'mavero:discover:vibe:v1:';
+const CACHE_KEY_PREFIX = 'mavero:discover:vibe:v2:'; // v2: the semantic vibe rewrite — old v1 answers are never served
 const CACHE_TTL_FULL_SECONDS = 60 * 60 * 24 * 30; // ~30 days
 const CACHE_TTL_EMPTY_SECONDS = 60 * 60 * 24; // a day — taxonomy growth can rescue an empty parse
 const LLM_TIMEOUT_MS = 8_000;
-const LLM_MAX_TOKENS = 400;
+const LLM_MAX_TOKENS = 500;
 const MEMORY_CACHE_TTL_MS = 5 * 60 * 1000;
 const MEMORY_CACHE_MAX_ENTRIES = 64;
 
@@ -110,23 +119,7 @@ function emptyResponse(unmatched: string): DiscoverVibeResponse {
 }
 
 function responseIsActive(response: DiscoverVibeResponse): boolean {
-  const state = response.filter;
-  return (
-    state.preset !== null ||
-    state.type !== 'all' ||
-    state.genreIds.length > 0 ||
-    state.excludeGenreIds.length > 0 ||
-    state.keywordIds.length > 0 ||
-    state.excludeKeywordIds.length > 0 ||
-    state.yearFrom !== null ||
-    state.yearTo !== null ||
-    state.minRating !== null ||
-    state.minVotes !== null ||
-    state.maxVotes !== null ||
-    state.runtimeMax !== null ||
-    state.language !== null ||
-    state.sort !== 'popularity'
-  );
+  return discoverVibeHasSemanticDimension(response.filter) || response.filter.sort !== 'popularity';
 }
 
 async function cacheResponse(key: string, response: DiscoverVibeResponse): Promise<void> {
@@ -139,6 +132,14 @@ async function cacheResponse(key: string, response: DiscoverVibeResponse): Promi
 // ------------------------------------------------------------
 // The SYSTEM prompt — the taxonomy is embedded FROM the shared module
 // so the lists can never drift from what the validator accepts.
+//
+// OWNER FEEDBACK — the prompt must translate the VIBE, not copy the
+// words: the root cause of the 20,001-title "Bloody gore movies"
+// screenshot was a word→filter lookup with no violence/gore
+// vocabulary. The rules below teach semantic translation + the
+// common Hinglish/Hindi words, and keywordNames lets the model name
+// concepts the tag list does not carry (the server resolves them
+// through TMDB's cached keyword search).
 // ------------------------------------------------------------
 const SYSTEM_PROMPT = (() => {
   const genres = DISCOVER_GENRES.map((genre) => `${genre.id} ${genre.name}`).join(', ');
@@ -151,7 +152,14 @@ const SYSTEM_PROMPT = (() => {
     'You translate a viewer\'s movie/TV request into ONE JSON filter object for the Mavero Discover catalog (TMDB-backed).',
     'Return ONLY the JSON object described by the schema — no prose, no markdown.',
     'Rules:',
-    '- Use ONLY the ids that appear in these lists. Never invent an id. Words that match nothing → empty arrays / null.',
+    '- Translate the FEELING into genres + keywords. Do NOT just copy the user\'s words: "bloody gore movies" is a HORROR/THRILLER ask (genres 27 + 53) with the gore/splatter/blood keywords, not a literal word match.',
+    '- Use ONLY the ids that appear in these lists for genres/keywords/exclude* — never invent an id. For a concept the tag list does NOT carry (e.g. "splatter", "backwoods", "home invasion", "slasher movie rules"), put the plain lowercase TMDB-style keyword NAME (1-3 words, the name a TMDB keyword search would match exactly) into keywordNames — at most 6, only concepts that genuinely narrow the request; leave it empty when the tag list already covers everything.',
+    '- If the request matches NOTHING except the type word (just "movies" / "tv shows" / "anime" with no genre, mood, keyword, year, rating, runtime or language intent), leave every dimension empty — the app shows an honest "couldn\'t read that" note instead of listing 20,000 titles.',
+    '- Understand common Hinglish/Hindi words: khoon / khoon kharaba / khoon kharabe = blood & gore; darawani / darawna = scary (Horror 27); maar dhaad = violence & action; hasi = comedy (35); pyar / pyaar = romance (10749); purani = old/classic (yearTo 1999); nayi = new (yearFrom = current year minus 1).',
+    '- "bloody gore movies" → type "movie", genres [27, 53], keywords [10292, 344603, 284439] (the gore/splatter/blood tag ids), understood ["Horror", "Thriller", "Gore", "Splatter"].',
+    '- "khoon kharabe type ki movie" (Hinglish: blood/gore) → the SAME mapping: genres [27, 53] + the gore/splatter/blood keyword ids.',
+    '- "feel good family movie" → genres [35, 10751]. "scary movie for a date" → genres [27, 10749]. "feel good" alone → ONLY the matching mood preset.',
+    '- If the request is a genre/mood only ("horror movie") use the genre ids; if it is a specific subgenre ("slasher", "found footage", "body horror") use the tag ids; a subgenre matching a collection exactly ("heist") → ONLY that collection id.',
     '- Negative phrases ("not comedy", "no horror", "without romance") go to excludeGenres; "not slasher" goes to excludeKeywords.',
     '- "anime" → type "anime" (do NOT add genre 16; the catalog adds the anime definition itself).',
     '- Moods are preset ids: for a pure mood request ("chilling", "feel good") set ONLY mood and leave every other field empty/null.',
@@ -170,7 +178,11 @@ const SYSTEM_PROMPT = (() => {
 })();
 
 /** The strict JSON schema — no extra props, every key required (the
- *  strict json_schema contract; nulls express "absent"). */
+ *  strict json_schema contract; nulls express "absent").
+ *  keywordNames (owner feedback 2b): free-text TMDB-style keyword
+ *  NAMES for concepts NOT in the taxonomy — the server resolves each
+ *  name through the cached TMDB /search/keyword resolver and merges
+ *  the ids into keywords. */
 const VIBE_JSON_SCHEMA = {
   name: 'discover_filter',
   strict: true,
@@ -182,6 +194,7 @@ const VIBE_JSON_SCHEMA = {
       excludeGenres: { type: 'array', items: { type: 'integer' } },
       keywords: { type: 'array', items: { type: 'integer' } },
       excludeKeywords: { type: 'array', items: { type: 'integer' } },
+      keywordNames: { type: 'array', items: { type: 'string' } },
       yearFrom: { type: ['integer', 'null'] },
       yearTo: { type: ['integer', 'null'] },
       minRating: { type: ['number', 'null'] },
@@ -202,7 +215,7 @@ const VIBE_JSON_SCHEMA = {
       }
     },
     required: [
-      'type', 'genres', 'excludeGenres', 'keywords', 'excludeKeywords', 'yearFrom', 'yearTo',
+      'type', 'genres', 'excludeGenres', 'keywords', 'excludeKeywords', 'keywordNames', 'yearFrom', 'yearTo',
       'minRating', 'minVotes', 'runtimeMax', 'language', 'mood', 'collection', 'sort', 'understood'
     ],
     additionalProperties: false
@@ -219,6 +232,7 @@ type LlmFilterOutput = {
   excludeGenres?: unknown;
   keywords?: unknown;
   excludeKeywords?: unknown;
+  keywordNames?: unknown;
   yearFrom?: unknown;
   yearTo?: unknown;
   minRating?: unknown;
@@ -229,6 +243,13 @@ type LlmFilterOutput = {
   collection?: unknown;
   sort?: unknown;
 };
+
+/** Max free-text keyword names the model may return (the schema rule
+ *  is taught in the prompt; this is the hard server-side cap). */
+const KEYWORD_NAMES_CAP = 6;
+/** The TOTAL keyword id cap after merging taxonomy ids + resolved
+ *  names (the URL + TMDB query stay bounded). */
+const KEYWORD_TOTAL_CAP = 10;
 
 function idList(value: unknown, validate: (id: number) => boolean, cap: number): number[] {
   if (!Array.isArray(value)) return [];
@@ -254,16 +275,55 @@ function clampInt(value: unknown, min: number, max: number): number | null {
   return clamped !== null ? Math.floor(clamped) : null;
 }
 
+/** OWNER FEEDBACK 2b — resolve the model's free-text keywordNames
+ *  through the EXISTING cached TMDB /search/keyword exact-name
+ *  resolver (the helper the mood bundles use). Unresolvable names
+ *  are DROPPED; resolved ids are merged into the keyword list (capped)
+ *  and registered so every chip surface can label them honestly. */
+async function resolveKeywordNames(names: unknown, keywordIds: number[]): Promise<void> {
+  if (!Array.isArray(names)) return;
+  const candidates = names
+    .filter((name): name is string => typeof name === 'string')
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, KEYWORD_NAMES_CAP);
+  if (candidates.length === 0) return;
+  const resolved = await Promise.all(
+    candidates.map(async (name) => {
+      let id: number | null = null;
+      try {
+        id = await resolveKeywordIdByName(name);
+      } catch {
+        id = null;
+      }
+      return { name, id };
+    })
+  );
+  const labels: { id: number; label: string }[] = [];
+  for (const { name, id } of resolved) {
+    if (id === null || keywordIds.includes(id)) continue;
+    if (keywordIds.length >= KEYWORD_TOTAL_CAP) break;
+    keywordIds.push(id);
+    labels.push({ id, label: name });
+  }
+  if (labels.length > 0) registerDiscoverKeywordLabels(labels);
+}
+
 /** Validate the model output against the taxonomy and build the final
  *  filter state. Returns null when the model produced NOTHING usable
  *  (the caller falls back to the offline parser). */
-function validateLlmOutput(output: LlmFilterOutput, phraseExtras: { unmatched: string }): DiscoverVibeResponse | null {
+async function validateLlmOutput(output: LlmFilterOutput, phraseExtras: { unmatched: string }): Promise<DiscoverVibeResponse | null> {
   const type: DiscoverFilterType =
     output.type === 'movie' || output.type === 'tv' || output.type === 'anime' ? output.type : 'all';
   const genreIds = idList(output.genres, isDiscoverGenreId, 12);
   const excludeGenreIds = idList(output.excludeGenres, isDiscoverGenreId, 12);
-  const keywordIds = idList(output.keywords, (id) => DISCOVER_TAG_BY_ID.has(id), 10);
+  const keywordIds = idList(output.keywords, (id) => DISCOVER_TAG_BY_ID.has(id), KEYWORD_TOTAL_CAP);
   const excludeKeywordIds = idList(output.excludeKeywords, (id) => DISCOVER_TAG_BY_ID.has(id), 10);
+  // OWNER FEEDBACK 2b — the free-text keywordNames resolve here, AFTER
+  // the taxonomy ids, so a name the tag list does not carry ("splatter"
+  // before it shipped, "backwoods", …) still lands as a real TMDB
+  // keyword id (total capped) instead of being lost.
+  await resolveKeywordNames(output.keywordNames, keywordIds);
   const yearFrom = clampNumber(output.yearFrom, 1900, new Date().getFullYear() + 1);
   const yearTo = clampNumber(output.yearTo, 1900, new Date().getFullYear() + 1);
   const boundedYears = yearFrom !== null && yearTo !== null && yearFrom > yearTo ? { from: null, to: null } : { from: yearFrom, to: yearTo };
@@ -454,12 +514,18 @@ export async function resolveDiscoverVibe(phrase: string): Promise<DiscoverVibeR
   }
 
   // 3. FALLBACK — the LLM failed or returned nothing usable while the
-  //    parser found something.
-  if (response && responseIsActive(response)) {
+  //    parser found something. OWNER FEEDBACK 2e — the honest
+  //    NOT-UNDERSTOOD guard: a result whose ONLY dimension is the type
+  //    (or just a sort) is NOT an understanding — it would render the
+  //    20,000-title "just movies" grid from the screenshot. Such
+  //    results fall through to the parser and, if that is type-only
+  //    too, to the empty result (the UI shows the "Couldn't read
+  //    that" note instead of a catalog dump).
+  if (response && discoverVibeHasSemanticDimension(response.filter)) {
     await cacheResponse(key, response);
     return response;
   }
-  if (responseIsActive(offlineResponse)) {
+  if (discoverVibeHasSemanticDimension(offlineResponse.filter)) {
     await cacheResponse(key, offlineResponse);
     return offlineResponse;
   }

@@ -155,7 +155,69 @@ export const DISCOVER_TAGS: readonly DiscoverTagOption[] = [
   { id: 287664, name: 'idol', label: 'Idol' },
   { id: 10873, name: 'school', label: 'School' },
   { id: 292887, name: 'magical girl', label: 'Magical girl' },
-  { id: 12380, name: 'tournament', label: 'Tournament' }
+  { id: 12380, name: 'tournament', label: 'Tournament' },
+  // ------------------------------------------------------------
+  // OWNER FEEDBACK EXTENSION — the vibe taxonomy had NO violence/gore
+  // vocabulary, so "Bloody gore movies" had nothing to map to. Every
+  // id below was verified the same day (2026-12-27) against TMDB's
+  // own keyword search with an EXACT slug match AND against the
+  // keyword's detail page (the canonical name in the page title):
+  //   gore 10292 · splatter 344603 · blood 284439 · violence 312898 ·
+  //   murder 9826 · massacre 14546 · torture 13006 · cannibal 14895 ·
+  //   psychopath 6259 · monster 1299 · ghost 162846 · haunted house 3358 ·
+  //   possession 9712 · exorcism 2626 · demon 15001 · witch 616 ·
+  //   occult 156174 · curse 10541 · apocalypse 12332 · pandemic 188973 ·
+  //   survival horror 50009 · home invasion 14903 · kidnapping 1930 ·
+  //   stalker 6844 · mafia 10391 · drug cartel 10175 · bank robbery 15363 ·
+  //   con artist 10453 · hitman 2708 · hacker 2157 · robot 14544 ·
+  //   alien 9951 · alien invasion 14909 · dinosaur 12616 · superhero 9715.
+  // Deliberately NOT shipped (verified but redundant or ambiguous):
+  //   killer 15127 (serial killer + psychopath + slasher cover it),
+  //   android 803 (robot covers it), invasion 4278 (alien invasion),
+  //   cult 6158 (collides with "cult classic"), gangster 3149 (the
+  //   Crime genre synonym covers it), epidemic 17995 (pandemic),
+  //   zombie apocalypse 186565 (zombie), organized crime 10291,
+  //   assassin 782 (hitman), corruption 417, artificial intelligence —
+  //   TMDB's only keyword is "artificial intelligence (a.i.)" (310),
+  //   not an exact-name match, so it never passes the verified rule.
+  // Long-tail concepts outside this list resolve at RUNTIME through
+  // the LLM's free-text keywordNames → resolveKeywordIdByName().
+  // ------------------------------------------------------------
+  { id: 10292, name: 'gore', label: 'Gore' },
+  { id: 344603, name: 'splatter', label: 'Splatter' },
+  { id: 284439, name: 'blood', label: 'Blood' },
+  { id: 312898, name: 'violence', label: 'Violence' },
+  { id: 9826, name: 'murder', label: 'Murder' },
+  { id: 14546, name: 'massacre', label: 'Massacre' },
+  { id: 13006, name: 'torture', label: 'Torture' },
+  { id: 14895, name: 'cannibal', label: 'Cannibal' },
+  { id: 6259, name: 'psychopath', label: 'Psychopath' },
+  { id: 1299, name: 'monster', label: 'Monster' },
+  { id: 162846, name: 'ghost', label: 'Ghost' },
+  { id: 3358, name: 'haunted house', label: 'Haunted house' },
+  { id: 9712, name: 'possession', label: 'Possession' },
+  { id: 2626, name: 'exorcism', label: 'Exorcism' },
+  { id: 15001, name: 'demon', label: 'Demon' },
+  { id: 616, name: 'witch', label: 'Witch' },
+  { id: 156174, name: 'occult', label: 'Occult' },
+  { id: 10541, name: 'curse', label: 'Curse' },
+  { id: 12332, name: 'apocalypse', label: 'Apocalypse' },
+  { id: 188973, name: 'pandemic', label: 'Pandemic' },
+  { id: 50009, name: 'survival horror', label: 'Survival horror' },
+  { id: 14903, name: 'home invasion', label: 'Home invasion' },
+  { id: 1930, name: 'kidnapping', label: 'Kidnapping' },
+  { id: 6844, name: 'stalker', label: 'Stalker' },
+  { id: 10391, name: 'mafia', label: 'Mafia' },
+  { id: 10175, name: 'drug cartel', label: 'Drug cartel' },
+  { id: 15363, name: 'bank robbery', label: 'Bank robbery' },
+  { id: 10453, name: 'con artist', label: 'Con artist' },
+  { id: 2708, name: 'hitman', label: 'Hitman' },
+  { id: 2157, name: 'hacker', label: 'Hacker' },
+  { id: 14544, name: 'robot', label: 'Robot' },
+  { id: 9951, name: 'alien', label: 'Alien' },
+  { id: 14909, name: 'alien invasion', label: 'Alien invasion' },
+  { id: 12616, name: 'dinosaur', label: 'Dinosaur' },
+  { id: 9715, name: 'superhero', label: 'Superhero' }
 ];
 
 /** Tag id lookup (include/exclude chip state + server keyword sanity). */
@@ -163,6 +225,32 @@ export const DISCOVER_TAG_BY_ID: ReadonlyMap<number, DiscoverTagOption> = new Ma
 /** Keyword-name lookup — used by the mood bundles and the server's
  *  name→id keyword resolver for later phases. */
 export const DISCOVER_TAG_BY_NAME: ReadonlyMap<string, DiscoverTagOption> = new Map(DISCOVER_TAGS.map((tag) => [tag.name, tag]));
+
+// ------------------------------------------------------------
+// RUNTIME KEYWORD LABELS — the AI vibe path can resolve free-text
+// keyword names (keywordNames) through TMDB's keyword search into ids
+// that are NOT in the static DISCOVER_TAGS list above. This registry
+// lets every chip surface (filter bar, vibe "I understood" row)
+// label those ids with their real TMDB keyword name instead of a
+// bare "Tag 12345". Pure client-safe data: the vibe flow registers
+// what it resolved; everything else reads through the lookup.
+// ------------------------------------------------------------
+const RUNTIME_KEYWORD_LABELS = new Map<number, string>();
+
+/** Register runtime-resolved keyword labels (id → display name). */
+export function registerDiscoverKeywordLabels(entries: ReadonlyArray<{ id: number; label: string }>): void {
+  for (const entry of entries) {
+    if (Number.isInteger(entry.id) && entry.id > 0 && typeof entry.label === 'string' && entry.label.trim()) {
+      RUNTIME_KEYWORD_LABELS.set(entry.id, entry.label.trim());
+    }
+  }
+}
+
+/** The honest label for a keyword id — static taxonomy first, then the
+ *  runtime registry; null when truly unknown. */
+export function discoverKeywordLabel(id: number): string | null {
+  return DISCOVER_TAG_BY_ID.get(id)?.label ?? RUNTIME_KEYWORD_LABELS.get(id) ?? null;
+}
 
 // ------------------------------------------------------------
 // P2 — MOODS + COLLECTIONS + HIDDEN GEMS: curated filter PRESETS
@@ -721,12 +809,10 @@ export function discoverFilterChips(state: DiscoverFilterState): DiscoverFilterC
     chips.push({ key: `exclude-${id}`, label: `No ${genreName(id)}`, tone: 'exclude', dimension: { kind: 'excludeGenre', id } });
   }
   for (const id of state.keywordIds) {
-    const tag = DISCOVER_TAG_BY_ID.get(id);
-    chips.push({ key: `keyword-${id}`, label: tag?.label ?? `Tag ${id}`, tone: 'include', dimension: { kind: 'keyword', id } });
+    chips.push({ key: `keyword-${id}`, label: discoverKeywordLabel(id) ?? `Tag ${id}`, tone: 'include', dimension: { kind: 'keyword', id } });
   }
   for (const id of state.excludeKeywordIds) {
-    const tag = DISCOVER_TAG_BY_ID.get(id);
-    chips.push({ key: `no-keyword-${id}`, label: `No ${tag?.label ?? `Tag ${id}`}`, tone: 'exclude', dimension: { kind: 'excludeKeyword', id } });
+    chips.push({ key: `no-keyword-${id}`, label: `No ${discoverKeywordLabel(id) ?? `Tag ${id}`}`, tone: 'exclude', dimension: { kind: 'excludeKeyword', id } });
   }
   if (state.yearFrom !== null || state.yearTo !== null) {
     const from = state.yearFrom !== null ? String(state.yearFrom) : '…';

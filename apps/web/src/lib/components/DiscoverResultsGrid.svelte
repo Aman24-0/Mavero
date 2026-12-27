@@ -62,6 +62,12 @@
     vibeSummary = '',
     /** Sort changes bubble up (the page URL is the source of truth). */
     onSortChange = () => {},
+    /** OWNER FEEDBACK — Clear all lives in the header: the grid is
+     *  mounted only while a filter / vibe / preset is active, so the
+     *  control is ALWAYS visible+reachable (it never rides a chip row
+     *  that a vibe session hides). Clearing resets to the default
+     *  Discover view (the rails). */
+    onClearAll = () => {},
     /** The count the grid loaded with — bubbles to the filter sheet
      *  hint so re-opening the sheet skips its count fetch. */
     onTotalResults = () => {}
@@ -72,6 +78,7 @@
     vibePhrase?: string | null;
     vibeSummary?: string;
     onSortChange?: (sort: DiscoverFilterSort) => void;
+    onClearAll?: () => void;
     onTotalResults?: (total: number) => void;
   } = $props();
 
@@ -208,6 +215,11 @@
     }
   }
 
+  function clearAll() {
+    haptic();
+    onClearAll();
+  }
+
   // Infinite scroll (the Explorer grid contract: IntersectionObserver
   // on the sentinel; re-observed whenever the DOM swaps).
   let sentinelEl: HTMLElement | undefined = $state();
@@ -305,10 +317,11 @@
 </script>
 
 <div class="dgrid">
-  <!-- FINAL POLISH A2 — ONE compact results header line: the count +
-       the summary / preset / vibe phrase, the Hidden N · Undo chip and
-       the sort control share the same header row (wrapping on narrow
-       screens, never overflowing at 360px). -->
+  <!-- OWNER FEEDBACK — TWO-LINE header: line 1 = count + summary /
+       phrase (wrapping, ellipsised — a long phrase can NEVER push the
+       actions off-screen), line 2 = sort + Clear all, ALWAYS visible
+       while the grid is mounted (any filter / vibe / preset active).
+       The vibe session no longer strands the user without a clear. -->
   <div class="dgrid-head">
     <div class="dgrid-line">
       {#if upstreamError && items.length === 0}
@@ -339,14 +352,18 @@
         </div>
       {/if}
     </div>
-    <label class="dgrid-sort">
-      <span class="visually-hidden">Sort results</span>
-      <select value={filter.sort} onchange={changeSort}>
-        {#each DISCOVER_FILTER_SORTS as option (option.value)}
-          <option value={option.value}>{option.label}</option>
-        {/each}
-      </select>
-    </label>
+    <div class="dgrid-actions">
+      <label class="dgrid-sort">
+        <span class="visually-hidden">Sort results</span>
+        <select value={filter.sort} onchange={changeSort}>
+          {#each DISCOVER_FILTER_SORTS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+      <!-- ALWAYS reachable: resets to the default Discover view. -->
+      <button class="dgrid-clear" type="button" onclick={clearAll}>Clear all</button>
+    </div>
   </div>
 
   {#if upstreamError && items.length === 0}
@@ -408,14 +425,19 @@
     padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px));
     margin-top: 2px;
   }
-  /* FINAL POLISH A2 — the merged header line: title + summary + Hidden
-     chip on one wrapping row, sort pinned right. */
+  /* OWNER FEEDBACK — the two-line header: the count/phrase line wraps
+     and ellipsises (never pushes the actions off-screen), and the
+     sort + Clear all sit on their own right-aligned line, ALWAYS
+     visible while the grid is mounted. */
   .dgrid-head {
-    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    display: flex; flex-direction: column; gap: 6px;
   }
   .dgrid-line {
     display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
     flex: 1 1 auto; min-width: 0;
+  }
+  .dgrid-actions {
+    display: flex; align-items: center; justify-content: flex-end; gap: 10px;
   }
   .dgrid-title { margin: 0; font-size: 0.98rem; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
   .dgrid-sub { margin: 0; font-size: 0.64rem; color: var(--color-text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -451,7 +473,7 @@
     font-size: .66rem;
     white-space: normal;
   }
-  .dgrid-sort { margin-left: auto; }
+  .dgrid-sort { margin-left: 0; }
   .dgrid-sort select {
     appearance: none;
     height: 30px;
@@ -463,6 +485,23 @@
     font-size: 0.7rem;
     cursor: pointer;
   }
+  /* OWNER FEEDBACK — the always-visible Clear all control. */
+  .dgrid-clear {
+    flex: 0 0 auto;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-text);
+    font-size: 0.66rem;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+  }
+  .dgrid-clear:hover { border-color: var(--color-primary-border); color: var(--color-text); }
+  .dgrid-clear:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
   .visually-hidden {
     position: absolute; width: 1px; height: 1px;
     margin: -1px; padding: 0; overflow: hidden;

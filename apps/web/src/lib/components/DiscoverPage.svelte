@@ -70,6 +70,7 @@
     discoverFilterChips,
     isDiscoverFilterSort,
     parseDiscoverFilterParams,
+    registerDiscoverKeywordLabels,
     removeDiscoverFilterChip,
     serializeDiscoverFilterApiQuery,
     serializeDiscoverFilterParams,
@@ -408,6 +409,19 @@
   const gridVibeSummary = $derived(vibeSession ? vibeSession.tokens.map((token) => token.label).join(' · ') : '');
 
   function handleVibeApply(nextFilter: DiscoverFilterState, phrase: string, tokens: VibeToken[]) {
+    // OWNER FEEDBACK — register the runtime-resolved keyword labels
+    // (keywordNames the server resolved through TMDB keyword search
+    // but that are NOT in the static taxonomy) so the filter bar's
+    // chips read their real names instead of "Tag 12345".
+    registerDiscoverKeywordLabels(
+      tokens
+        .filter((token) => token.kind === 'tag' || token.kind === 'excludeTag')
+        .map((token) => ({
+          id: token.remove && (token.remove.kind === 'keyword' || token.remove.kind === 'excludeKeyword') ? token.remove.id : 0,
+          label: token.kind === 'excludeTag' ? token.label.replace(/^No /, '') : token.label
+        }))
+        .filter((entry) => entry.id > 0)
+    );
     // The SAME URL state as the filter bar — serializeDiscoverFilterParams
     // decides preset-key-only (?mood=<id>) vs the explicit fields, exactly
     // like the mood chips / manual filters.
@@ -1256,6 +1270,7 @@
         vibePhrase={gridVibePhrase}
         vibeSummary={gridVibeSummary}
         onSortChange={changeFilterSort}
+        onClearAll={() => updateFilter(DISCOVER_FILTER_DEFAULT)}
         onTotalResults={(total) => (gridTotalResults = total)}
       />
     {:else if hasCatalog}

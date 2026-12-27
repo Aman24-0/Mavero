@@ -4,13 +4,13 @@
   // one-line box at the top of the Discover body, above the mood chips).
   //
   // No eyebrow, no heading — just the input (placeholder "What do you
-  // feel like watching?") + [Ask] on one row. The 5 example chips are
+  // feel like watching?") + [AI Ask] on one row. The 5 example chips are
   // HIDDEN by default and appear only while the input is focused (CSS
   // :focus-within) — they hide again on blur; after a successful ask
   // the "I understood" row replaces them. The compact card uses the
   // app's white accent tokens (no amber).
   //
-  // One-line phrase + [Ask] → POST /api/discover/vibe → the returned
+  // One-line phrase + [AI Ask] → POST /api/discover/vibe → the returned
   // DiscoverFilterState is applied through the SAME URL state as the
   // filter (the results grid renders with the phrase as its header).
   //
@@ -29,9 +29,9 @@
   // Pure presentation + one fetch: the state lives in the page URL;
   // every decision is delegated upward.
   // ============================================================
-  import { LoaderCircle, X } from 'lucide-svelte';
+  import { LoaderCircle, Sparkles, X } from 'lucide-svelte';
   import { haptic } from '$lib/client/haptics';
-  import { parseDiscoverVibe, type VibeToken } from '$lib/shared/discover-vibe';
+  import { discoverVibeHasSemanticDimension, parseDiscoverVibe, type VibeToken } from '$lib/shared/discover-vibe';
   import type { DiscoverFilterState } from '$lib/shared/discover-taxonomy';
 
   let {
@@ -108,7 +108,11 @@
         filter = offline.filter;
         tokens = offline.understood;
       }
-      if (tokens.length === 0) {
+      // OWNER FEEDBACK 2e — the honest NOT-UNDERSTOOD guard (applies to
+      // BOTH paths): a filter carrying only the type ("movies" →
+      // 20,001 titles) is not an understanding. Same rule the server
+      // enforces; this covers the offline-fallback path.
+      if (tokens.length === 0 || !discoverVibeHasSemanticDimension(filter)) {
         // Nothing understood — calm note + the filter-sheet escape.
         emptyNote = true;
         return;
@@ -136,7 +140,7 @@
 </script>
 
 <section class="dvb" aria-label="AI vibe search">
-  <!-- FINAL POLISH A1 — compact one-line box: input + [Ask], no
+  <!-- FINAL POLISH A1 — compact one-line box: input + [AI Ask], no
        eyebrow/heading. The example chips live in the DOM only while no
        session is active and are revealed by :focus-within alone. -->
   <form class="dvb-form" onsubmit={submit}>
@@ -149,11 +153,13 @@
       aria-label="Describe what you feel like watching"
       enterkeyhint="search"
     />
-    <button class="dvb-ask" type="submit" disabled={loading || draft.trim().length < 2} aria-label="Ask">
+    <!-- OWNER FEEDBACK — the button reads as an AI search: "AI Ask"
+         with a small sparkle. Same size/layout as before. -->
+    <button class="dvb-ask" type="submit" disabled={loading || draft.trim().length < 2} aria-label="AI Ask">
       {#if loading}
         <LoaderCircle size={14} class="dvb-spin" aria-hidden="true" />
       {:else}
-        Ask
+        <Sparkles size={13} aria-hidden="true" /> AI Ask
       {/if}
     </button>
   </form>
