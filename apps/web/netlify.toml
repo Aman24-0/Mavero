@@ -15,6 +15,35 @@
 [functions]
   node_bundler = "esbuild"
 
+# ============================================================
+# Discover redesign P5 — the three standalone listing pages are GONE
+# (Discover owns all listing UI). Netlify answers these AT THE EDGE as
+# plain 301s — the request never reaches the SvelteKit SSR function
+# (edge redirects are evaluated before functions), saving a cold-start
+# and a function invocation per legacy URL. They mirror the in-app
+# route-level 308s in src/routes/{movies,tv-shows,anime}/+page.server.ts
+# (which keep local dev + non-Netlify deploys working).
+# Targets are the Discover type tabs: ?type=… alone activates the
+# filter grid, never the default rails view.
+# ============================================================
+[[redirects]]
+  from = "/movies"
+  to = "/discover?type=movie"
+  status = 301
+  force = false
+
+[[redirects]]
+  from = "/tv-shows"
+  to = "/discover?type=tv"
+  status = 301
+  force = false
+
+[[redirects]]
+  from = "/anime"
+  to = "/discover?type=anime"
+  status = 301
+  force = false
+
 [[headers]]
   for = "/*"
   [headers.values]

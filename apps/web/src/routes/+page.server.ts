@@ -12,8 +12,7 @@ export const load: PageServerLoad = async ({ url, locals, setHeaders }) => {
   }
   // The home page payload is the same for everyone (no per-user data in the
   // discover payload — the catalog filter is enforced at the adapter layer).
-  // Set the same CDN cache header as /discover, /movies, /tv-shows, /anime,
-  // /upcoming so the Netlify edge CDN serves the cached SSR HTML directly,
+  // Set the same CDN cache header as /discover and /upcoming so the Netlify edge CDN serves the cached SSR HTML directly,
   // bypassing the function invocation entirely on repeated navigations.
   // This drops TTFB from ~1.5 s (SSR function call) to ~100 ms (edge cache).
   // Authenticated surfaces (/account, /admin, /library) are separate routes

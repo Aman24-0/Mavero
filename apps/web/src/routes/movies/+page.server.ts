@@ -1,25 +1,24 @@
-import { loadExplorerData } from '$lib/server/content/explorer-load';
-import { PUBLIC_CATALOG_CACHE } from '$lib/server/http/cache-headers';
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
-// MAVERO — Movies Explorer (Explorer redesign).
+// Discover redesign P5 — /movies is a redirect-only route.
 //
-// Phase 1 made /movies a first-class route (moved from /discover/movies;
-// the old path is a permanent compatibility redirect). The Explorer
-// redesign now serves the dedicated Explorer experience (spotlight
-// carousel + genre/language chips + Popular/Top Rated sections, or the
-// filtered progressive feed) via loadExplorerData, which composes ONLY
-// the existing cached TMDB loaders (no duplicate backend fetching).
-// URL contract: ?genre=<name>&language=<code> (closed, validated
-// per-type taxonomies) — shareable, refresh-safe, server-validated.
+// Discover (P1-P4) owns all listing UI: the filter sheet + results grid
+// carries the type tabs, mood chips, collections, the vibe box, the
+// feedback loop and the personal rails. The standalone Movies Explorer
+// page is gone; this route exists ONLY so bookmarks, shared links and
+// the old sitemap URLs keep working (bookmarks/shared links must land
+// on the Discover filter grid with the right type tab).
 //
-// Performance pass (Phase 1.2): the unfiltered Explorer payload is
-// user-state-free — a short CDN cache window lets the Netlify edge serve
-// the cached SSR HTML directly. Filtered views (?genre=…&language=…)
-// are also user-state-free (same catalog for everyone), so the same
-// cache policy applies; the URL query string becomes the natural cache
-// key at the edge.
-export const load: PageServerLoad = async ({ url, setHeaders }) => {
-  setHeaders({ 'cache-control': PUBLIC_CATALOG_CACHE });
-  return loadExplorerData('movie', url);
+//   /movies → 308 → /discover?type=movie
+//
+// `?type=movie` alone activates the Discover results grid
+// (parseDiscoverFilterParams treats any filter param — `type` included —
+// as the grid view, never the default rails view). The Explorer page's
+// own `?genre=` / `?language=` / `?sort=` params have no Discover
+// equivalent and are deliberately NOT forwarded (the redirect target is
+// the plain type tab). The load always throws — no page ever renders
+// here.
+export const load: PageServerLoad = () => {
+  throw redirect(308, `/discover?type=movie`);
 };

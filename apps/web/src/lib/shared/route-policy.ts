@@ -19,12 +19,11 @@
  *   - /movie/[id]           (DetailPage favorite toggle uses cloud)
  *   - /series/[id]          (DetailPage favorite toggle uses cloud)
  *   - /anime/[id]           (DetailPage favorite toggle uses cloud)
- *   - /movies               (Navigation & Settings Redesign, Phase 1 — the
- *                            former /discover/movies collection moved here
- *                            and keeps the same library-aware behavior)
- *   - /tv-shows             (former /discover/series — same behavior)
- *   - /anime                (former /discover/anime — same behavior; the
- *                            '/anime' prefix also covers /anime/[id])
+ *
+ * Discover redesign P5: the three former standalone listing prefixes are
+ * gone — those routes are redirect-only (they land on /discover, which
+ * is already library-aware) and their detail pages are covered by the
+ * entries above (the bare anime detail prefix also covers /anime/[id]).
  *
  * Routes that DON'T need sync (skip the expensive sync call):
  *   - /auth/*               (auth flows — no library state shown)
@@ -48,12 +47,10 @@ const LIBRARY_AWARE_PREFIXES: readonly string[] = [
   '/movie/',
   '/series/',
   '/anime',
-  '/movies',
-  '/tv-shows',
   // Deep-audit Section 5 follow-up: the Phase 5 route migration moved TV
   // detail pages to /tv-show/{id} but never added the prefix here — those
   // pages skipped the layout-level cloud library sync. (/anime-series/ and
-  // /anime-movie/ are already covered by the '/anime' prefix.)
+  // /anime-movie/ are already covered by the anime prefix above.)
   '/tv-show/',
 ];
 

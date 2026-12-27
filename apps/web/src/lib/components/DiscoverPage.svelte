@@ -1314,7 +1314,7 @@
             languageFilter={fam.languageFilter && variantType !== 'anime'}
             providerFilter={fam.providerFilter}
             providers={fam.providerFilter ? ottProviders : []}
-            viewAllHref={(fam.key === 'popular' || fam.key === 'top-rated') && variantType === 'anime' ? '/anime' : ''}
+            viewAllHref={(fam.key === 'popular' || fam.key === 'top-rated') && variantType === 'anime' ? '/discover?type=anime' : ''}
             initialItems={batchEntry?.items ?? []}
             initialHasNextPage={batchEntry?.hasNextPage ?? false}
             initialPage={batchEntry?.page ?? 1}

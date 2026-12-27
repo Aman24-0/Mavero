@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import { Compass, Search, UserRound, Clapperboard, Film, Sparkles, Tv, Radio, Bookmark, CalendarClock, Settings } from 'lucide-svelte';
+  import { Compass, Search, UserRound, Clapperboard, Radio, Bookmark, CalendarClock, Settings } from 'lucide-svelte';
   import AccountSheet from '$components/AccountSheet.svelte';
   import NotificationCenter from '$components/NotificationCenter.svelte';
   import { haptic } from '$lib/client/haptics';
@@ -112,11 +112,11 @@
   // 1px-wide viewport (exactly 1024px) where both media queries would
   // otherwise match and double-render the controls.
   /**
-   * 2026-12-02 — navigation redesign.
-   *
-   * Bottom pill: Upcoming · Live TV · Discover · Search · Account.
-   * Movies / TV Shows / Anime left the pill and became CHIPS that float just
-   * above it on the Discover family only (see discoverChips below).
+   * 2026-12-02 — navigation redesign. P5 (2026-12-27): Movies / TV
+   * Shows / Anime left the navigation entirely — Discover's own type
+   * tabs own those destinations (the standalone listing pages are
+   * redirect-only now). The floating chips row above the pill is gone
+   * with them.
    */
   const primaryLinks = $derived([
     { label: 'Upcoming', href: '/upcoming', key: '/upcoming', icon: CalendarClock },
@@ -128,8 +128,10 @@
   /**
    * 2026-12-04 — desktop sidebar IA (operator's spec):
    *   BROWSE   Discover · Search · Upcoming
-   *   STREAM   Movies · TV Shows · Anime · Live TV
+   *   STREAM   Live TV
    *   ACCOUNTS Library · Settings
+   * P5 (2026-12-27): STREAM shrank to Live TV only — Movies / TV Shows
+   * / Anime live as Discover's type tabs.
    * The mobile pill keeps using primaryLinks; these groups are sidebar-only.
    */
   const browseLinks = [
@@ -138,29 +140,12 @@
     { label: 'Upcoming', href: '/upcoming', key: '/upcoming', icon: CalendarClock }
   ];
   const streamLinks = $derived([
-    { label: 'Movies', href: '/movies', key: '/movies', icon: Film },
-    { label: 'TV Shows', href: '/tv-shows', key: '/tv-shows', icon: Tv },
-    { label: 'Anime', href: '/anime', key: '/anime', icon: Sparkles },
     ...(livetvNavShown ? [{ label: 'Live TV', href: '/live-tv', key: '/live-tv', icon: Radio }] : [])
   ]);
   const accountLinks = [
     { label: 'Library', href: '/library', key: '/library', icon: Bookmark },
     { label: 'Settings', href: '/settings', key: '/settings', icon: Settings }
   ];
-
-  /** The Discover family: the chips row is shown on these routes only. */
-  const discoverChips = [
-    { label: 'Movie', href: '/movies', key: '/movies' },
-    { label: 'TV Shows', href: '/tv-shows', key: '/tv-shows' },
-    { label: 'Anime', href: '/anime', key: '/anime' }
-  ] as const;
-
-  const discoverFamily = $derived(
-    currentPath === '/discover' || currentPath.startsWith('/discover/') ||
-      currentPath === '/movies' || currentPath.startsWith('/movies/') ||
-      currentPath === '/tv-shows' || currentPath.startsWith('/tv-shows/') ||
-      currentPath === '/anime' || currentPath.startsWith('/anime/'),
-  );
 
   const isActive = (key: string) => currentPath === key || currentPath.startsWith(`${key}/`);
 
@@ -482,10 +467,7 @@
       </div>
     </header>
 
-    <!-- 2026-12-02 — the Discover chips float above the pill, so the Discover
-         family needs extra bottom clearance or the last card / footer hides
-         behind them. -->
-    <main class:with-chips={discoverFamily}>{@render children()}</main>
+    <main>{@render children()}</main>
   </div>
 
   <!-- Compact Account sheet (Phase 3 + LT-1): identity + Upcoming + My
@@ -498,18 +480,6 @@
        route: global navigation must never be suppressed by a page
        (the former /settings opt-out is removed along with its
        page-specific Back button). -->
-  <!-- 2026-12-02 — Discover chips: Movie · TV Shows · Anime float just above the
-       pill and exist ONLY on the Discover family. -->
-  {#if discoverFamily}
-    <nav class="discover-chips" aria-label="Discover categories">
-      {#each discoverChips as chip (chip.key)}
-        <a class:active={isActive(chip.key)} href={chip.href} aria-current={isActive(chip.key) ? 'page' : undefined}>
-          {chip.label}
-        </a>
-      {/each}
-    </nav>
-  {/if}
-
   <nav class="mobile-nav" aria-label="Mobile navigation">
       <div class="mobile-nav-inner">
         {#each primaryLinks as link}
@@ -696,7 +666,6 @@
   /* ---- Mobile + tablet bottom pill (touch composition) ----
      Hidden by default (desktop); shown + positioned at ≤1024px below. */
   .mobile-nav { display: none; }
-  .discover-chips { display: none; }
 
   /* ---- Responsive ---- */
   /* Tablet and mobile: hide sidebar, show topbar + bottom pill */
@@ -724,28 +693,6 @@
     .mobile-brand { display: inline-flex; align-items: center; gap: 9px; }
     /* 2026-12-02 — the bell owns the right edge of the topbar. */
     .topbar-bell { display: flex; align-items: center; margin-left: auto; }
-
-    /* 2026-12-02 — Discover chips: a floating row directly above the pill.
-       Hidden by default (they only exist on the Discover family), so the
-       desktop rail is untouched. */
-    .discover-chips {
-      /* Centred the same way the pill is: edge anchoring + auto margins, NEVER a
-         transform (a transformed fixed layer is the documented Chrome-Android
-         re-anchor bug — the LT-19 rule forbids a centring translate here). */
-      position: fixed; z-index: 39; left: 0; right: 0; margin-inline: auto;
-      width: fit-content;
-      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-      display: flex; gap: 7px; padding: 5px;
-      border: 1px solid var(--color-border); border-radius: 999px;
-      background: rgba(8, 11, 13, .92); backdrop-filter: blur(14px);
-      box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
-    }
-    .discover-chips a {
-      padding: 7px 15px; border-radius: 999px; text-decoration: none;
-      color: var(--color-text-muted); font-size: .66rem; font-weight: 700;
-      white-space: nowrap;
-    }
-    .discover-chips a.active { background: #fff; color: #101010; }
 
     /* Floating pill bottom nav — the touch composition for phones AND
        tablets (Phase 2: closes the former 641-1024px navigation gap where
@@ -821,9 +768,6 @@
       padding: env(safe-area-inset-top, 0px) 16px 0;
     }
     .page-shell { padding-bottom: 0; }
-    /* 2026-12-02 — Discover family: clear the chips row (~22px) ON TOP of the
-       normal pill clearance, so the footer and the last card stay reachable. */
-    .app-main main.with-chips { padding-bottom: calc(var(--mobile-nav-clearance, 96px) + 22px); }
 
     /* Phone-size refinements for the shared touch pill: tighter max
        width + compact labels (the tablet range keeps the roomier size). */

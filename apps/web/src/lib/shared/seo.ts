@@ -18,13 +18,15 @@
  *     (the bare production origin). `/discover` is therefore EXCLUDED from
  *     the sitemap and is NOT redirected (AppShell's brand lockup, empty
  *     states and back-destination deep links navigate to it directly).
- *   * Collection pages (/movies, /tv-shows, /anime) and detail pages
- *     canonicalize to their OWN production pathname (they are distinct
- *     public pages, and the sitemap lists the collections).
+ *   * Discover redesign P5: the three former collection listing routes
+ *     are redirect-only (→ /discover?type=movie|tv|anime) — redirect
+ *     targets never canonicalize and never belong in the sitemap.
+ *   * Detail pages canonicalize to their OWN production pathname, and the
+ *     sitemap lists them.
  *   * Detail-page sitemap entries: the production catalog is a live TMDB
- *     pass-through (no local table of catalogued titles), so there is NO
- *     reliable production source from which to enumerate detail URLs — the
- *     sitemap ships the verified static public pages only and says so.
+ *     pass-through (no local table of catalogued titles), so detail URLs
+ *     are enumerated from the SAME cached TMDB loaders the app uses
+ *     (SEO P1) — bounded, deduplicated, capped.
  */
 
 /** The ONLY host canonical URLs may carry. */

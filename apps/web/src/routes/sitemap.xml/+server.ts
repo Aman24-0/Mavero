@@ -9,19 +9,22 @@ import type { NormalizedMediaItem } from '$lib/server/content/types';
 //
 // The sitemap now enumerates real detail URLs from the SAME cached TMDB
 // loaders the app uses (popular + top_rated for movies/TV, anime merged).
-// Google can index thousands of pages instead of 4.
+// Google can index thousands of pages instead of a handful.
 //
 // Policy (see $lib/shared/seo.ts):
 //   * One fixed production origin for every <loc> — the request can never
 //     influence the emitted host.
-//   * The 4 verified static public pages are always first.
+//   * The verified static public page (the homepage) is always first.
 //   * Dynamic detail URLs follow, built through the shared detailHref()
 //     route helper so the sitemap matches the app's actual routes.
 //   * /discover is EXCLUDED (its canonical points at /).
+//   * The three former collection listing routes are NOT listed (Discover
+//     redesign P5: they are redirects to /discover?type=… — redirect
+//     targets never belong in a sitemap).
 //   * /watch/*, /auth/*, /admin/*, /api/* are never listed.
 //   * Deduplicated, capped at 5000 URLs.
-//   * If TMDB fails → fall back to the 4 static URLs (Google never sees a
-//     broken sitemap).
+//   * If TMDB fails → fall back to the static homepage URL (Google never
+//     sees a broken sitemap).
 //   * Aggressively cached: max-age=86400, stale-while-revalidate=604800.
 // ============================================================
 
@@ -33,7 +36,7 @@ const PAGES_PER_SOURCE = 3;
 const MAX_URLS = 5000;
 
 /** The verified static public pages — always first, always the fallback. */
-const STATIC_PATHS = ['/', '/movies', '/tv-shows', '/anime'];
+const STATIC_PATHS = ['/'];
 
 async function enumerateDetailPaths(): Promise<Set<string>> {
   const paths = new Set<string>();
@@ -69,11 +72,11 @@ async function enumerateDetailPaths(): Promise<Set<string>> {
 }
 
 export const GET: RequestHandler = async () => {
-  // Always start with the 4 verified static pages.
+  // Always start with the verified static pages.
   const paths = new Set(STATIC_PATHS);
 
   // Enumerate dynamic detail URLs from TMDB. If TMDB is down or every
-  // source fails, the sitemap falls back to just the 4 static pages —
+  // source fails, the sitemap falls back to just the static page —
   // Google never sees a broken sitemap.
   try {
     const detailPaths = await enumerateDetailPaths();
