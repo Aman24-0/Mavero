@@ -32,12 +32,20 @@
   // rails back byte-identically.
   // Discover redesign P2 — the discovery layer on the default view:
   // mood chips row + collection rails + Hidden gems rail (same URL
-  // state; the AI vibe box is P3 — deliberately absent here).
+  // state).
+  // Discover redesign P3 — the AI vibe box (the amber card ABOVE the
+  // mood chips): a phrase becomes the SAME filter state through the
+  // /api/discover/vibe endpoint (OpenRouter + offline parser fallback)
+  // and is applied through the SAME URL state; the session (phrase +
+  // understood chips) lives with the page so the grid header can show
+  // it and any manual edit ends it.
   import DiscoverFilterBar from '$components/DiscoverFilterBar.svelte';
   import DiscoverFilterSheet from '$components/DiscoverFilterSheet.svelte';
   import DiscoverResultsGrid from '$components/DiscoverResultsGrid.svelte';
   import DiscoverMoodChips from '$components/DiscoverMoodChips.svelte';
   import DiscoverCollectionRail from '$components/DiscoverCollectionRail.svelte';
+  import DiscoverVibeBox from '$components/DiscoverVibeBox.svelte';
+  import type { VibeToken } from '$lib/shared/discover-vibe';
   import {
     DISCOVER_COLLECTION_BY_ID,
     DISCOVER_COLLECTIONS,
@@ -52,6 +60,7 @@
     removeDiscoverFilterChip,
     serializeDiscoverFilterApiQuery,
     serializeDiscoverFilterParams,
+    type DiscoverFilterChip,
     type DiscoverFilterPreset,
     type DiscoverFilterState
   } from '$lib/shared/discover-taxonomy';
@@ -307,6 +316,9 @@
     // all) leaves the preset world — the URL no longer carries
     // mood=/collection= (a stale "on" mood chip is impossible), while
     // the expanded bundle fields stay as the explicit filter.
+    // P3: a manual edit also ends the vibe session — the URL no longer
+    // carries what the phrase produced.
+    vibeSession = null;
     const query = serializeDiscoverFilterParams({ ...next, preset: null });
     void goto(`${page.url.pathname}${query ? `?${query}` : ''}`, { replaceState: true, noScroll: true, keepFocus: true });
   }
@@ -347,6 +359,7 @@
   function applyDiscoverPreset(preset: DiscoverFilterPreset) {
     const bundle = preset.kind === 'mood' ? DISCOVER_MOOD_BY_ID.get(preset.id) : DISCOVER_COLLECTION_BY_ID.get(preset.id);
     if (!bundle) return;
+    vibeSession = null; // a preset tap replaces whatever vibe was active
     const state = discoverBundleToFilterState(bundle.filter, preset);
     const query = serializeDiscoverFilterParams(state);
     if (!query) return;
@@ -360,6 +373,47 @@
       return;
     }
     applyDiscoverPreset({ kind: 'mood', id });
+  }
+
+  // ============================================================
+  // Discover redesign P3 — the VIBE SESSION: the applied phrase +
+  // understood chips. The FILTER lives in the URL (the same P1/P2
+  // state); the session only carries the presentation (the grid
+  // header shows the phrase + the understood summary). A pure-mood
+  // vibe serialises to ?mood=<id> — the mood chip lights up as well.
+  // ============================================================
+  let vibeSession = $state<{ phrase: string; tokens: VibeToken[] } | null>(null);
+  const gridVibePhrase = $derived(vibeSession?.phrase ?? null);
+  const gridVibeSummary = $derived(vibeSession ? vibeSession.tokens.map((token) => token.label).join(' · ') : '');
+
+  function handleVibeApply(nextFilter: DiscoverFilterState, phrase: string, tokens: VibeToken[]) {
+    // The SAME URL state as the filter bar — serializeDiscoverFilterParams
+    // decides preset-key-only (?mood=<id>) vs the explicit fields, exactly
+    // like the mood chips / manual filters.
+    const query = serializeDiscoverFilterParams(nextFilter);
+    if (!query) return;
+    vibeSession = { phrase, tokens };
+    void goto(`${page.url.pathname}?${query}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
+
+  function handleVibeRemoveToken(token: VibeToken) {
+    if (!vibeSession) return;
+    const remaining = vibeSession.tokens.filter((entry) => entry !== token);
+    if (token.kind === 'mood' || token.kind === 'collection') {
+      // A preset token has no chip dimension — removing it resets the
+      // whole vibe (the same contract as tapping the mood chip again).
+      vibeSession = null;
+      updateFilter(DISCOVER_FILTER_DEFAULT);
+      return;
+    }
+    if (token.remove) {
+      // Remove the dimension EXACTLY like the normal filter chips —
+      // removeDiscoverFilterChip reads only chip.dimension, so the
+      // token's dimension rides a minimal chip shell.
+      const shell: DiscoverFilterChip = { key: `vibe-${token.kind}`, label: token.label, tone: 'include', dimension: token.remove };
+      updateFilter(removeDiscoverFilterChip(filter, shell));
+      vibeSession = remaining.length > 0 ? { phrase: vibeSession.phrase, tokens: remaining } : null;
+    }
   }
 
   // Collection rails + Hidden gems — page-1 lists served through the
@@ -1022,6 +1076,21 @@
          ============================================================ -->
     {#if !IS_WGT_BUILD}
       <!-- ============================================================
+           Discover redesign P3 — AI VIBE BOX (the amber card at the
+           top of the body, ABOVE the mood chips). A phrase becomes the
+           SAME filter state (OpenRouter LLM → offline parser fallback,
+           both server-side; the client re-parses offline only as the
+           last resort) and is applied through the SAME URL state — the
+           results grid shows with the phrase as its header. The
+           "I understood" chips edit the filter like the normal chips.
+           ============================================================ -->
+      <DiscoverVibeBox
+        session={vibeSession}
+        onApply={handleVibeApply}
+        onRemoveToken={handleVibeRemoveToken}
+        onOpenFilters={() => (filterSheetOpen = true)}
+      />
+      <!-- ============================================================
            Discover redesign P2 — MOOD CHIPS ROW (the discovery layer).
            Sits ABOVE the filter bar, always rendered (default view AND
            grid view — the active chip stays tappable so tapping it
@@ -1049,6 +1118,8 @@
         {filter}
         presetTitle={gridPresetTitle}
         presetBlurb={gridPresetBlurb}
+        vibePhrase={gridVibePhrase}
+        vibeSummary={gridVibeSummary}
         onSortChange={changeFilterSort}
         onTotalResults={(total) => (gridTotalResults = total)}
       />

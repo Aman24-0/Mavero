@@ -14,6 +14,13 @@
   // keyword data, so keyword matches are honestly absent from the
   // why line — the line never invents a match.
   //
+  // P3 — the why line is HONEST: it shows only what the ROW itself
+  // carries (its own matching genre names; matched tag labels only
+  // when the row actually has them) — and when nothing specific
+  // matches, the plain rating fact ("★ 7.9 · 12k votes") or nothing.
+  // The header also carries the P3 vibe session (the phrase + the
+  // understood summary) when one is applied.
+  //
   // The fetch goes through /api/discover/filter (closed-list server
   // validation); responses are `ok:true + error` on upstream failure
   // (the "section unavailable" convention) — never fixtures.
@@ -29,6 +36,7 @@
   import {
     DISCOVER_FILTER_SORTS,
     DISCOVER_GENRES,
+    DISCOVER_TAG_BY_ID,
     serializeDiscoverFilterApiQuery,
     type DiscoverFilterState,
     type DiscoverFilterSort
@@ -40,6 +48,11 @@
      *  Null on a manual filter: the chip-summary line shows instead. */
     presetTitle = null,
     presetBlurb = '',
+    /** P3 — the active vibe session: the phrase + the understood
+     *  summary. Takes precedence over the preset header (a pure-mood
+     *  vibe produces BOTH; the phrase is the more specific story). */
+    vibePhrase = null,
+    vibeSummary = '',
     /** Sort changes bubble up (the page URL is the source of truth). */
     onSortChange = () => {},
     /** The count the grid loaded with — bubbles to the filter sheet
@@ -49,6 +62,8 @@
     filter: DiscoverFilterState;
     presetTitle?: string | null;
     presetBlurb?: string;
+    vibePhrase?: string | null;
+    vibeSummary?: string;
     onSortChange?: (sort: DiscoverFilterSort) => void;
     onTotalResults?: (total: number) => void;
   } = $props();
@@ -171,6 +186,14 @@
     return () => next.disconnect();
   });
 
+  // ============================================================
+  // Discover redesign P3 — "why this" lines are HONEST: a card shows
+  // only what the ROW itself carries — its own matching genre names
+  // (item.genres) + matched tag labels (only when the row actually
+  // carries them — discover rows have no TMDB keyword data, so tag
+  // matches are honestly absent rather than invented). When nothing
+  // specific matches, the card shows the plain rating fact
+  // ("★ 7.9 · 12k votes") or nothing.
   // ------------------------------------------------------------
   // Summary line + per-card "why" line (pure, from the APPLIED filter).
   // ------------------------------------------------------------
@@ -199,17 +222,40 @@
     return parts.slice(0, 6).join(' · ');
   });
 
+  function votesLabel(votes: number): string {
+    if (votes >= 1000) {
+      const thousands = votes / 1000;
+      const rounded = thousands >= 100 ? Math.round(thousands) : Math.round(thousands * 10) / 10;
+      return `${rounded}k votes`;
+    }
+    return `${votes} votes`;
+  }
+
   function whyLine(item: MediaItem): string {
     const parts: string[] = [];
+    // The item's OWN matching genres — only what the row actually has.
     const itemGenres = new Set((item.genres ?? []).map((genre) => genre.toLowerCase()));
     for (const id of filter.genreIds) {
       const name = genreLabel(id).toLowerCase();
       if (itemGenres.has(name)) parts.push(name);
     }
-    if (filter.minRating !== null && item.rating >= filter.minRating) parts.push(`★${filter.minRating}+`);
-    if (filter.yearFrom !== null && item.year >= filter.yearFrom) parts.push(`${filter.yearFrom}+`);
-    if (filter.runtimeMax !== null && item.type === 'movie') parts.push(`≤${filter.runtimeMax}m`);
-    return parts.slice(0, 3).join(' · ');
+    // Matched tag labels — only when the row genuinely carries them
+    // (list rows carry no TMDB keyword data, so this is usually
+    // honestly absent).
+    if (filter.keywordIds.length > 0 && Array.isArray(item.tags) && item.tags.length > 0) {
+      const itemTags = new Set(item.tags.map((tag) => tag.toLowerCase()));
+      for (const id of filter.keywordIds) {
+        const tag = DISCOVER_TAG_BY_ID.get(id);
+        if (tag && (itemTags.has(tag.name) || itemTags.has(tag.label.toLowerCase()))) parts.push(tag.label.toLowerCase());
+      }
+    }
+    if (parts.length > 0) return parts.slice(0, 3).join(' · ');
+    // Nothing specific matched → the honest rating fact, or nothing.
+    if (item.rating > 0) {
+      const votes = typeof item.voteCount === 'number' && item.voteCount > 0 ? ` · ${votesLabel(item.voteCount)}` : '';
+      return `★ ${item.rating.toFixed(1)}${votes}`;
+    }
+    return '';
   }
 </script>
 
@@ -221,7 +267,11 @@
       {:else}
         <h2 class="dgrid-title">{totalResults.toLocaleString('en-US')} titles</h2>
       {/if}
-      {#if presetTitle}
+      {#if vibePhrase}
+        <!-- P3 — the vibe header: the phrase + the understood summary
+             ("dark thriller under 2 hours" — Thriller · ≤ 120 min). -->
+        <p class="dgrid-preset"><strong>“{vibePhrase}”</strong>{vibeSummary ? ` — ${vibeSummary}` : ''}</p>
+      {:else if presetTitle}
         <!-- P2 — the mood/collection header: "Chilling — slow-burn
              horror and thrillers". The expanded chip summary stays in
              the filter bar's chip row right below. -->
