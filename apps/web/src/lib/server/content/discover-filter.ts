@@ -1,0 +1,441 @@
+// ============================================================
+// MAVERO — Discover redesign P1: the server-side filter query.
+//
+// discoverFilter() answers the Discover results grid: a normalized,
+// closed-list-validated filter (type / genres include-exclude /
+// keywords / year / rating / votes / runtime / language / sort)
+// mapped onto the TMDB /discover/{movie,tv} legs + the ESTABLISHED
+// anime definition (genre 16 + 'ja' — the animation+ja rule the rest
+// of the app already uses; never a new definition).
+//
+// CLOSED LISTS — the browser never sends raw TMDB values:
+//   - genres: ids validated against the shared taxonomy
+//     ($lib/shared/discover-taxonomy DISCOVER_GENRE_IDS);
+//   - keywords: ids validated as DIGITS (the UI sends ids from the
+//     shipped taxonomy; the keyword space itself is large, so digit
+//     validation is the honest server-side gate);
+//   - language: the closed DISCOVER_FILTER_LANGUAGES union;
+//   - sort: popularity | rating | newest;
+//   - type: all | movie | tv | anime.
+// No arbitrary string ever reaches a TMDB query parameter.
+//
+// TMDB MAPPING TABLE (query param → TMDB param):
+//   type=movie     → /discover/movie  sort_by popularity.desc |
+//                    vote_average.desc (vote_count.gte floor ≥250) |
+//                    primary_release_date.desc (+ release_date.lte=today)
+//   type=tv        → /discover/tv     first_air_date.desc for newest
+//   type=anime     → the established anime definition: BOTH legs with
+//                    with_genres=16 + with_original_language=ja
+//                    (user genres intersected per row; the language
+//                    dimension is a no-op — the anime catalog is
+//                    Japanese by construction)
+//   genres         → with_genres (pipe-joined = OR)
+//   excludeGenres  → without_genres (pipe-joined)
+//   keywords       → with_keywords (pipe-joined = OR)
+//   yearFrom/To    → movie: primary_release_date.gte/lte
+//                    tv:    first_air_date.gte/lte
+//                    (YYYY-01-01 / YYYY-12-31)
+//   minRating      → vote_average.gte
+//   minVotes       → vote_count.gte
+//   runtimeMax     → with_runtime.lte — MOVIES ONLY (TMDB tv discover
+//                    has no runtime filter; ignored for tv/anime)
+//   language       → with_original_language
+//   sort           → see sort_by above; 'rating' raises the vote floor
+//   page           → TMDB page (capped at 500, TMDB's own limit)
+//
+// type=all runs the movie + tv + anime legs of the SAME page N and
+// INTERLEAVES them (popularity order, deduped by canonical id) —
+// a stable merged list, sliced to FILTER_PAGE_SIZE per page. Legs are
+// disjoint by construction (anime rows are excluded from the movie/tv
+// legs and re-added by the anime legs), so the sum of leg totals is
+// the merged total estimate and the max of leg totalPages bounds the
+// merged pagination.
+//
+// ADULT: the filter surface is a NORMAL catalog surface — every leg
+// carries the established Phase 3/6 exclusion + classification
+// (getTmdbDiscoverLeg), and Adult Mode never injects adult titles
+// into normal rails. `canAccessAdult` is accepted for contract parity
+// with discoverRail exactly like the rail endpoint accepts it; it
+// does not (and must never) widen this surface.
+//
+// CACHE: the merged result is cached in the shared content cache with
+// the same short listPolicy as the other discover helpers; the route
+// additionally exposes a public CDN cache header (the response is
+// user-state-free — adult-free unconditionally, never per-user).
+//
+// KEYWORD RESOLVER: resolveKeywordIdByName() is the tiny name→id
+// helper (in-memory cache + TMDB /search/keyword) used by the mood
+// bundles in a later phase; P1 ships verified ids as constants.
+// ============================================================
+
+import { getOrSet } from './cache';
+import { getTmdbDiscoverLeg, tmdbRequest } from './adapters/tmdb';
+import type { NormalizedMediaItem } from './types';
+import { ANIME_EXCLUSION_POLICY_KEY } from '$lib/shared/anime-classification';
+import {
+  isDiscoverFilterLanguage,
+  isDiscoverFilterSort,
+  DISCOVER_GENRE_IDS,
+  type DiscoverFilterSort,
+  type DiscoverFilterType
+} from '$lib/shared/discover-taxonomy';
+
+/** Visible page size of the results grid (the TMDB natural page). */
+export const FILTER_PAGE_SIZE = 20;
+/** TMDB's own hard cap on discover pagination. */
+export const FILTER_MAX_PAGE = 500;
+/** Max ids accepted per id list (bounded abuse surface). */
+const MAX_GENRE_IDS = 12;
+const MAX_KEYWORD_IDS = 10;
+/** The anime base genre (Animation) — the established anime definition. */
+const ANIME_GENRE_ID = 16;
+
+export type ParsedDiscoverFilter = {
+  type: DiscoverFilterType;
+  /** Include genres (OR) — real TMDB genre ids from the closed taxonomy. */
+  genreIds: number[];
+  /** Excluded genres (without_genres). */
+  excludeGenreIds: number[];
+  /** Include keywords (OR) — digit-validated TMDB keyword ids. */
+  keywordIds: number[];
+  /** Excluded keywords (without_keywords) — the tags row shares the
+   *  genre row's 3-state include/exclude contract. */
+  excludeKeywordIds: number[];
+  yearFrom: number | null;
+  yearTo: number | null;
+  minRating: number | null;
+  minVotes: number | null;
+  /** Movies-only runtime ceiling in minutes. */
+  runtimeMax: number | null;
+  language: string | null;
+  sort: DiscoverFilterSort;
+  page: number;
+};
+
+export type DiscoverFilterParseError = { code: string; message: string };
+
+export type DiscoverFilterParseResult =
+  | { ok: true; value: ParsedDiscoverFilter }
+  | { ok: false; error: DiscoverFilterParseError };
+
+export type DiscoverFilterQueryResult = {
+  items: NormalizedMediaItem[];
+  page: number;
+  totalPages: number;
+  totalResults: number;
+  hasNextPage: boolean;
+  /** The normalized filter actually applied (echoed to the UI summary). */
+  applied: ParsedDiscoverFilter;
+  /** True when EVERY requested leg failed upstream — the route surfaces
+   *  it as the established "section unavailable" convention (ok:true +
+   *  error marker; never fixtures, never a partial lie). */
+  upstreamError: boolean;
+};
+
+type ParseFailure = { ok: false; error: DiscoverFilterParseError };
+
+function isParseFailure(value: number[] | number | null | ParseFailure | undefined): value is ParseFailure {
+  return typeof value === 'object' && value !== null && 'ok' in value && (value as ParseFailure).ok === false;
+}
+
+function fail(code: string, message: string): ParseFailure {
+  return { ok: false, error: { code, message } };
+}
+
+function parseIdList(value: string | null, cap: number): number[] | ParseFailure {
+  if (!value) return [];
+  const ids: number[] = [];
+  for (const raw of value.split(',')) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (!/^\d{1,7}$/.test(trimmed)) return fail('INVALID_ID', 'Filter id lists accept numeric ids only.');
+    const id = Number(trimmed);
+    if (ids.includes(id)) continue;
+    ids.push(id);
+    if (ids.length >= cap) break;
+  }
+  return ids;
+}
+
+function parseYear(value: string | null): number | null | ParseFailure {
+  if (!value) return null;
+  if (!/^\d{4}$/.test(value)) return fail('INVALID_YEAR', 'Years are 4-digit numbers.');
+  const year = Number(value);
+  const cap = new Date().getFullYear() + 1;
+  if (year < 1900 || year > cap) return fail('INVALID_YEAR', `Years must be between 1900 and ${cap}.`);
+  return year;
+}
+
+function parseBounded(value: string | null, min: number, max: number, code: string, message: string): number | null | ParseFailure {
+  if (!value) return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) return fail(code, message);
+  return parsed;
+}
+
+/** Strict server-side parse of the filter query params. ANY invalid
+ *  value is a 400 — the server never silently rewrites a filter. */
+export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
+  const params = url.searchParams;
+  const typeRaw = params.get('type') ?? 'all';
+  if (typeRaw !== 'all' && typeRaw !== 'movie' && typeRaw !== 'tv' && typeRaw !== 'anime') {
+    return fail('INVALID_TYPE', 'Unknown Discover filter type.');
+  }
+  const type: DiscoverFilterType = typeRaw;
+
+  const genres = parseIdList(params.get('genres'), MAX_GENRE_IDS);
+  if (isParseFailure(genres)) return genres;
+  for (const id of genres) {
+    if (!DISCOVER_GENRE_IDS.includes(id)) return fail('INVALID_GENRE', 'Unknown genre id.');
+  }
+  const excludeGenres = parseIdList(params.get('excludeGenres'), MAX_GENRE_IDS);
+  if (isParseFailure(excludeGenres)) return excludeGenres;
+  for (const id of excludeGenres) {
+    if (!DISCOVER_GENRE_IDS.includes(id)) return fail('INVALID_GENRE', 'Unknown excluded genre id.');
+  }
+  const keywords = parseIdList(params.get('keywords'), MAX_KEYWORD_IDS);
+  if (isParseFailure(keywords)) return keywords;
+  const excludeKeywords = parseIdList(params.get('excludeKeywords'), MAX_KEYWORD_IDS);
+  if (isParseFailure(excludeKeywords)) return excludeKeywords;
+
+  const yearFrom = parseYear(params.get('yearFrom'));
+  if (isParseFailure(yearFrom)) return yearFrom;
+  const yearTo = parseYear(params.get('yearTo'));
+  if (isParseFailure(yearTo)) return yearTo;
+  if (yearFrom !== null && yearTo !== null && yearFrom > yearTo) {
+    return fail('INVALID_YEAR', 'yearFrom must not exceed yearTo.');
+  }
+
+  const minRating = parseBounded(params.get('minRating'), 0, 10, 'INVALID_RATING', 'minRating must be between 0 and 10.');
+  if (isParseFailure(minRating)) return minRating;
+  const minVotes = parseBounded(params.get('minVotes'), 0, 500000, 'INVALID_VOTES', 'minVotes is out of range.');
+  if (isParseFailure(minVotes)) return minVotes;
+  const runtimeMax = parseBounded(params.get('runtimeMax'), 30, 300, 'INVALID_RUNTIME', 'runtimeMax must be between 30 and 300 minutes.');
+  if (isParseFailure(runtimeMax)) return runtimeMax;
+
+  const languageRaw = params.get('language');
+  if (languageRaw !== null && languageRaw !== '' && !isDiscoverFilterLanguage(languageRaw)) {
+    return fail('INVALID_LANGUAGE', 'Unknown language filter.');
+  }
+  const sortRaw = params.get('sort') ?? 'popularity';
+  if (!isDiscoverFilterSort(sortRaw)) return fail('INVALID_SORT', 'Unknown sort value.');
+  const pageRaw = Number(params.get('page') ?? 1);
+  if (!Number.isFinite(pageRaw) || pageRaw < 1 || pageRaw > FILTER_MAX_PAGE) {
+    return fail('INVALID_PAGE', `page must be between 1 and ${FILTER_MAX_PAGE}.`);
+  }
+
+  return {
+    ok: true,
+    value: {
+      type,
+      genreIds: genres,
+      excludeGenreIds: excludeGenres,
+      keywordIds: keywords,
+      excludeKeywordIds: excludeKeywords,
+      yearFrom,
+      yearTo,
+      minRating,
+      minVotes,
+      runtimeMax,
+      language: languageRaw && languageRaw !== '' ? languageRaw : null,
+      sort: sortRaw,
+      page: Math.floor(pageRaw)
+    }
+  };
+}
+
+// ------------------------------------------------------------
+// Keyword NAME → ID resolver (tiny, in-memory cached).
+// The UI sends keyword IDs from the shipped taxonomy; this helper
+// exists for the mood bundles (later phases) and for verifying new
+// tag candidates before they enter the taxonomy.
+// ------------------------------------------------------------
+type TmdbKeywordSearch = { results?: Array<{ id?: number; name?: string }> };
+
+const keywordIdCache = new Map<string, number | null>();
+
+export async function resolveKeywordIdByName(name: string): Promise<number | null> {
+  const trimmed = name.trim().toLowerCase();
+  if (!trimmed) return null;
+  const cached = keywordIdCache.get(trimmed);
+  if (cached !== undefined) return cached;
+  try {
+    const { value: resolved } = await getOrSet(`tmdb:keyword-id:${trimmed}`, { ttlMs: 1000 * 60 * 60 * 24 }, async () => {
+      const search = await tmdbRequest<TmdbKeywordSearch>('/search/keyword', { query: trimmed });
+      const hit = (search.results ?? []).find(
+        (row) => typeof row.id === 'number' && row.id > 0 && typeof row.name === 'string' && row.name.trim().toLowerCase() === trimmed
+      );
+      return hit ? hit.id : null;
+    });
+    const result = resolved ?? null;
+    keywordIdCache.set(trimmed, result);
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+// ------------------------------------------------------------
+// Leg composition.
+// ------------------------------------------------------------
+
+function pipeJoin(ids: number[]): string | undefined {
+  return ids.length > 0 ? ids.join('|') : undefined;
+}
+
+type DiscoverLeg = Awaited<ReturnType<typeof getTmdbDiscoverLeg>>;
+
+const emptyLeg = (page: number): DiscoverLeg => ({ items: [], page, totalPages: page, totalResults: 0 });
+
+/** Fail-soft leg outcome: a failed leg contributes an EMPTY leg so the
+ *  merge always has a leg object to read, and `failed` lets the caller
+ *  report upstreamError when EVERY requested leg failed. */
+type LegOutcome = { failed: false; leg: DiscoverLeg } | { failed: true; leg: DiscoverLeg };
+
+async function runLeg(
+  filters: ParsedDiscoverFilter,
+  overrides: { mediaType: 'movie' | 'series'; anime?: boolean; skipRuntime?: boolean }
+): Promise<LegOutcome> {
+  try {
+    const leg = await getTmdbDiscoverLeg({
+      mediaType: overrides.mediaType,
+      withGenres: pipeJoin(filters.genreIds),
+      withoutGenres: pipeJoin(filters.excludeGenreIds),
+      withKeywords: pipeJoin(filters.keywordIds),
+      withoutKeywords: pipeJoin(filters.excludeKeywordIds),
+      withOriginalLanguage: filters.language ?? undefined,
+      yearFrom: filters.yearFrom ?? undefined,
+      yearTo: filters.yearTo ?? undefined,
+      minRating: filters.minRating ?? undefined,
+      minVotes: filters.minVotes ?? undefined,
+      runtimeMax: overrides.skipRuntime ? undefined : (filters.runtimeMax ?? undefined),
+      sort: filters.sort,
+      page: filters.page,
+      anime: overrides.anime
+    });
+    return { failed: false, leg };
+  } catch {
+    // Fail-soft per leg: one unavailable upstream half never blanks the
+    // whole merged page. upstreamError is reported only when EVERY
+    // requested leg failed (the "section unavailable" convention).
+    return { failed: true, leg: emptyLeg(filters.page) };
+  }
+}
+
+/** User genre intersection post-filter for the anime legs: TMDB cannot
+ *  express genre16 AND (user genres OR-list) in one with_genres value,
+ *  so the anime definition queries 16 (+ ja) and the intersection is
+ *  applied per row. Rows without genre ids cannot be verified to match
+ *  and are dropped (conservative; list rows always carry genre_ids). */
+function intersectsUserGenres(item: NormalizedMediaItem, genreIds: number[]): boolean {
+  return (item.tmdbGenreIds ?? []).some((id) => genreIds.includes(id));
+}
+
+export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdult = false): Promise<DiscoverFilterQueryResult> {
+  // Contract parity with discoverRail: the per-request adult decision is
+  // accepted exactly like the rail endpoint accepts it. This is a NORMAL
+  // surface — Adult Mode never injects adult titles into normal rails
+  // (the Phase 6 invariant); the always-on leg-level exclusion is the
+  // gate and the flag deliberately does not widen this surface.
+  void canAccessAdult;
+
+  const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  const { value } = await getOrSet(key, { ttlMs: 1000 * 60 * 4, staleWhileRevalidateMs: 1000 * 60 * 10 }, async () => {
+    // Anime + "exclude Animation" is honestly empty (the anime
+    // definition IS genre 16 — nothing can match).
+    const animeExcludesItsOwnGenre = filters.excludeGenreIds.includes(ANIME_GENRE_ID);
+    const wantMovieLeg = filters.type === 'all' || filters.type === 'movie';
+    const wantTvLeg = filters.type === 'all' || filters.type === 'tv';
+    // The anime legs force the established 16+ja definition inside the
+    // leg (never a new definition); the language dimension is a no-op
+    // for them (the anime catalog is Japanese by construction) and the
+    // runtime ceiling is movies-only.
+    const wantAnimeLegs = filters.type === 'all' || (filters.type === 'anime' && !animeExcludesItsOwnGenre);
+
+    const [movieLeg, tvLeg, animeMovieLeg, animeSeriesLeg] = await Promise.all([
+      wantMovieLeg ? runLeg(filters, { mediaType: 'movie' }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      wantTvLeg ? runLeg(filters, { mediaType: 'series', skipRuntime: true }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      wantAnimeLegs ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      wantAnimeLegs ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome)
+    ]);
+
+    const movie = movieLeg.leg;
+    const tv = tvLeg.leg;
+    const animeMovie = animeMovieLeg.leg;
+    const animeSeries = animeSeriesLeg.leg;
+
+    const requestedLegCount = (wantMovieLeg ? 1 : 0) + (wantTvLeg ? 1 : 0) + (wantAnimeLegs ? 2 : 0);
+    const failedCount = [movieLeg, tvLeg, animeMovieLeg, animeSeriesLeg].filter((outcome) => outcome.failed).length;
+    const allFailed = requestedLegCount > 0 && failedCount === requestedLegCount;
+
+    if (allFailed) {
+      return {
+        items: [] as NormalizedMediaItem[],
+        page: filters.page,
+        totalPages: 0,
+        totalResults: 0,
+        hasNextPage: false,
+        upstreamError: true
+      };
+    }
+
+    let items: NormalizedMediaItem[];
+    let totalPages: number;
+    let totalResults: number;
+
+    if (filters.type === 'anime') {
+      // The anime legs force the 16+ja definition; the user's genre
+      // selection intersects per row (TMDB cannot express the AND-OR mix).
+      const pool = [...animeMovie.items, ...animeSeries.items];
+      items = filters.genreIds.length > 0 ? pool.filter((item) => intersectsUserGenres(item, filters.genreIds)) : pool;
+      totalPages = Math.max(animeMovie.totalPages, animeSeries.totalPages);
+      totalResults = animeMovie.totalResults + animeSeries.totalResults;
+    } else if (filters.type === 'all') {
+      // INTERLEAVE: merge every leg's page N, dedupe by canonical id
+      // (movie-123 and series-123 are distinct titles), popularity
+      // order with a deterministic tie-break, slice to the visible
+      // page size. Pages stay aligned (every leg advances with N) and
+      // disjoint (each leg is page N of its own query), so pagination
+      // is stable — the same contract the merged anime rails use.
+      const pool = [...movie.items, ...tv.items, ...animeMovie.items, ...animeSeries.items];
+      const seen = new Set<string>();
+      const deduped = pool.filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+      deduped.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || a.id.localeCompare(b.id));
+      const start = (filters.page - 1) * FILTER_PAGE_SIZE;
+      items = deduped.slice(start, start + FILTER_PAGE_SIZE);
+      totalPages = Math.max(movie.totalPages, tv.totalPages, animeMovie.totalPages, animeSeries.totalPages);
+      totalResults = movie.totalResults + tv.totalResults + animeMovie.totalResults + animeSeries.totalResults;
+    } else if (filters.type === 'movie') {
+      items = movie.items;
+      totalPages = movie.totalPages;
+      totalResults = movie.totalResults;
+    } else {
+      items = tv.items;
+      totalPages = tv.totalPages;
+      totalResults = tv.totalResults;
+    }
+
+    return {
+      items,
+      page: filters.page,
+      totalPages,
+      totalResults,
+      hasNextPage: items.length > 0 && filters.page < totalPages,
+      upstreamError: false
+    };
+  });
+
+  return {
+    items: value.items,
+    page: value.page,
+    totalPages: value.totalPages,
+    totalResults: value.totalResults,
+    hasNextPage: value.hasNextPage,
+    applied: { ...filters },
+    upstreamError: value.upstreamError
+  };
+}

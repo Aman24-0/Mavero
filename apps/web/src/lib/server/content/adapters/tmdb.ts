@@ -596,6 +596,157 @@ export async function getTmdbCollection(type: Exclude<ContentType, 'anime'>, pag
   return { ...value, source: { ...value.source, stale } };
 }
 
+// ============================================================
+// Discover redesign P1 — the raw /discover/{movie,tv} LEG behind the
+// Discover filter endpoint (discover-filter.ts composes the content
+// type legs, the anime definition and the type=all merge on top of
+// this primitive).
+//
+// ONE leg = ONE upstream page of the established normal-catalog
+// discover query, carrying the EXACT Phase 3 / Phase 6 semantics of
+// getTmdbCollection:
+//   - TV excludes VERIFIED adult NETWORKS (canonical adult identity);
+//   - movies keep the TRANSITIONAL watch-provider exclusion
+//     (`without_watch_providers`, watch_region IN) because
+//     /discover/movie has no network filter;
+//   - every page is additionally classified through the ONE central
+//     classifier (movies: cheap flag verdict; TV: cached detail
+//     verdict) and adult AND uncertain candidates are dropped
+//     BEFORE rows are mapped — the never-adult normal-surface
+//     invariant holds regardless of any caller-supplied flag;
+//   - anime rows (genre 16 + 'ja') are reserved for the Anime
+//     category and post-filtered out (excludesAnimeRows) — the anime
+//     leg re-adds them through the established anime definition;
+//   - rows missing required list metadata are dropped (same rule as
+//     every other catalog rail).
+//
+// No page-walking: ONE upstream page per visible page (the same
+// non-walk contract as getTmdbCollection without a language filter) —
+// exclusions can shorten a page, never reorder or duplicate it.
+//
+// `anime: true` = the ESTABLISHED anime definition (the animation+ja
+// rule already used by getTmdbAnimeMerged / the anime rails), NOT a
+// new one: the leg FORCES with_genres=16 + with_original_language=ja
+// (caller-supplied values for those two params are ignored), skips
+// the anime-row exclusion (the rows ARE the anime catalog), and skips
+// the adult network/provider exclusion + classification (the existing
+// anime catalog path relies on include_adult=false only — exact
+// getTmdbAnimeMerged semantics).
+// ============================================================
+export type TmdbDiscoverLegFilters = {
+  mediaType: 'movie' | 'series';
+  /** Pre-validated TMDB with_genres value (pipe = OR, comma = AND).
+   *  Ignored (forced to 16) for the anime definition leg. */
+  withGenres?: string;
+  /** Pre-validated without_genres value. */
+  withoutGenres?: string;
+  /** Pre-validated pipe-joined keyword ids (OR). */
+  withKeywords?: string;
+  /** Pre-validated without_keywords value (the tags row's exclude
+   *  state — TMDB supports without_keywords on both discover ends). */
+  withoutKeywords?: string;
+  /** Original-language code. Ignored (forced to ja) for anime. */
+  withOriginalLanguage?: string;
+  yearFrom?: number;
+  yearTo?: number;
+  minRating?: number;
+  minVotes?: number;
+  /** Runtime ceiling in minutes — MOVIES ONLY; ignored for series
+   *  (TMDB tv discover has no runtime filter). */
+  runtimeMax?: number;
+  sort: 'popularity' | 'rating' | 'newest';
+  page: number;
+  /** The established anime definition leg (see above). */
+  anime?: boolean;
+};
+
+export type TmdbDiscoverLegResult = {
+  items: NormalizedMediaItem[];
+  page: number;
+  totalPages: number;
+  totalResults: number;
+};
+
+export async function getTmdbDiscoverLeg(filters: TmdbDiscoverLegFilters): Promise<TmdbDiscoverLegResult> {
+  const type = filters.mediaType;
+  const isAnimeLeg = filters.anime === true;
+  const sortBy = filters.sort === 'rating'
+    ? 'vote_average.desc'
+    : filters.sort === 'newest'
+      ? (type === 'movie' ? 'primary_release_date.desc' : 'first_air_date.desc')
+      : 'popularity.desc';
+  // Rating sort needs a vote floor so obscure 10/10 rows with a
+  // handful of votes cannot dominate (the established getTmdbCollection
+  // contract); an explicit minVotes raises it, never lowers it.
+  const voteCountGte = filters.sort === 'rating' ? Math.max(250, filters.minVotes ?? 0) : filters.minVotes;
+  // Normal legs: the full Phase 3/6 adult exclusion. Anime legs: the
+  // established anime path (include_adult=false only).
+  const networkExclusion = !isAnimeLeg && type === 'series' ? adultNetworkExclusionValue() : undefined;
+  const adultIds = !isAnimeLeg && type === 'movie' ? await getResolvedAdultProviderIds() : [];
+  const providerExclusion = !isAnimeLeg && type === 'movie' && adultIds.length > 0 ? adultIds.join('|') : undefined;
+  const adultExclusion = networkExclusion ?? providerExclusion;
+  const yearDateFrom = filters.yearFrom ? `${filters.yearFrom}-01-01` : undefined;
+  const yearDateTo = filters.yearTo ? `${filters.yearTo}-12-31` : undefined;
+  // Newest must not surface future-dated rows (the established
+  // getTmdbCollection contract for the Newest sort).
+  const today = new Date().toISOString().slice(0, 10);
+  const withGenres = isAnimeLeg ? 16 : filters.withGenres;
+  const withOriginalLanguage = isAnimeLeg ? 'ja' : filters.withOriginalLanguage;
+  const key = `tmdb:discover-leg:${isAnimeLeg ? 'anime' : type}:${filters.page}:${withGenres ?? ''}:${filters.withoutGenres ?? ''}:${filters.withKeywords ?? ''}:${filters.withoutKeywords ?? ''}:${withOriginalLanguage ?? ''}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${voteCountGte ?? ''}:${type === 'movie' ? filters.runtimeMax ?? '' : ''}:${filters.sort}:${adultExclusion ?? 'no-adult'}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  const { value, stale } = await getOrSet(key, listPolicy, async () => {
+    const path = type === 'movie' ? '/discover/movie' : '/discover/tv';
+    const params: Record<string, string | number | boolean | undefined> = {
+      page: filters.page,
+      include_adult: false,
+      sort_by: sortBy,
+      with_genres: withGenres,
+      without_genres: filters.withoutGenres,
+      with_keywords: filters.withKeywords,
+      without_keywords: filters.withoutKeywords,
+      with_original_language: withOriginalLanguage,
+      'vote_average.gte': filters.minRating,
+      'vote_count.gte': voteCountGte,
+      ...(type === 'movie'
+        ? {
+            'primary_release_date.gte': yearDateFrom,
+            'primary_release_date.lte': yearDateTo,
+            // Movies only — TMDB tv discover has no runtime filter.
+            'with_runtime.lte': filters.runtimeMax,
+            region: 'IN'
+          }
+        : {
+            'first_air_date.gte': yearDateFrom,
+            'first_air_date.lte': yearDateTo
+          }),
+      ...(filters.sort === 'newest'
+        ? (type === 'movie' ? { 'release_date.lte': today } : { 'first_air_date.lte': today })
+        : {}),
+      ...(networkExclusion ? { without_networks: networkExclusion } : {}),
+      ...(providerExclusion ? { 'without_watch_providers': providerExclusion, watch_region: 'IN' } : {})
+    };
+    const result = await tmdbRequest<TmdbList<TmdbMedia>>(path, params);
+    // MAV-21: anime rows are reserved for the Anime category — except on
+    // the anime leg itself, whose rows ARE the anime catalog.
+    const raw = (isAnimeLeg ? (result.results ?? []) : excludesAnimeRows(result.results ?? []))
+      .filter((item) => hasRequiredListMetadata(item, type));
+    // DEFENSE-IN-DEPTH (Phase 6): query-level adult exclusion is never the
+    // only boundary on a normal surface — candidates are classified through
+    // the ONE central classifier (movies: flag; TV: cached detail verdict)
+    // and adult/uncertain candidates are dropped. Anime legs mirror the
+    // established anime catalog path (no classification step).
+    const safe = isAnimeLeg ? raw : await filterAdultFromRawPage(raw, type);
+    const items = safe.map((item) => mapTmdb(item, type));
+    return {
+      items,
+      page: result.page ?? filters.page,
+      totalPages: result.total_pages ?? filters.page,
+      totalResults: result.total_results ?? items.length,
+      source: tmdbSource()
+    };
+  });
+  return { items: value.items, page: value.page, totalPages: value.totalPages, totalResults: value.totalResults };
+}
+
 // Reusable language-filtered trending movies query (used by the Discover
 // "Trending Movies — Hindi" and "Trending Movies — Regional" rails).
 // Server-side filtering: TMDB `with_original_language` + popularity ordering,

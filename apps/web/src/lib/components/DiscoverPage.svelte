@@ -17,6 +17,8 @@
   // sitemap and never redirected).
   import { PRODUCTION_ORIGIN } from '$lib/shared/seo';
   import { ArrowLeft, ArrowRight, Info, ListPlus, Play } from 'lucide-svelte';
+  import { goto } from '$app/navigation';
+  import { IS_WGT_BUILD } from '$lib/shared/build-mode';
   import type { MediaItem } from '$lib/data/content';
   import ContentRail from '$components/ContentRail.svelte';
   import DiscoverSection from '$components/DiscoverSection.svelte';
@@ -24,6 +26,23 @@
   import EmptyState from '$components/EmptyState.svelte';
   import ScrollToTop from '$components/ScrollToTop.svelte';
   import AppFooter from '$components/AppFooter.svelte';
+  // Discover redesign P1 — filter bar + bottom sheet + results grid.
+  // The URL query is the source of truth (shareable + back button);
+  // a filter swaps the rails for the grid, clearing it brings the
+  // rails back byte-identically.
+  import DiscoverFilterBar from '$components/DiscoverFilterBar.svelte';
+  import DiscoverFilterSheet from '$components/DiscoverFilterSheet.svelte';
+  import DiscoverResultsGrid from '$components/DiscoverResultsGrid.svelte';
+  import {
+    DISCOVER_FILTER_DEFAULT,
+    discoverFilterActiveCount,
+    discoverFilterChips,
+    isDiscoverFilterSort,
+    parseDiscoverFilterParams,
+    removeDiscoverFilterChip,
+    serializeDiscoverFilterParams,
+    type DiscoverFilterState
+  } from '$lib/shared/discover-taxonomy';
   import { haptic } from '$lib/client/haptics';
   import { toggleFavorite, isFavorite } from '$lib/client/progress/service';
   // MAV-20 Phase E: the batch tiers are fetched through the same
@@ -246,6 +265,46 @@
   function selectType(familyKey: string, type: DiscoverRailType) {
     if ((selectedTypes[familyKey] ?? 'movie') === type) return;
     selectedTypes = { ...selectedTypes, [familyKey]: type };
+  }
+
+  // ============================================================
+  // Discover redesign P1 — FILTER STATE (URL is the source of truth).
+  //
+  // parseDiscoverFilterParams returns null when NO filter param is
+  // present — the default hero + rails view. Any param (including a
+  // non-`all` type) activates the results grid and hides the rails;
+  // clearing the filter navigates back to the bare path and the rails
+  // return untouched. Updates go through goto(replaceState/noScroll/
+  // keepFocus) — filter changes never pollute the history stack, while
+  // BACK still restores the previous filter (popstate → page.url →
+  // derived state → grid refetches).
+  //
+  // TV widget build: the hash router cannot carry query params, so the
+  // whole filter surface stays compile-time out of the widget bundle
+  // (the TV Discover page remains exactly today's experience).
+  // ============================================================
+  const urlFilter = $derived(parseDiscoverFilterParams(page.url.searchParams));
+  const filter = $derived(urlFilter ?? DISCOVER_FILTER_DEFAULT);
+  const filterActive = $derived(urlFilter !== null);
+
+  let filterSheetOpen = $state(false);
+  let gridTotalResults = $state<number | null>(null);
+
+  function updateFilter(next: DiscoverFilterState) {
+    const query = serializeDiscoverFilterParams(next);
+    void goto(`${page.url.pathname}${query ? `?${query}` : ''}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
+  function applyFilterSheet(next: DiscoverFilterState) {
+    filterSheetOpen = false;
+    updateFilter(next);
+  }
+  function changeFilterType(next: string) {
+    if (next !== 'all' && next !== 'movie' && next !== 'tv' && next !== 'anime') return;
+    updateFilter({ ...filter, type: next });
+  }
+  function changeFilterSort(next: string) {
+    if (!isDiscoverFilterSort(next)) return;
+    updateFilter({ ...filter, sort: next });
   }
 
   // Adult mode state — fetched client-side from /api/settings/adult-mode.
@@ -879,7 +938,38 @@
 
   <div class="discover-body">
     {#if errorMessage}<div class="catalog-warning" role="alert">{errorMessage}</div>{/if}
-    {#if hasCatalog}
+
+    <!-- ============================================================
+         Discover redesign P1 — FILTER BAR (always visible, collapsed
+         by default). Sits ABOVE the rails (the default view) and above
+         the results grid (active filter). The TV widget build keeps
+         today's experience exactly — the hash router cannot carry
+         query params, so the whole filter surface stays out of that
+         bundle (compile-time, no runtime branch).
+         ============================================================ -->
+    {#if !IS_WGT_BUILD}
+      <DiscoverFilterBar
+        activeCount={discoverFilterActiveCount(filter)}
+        type={filter.type}
+        chips={discoverFilterChips(filter)}
+        onOpen={() => (filterSheetOpen = true)}
+        onTypeChange={changeFilterType}
+        onRemoveChip={(chip) => updateFilter(removeDiscoverFilterChip(filter, chip))}
+        onClearAll={() => updateFilter(DISCOVER_FILTER_DEFAULT)}
+      />
+    {/if}
+
+    {#if filterActive && !IS_WGT_BUILD}
+      <!-- ACTIVE FILTER — the results grid REPLACES the rails below the
+           filter bar (Continue watching + every family + Adult Shows).
+           Clearing the filter navigates back to the bare path and the
+           rails return untouched. -->
+      <DiscoverResultsGrid
+        {filter}
+        onSortChange={changeFilterSort}
+        onTotalResults={(total) => (gridTotalResults = total)}
+      />
+    {:else if hasCatalog}
       {#if localContinue.length}<ContentRail title="Continue watching" items={localContinue} href="/library?status=watching" compact />{/if}
 
       <!-- ============================================================
@@ -965,6 +1055,20 @@
     <AppFooter telegramUrl={appConfig?.telegramUrl ?? null} discordUrl={appConfig?.discordUrl ?? null} />
   </div>
 </div>
+
+<!-- Discover redesign P1 — the FILTER SHEET (bottom sheet). Mounted
+     outside .discover-body (fixed overlay); the draft state is cloned
+     from the applied URL filter on open, [Show N titles] applies the
+     draft back to the URL. gridTotalResults is the count the results
+     grid already loaded with — re-opening the sheet with an unchanged
+     draft reuses it instead of re-fetching the count. -->
+<DiscoverFilterSheet
+  open={filterSheetOpen}
+  applied={filter}
+  totalResultsHint={gridTotalResults}
+  onApply={applyFilterSheet}
+  onClose={() => (filterSheetOpen = false)}
+/>
 
 <ScrollToTop />
 
@@ -1071,6 +1175,11 @@
 
   /* === BODY === */
   .discover-body { padding: 0 0 40px; }
+
+  /* Discover redesign P1 — breathing room between the filter bar and
+     the content it controls (rails or results grid). */
+  .discover-body > :global(.dfb) { margin-bottom: 14px; }
+  .discover-body > :global(.dgrid) { margin-top: 4px; }
 
   .catalog-warning { margin: 16px var(--d-gutter) 0; padding: 10px 12px; border: 1px solid rgba(255,194,71,.3); border-radius: var(--radius-sm); color: var(--color-warning); font-size: .7rem; }
 

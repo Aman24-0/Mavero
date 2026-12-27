@@ -1,0 +1,336 @@
+<script lang="ts">
+  // ============================================================
+  // Discover redesign P1 — the RESULTS GRID (only when a filter is
+  // active). Replaces the rails below the filter bar:
+  //   count + one-line filter summary + sort control
+  //   2-column poster grid (the SAME MediaCard every other list uses)
+  //   load more / infinite scroll (page param)
+  //   empty state ("no titles match — loosen a filter")
+  //
+  // Every card shows the MediaCard rating + MOVIE / SERIES / ANIME
+  // badges plus a small "why" line built from the applied filters
+  // (the matched include-genres on the row + the active range facts,
+  // e.g. "thriller · slasher · ★7+ · 2015+"). Rows carry no TMDB
+  // keyword data, so keyword matches are honestly absent from the
+  // why line — the line never invents a match.
+  //
+  // The fetch goes through /api/discover/filter (closed-list server
+  // validation); responses are `ok:true + error` on upstream failure
+  // (the "section unavailable" convention) — never fixtures.
+  // The IntersectionObserver load-more mirrors the Explorer grid.
+  // ============================================================
+  import { onMount } from 'svelte';
+  import { LoaderCircle, RotateCw } from 'lucide-svelte';
+  import type { MediaItem } from '$data/content';
+  import MediaCard from '$components/MediaCard.svelte';
+  import SkeletonCard from '$components/SkeletonCard.svelte';
+  import EmptyState from '$components/EmptyState.svelte';
+  import { haptic } from '$lib/client/haptics';
+  import {
+    DISCOVER_FILTER_SORTS,
+    DISCOVER_GENRES,
+    serializeDiscoverFilterApiQuery,
+    type DiscoverFilterState,
+    type DiscoverFilterSort
+  } from '$lib/shared/discover-taxonomy';
+
+  let {
+    filter,
+    /** Sort changes bubble up (the page URL is the source of truth). */
+    onSortChange = () => {},
+    /** The count the grid loaded with — bubbles to the filter sheet
+     *  hint so re-opening the sheet skips its count fetch. */
+    onTotalResults = () => {}
+  }: {
+    filter: DiscoverFilterState;
+    onSortChange?: (sort: DiscoverFilterSort) => void;
+    onTotalResults?: (total: number) => void;
+  } = $props();
+
+  let items = $state<MediaItem[]>([]);
+  let page = $state(1);
+  let totalPages = $state(0);
+  let totalResults = $state(0);
+  let hasNext = $state(false);
+  let loading = $state(false);
+  let loadingMore = $state(false);
+  let upstreamError = $state(false);
+  let requestSequence = 0;
+
+  // Re-fetch page 1 whenever the filter identity changes (URL edit,
+  // popstate restore, share-link load). Keyed on the serialized state
+  // so an unrelated rerender never resets the grid.
+  const filterKey = $derived(serializeDiscoverFilterApiQuery(filter, 1));
+  let lastKey: string | undefined;
+  $effect(() => {
+    if (filterKey !== lastKey) {
+      lastKey = filterKey;
+      void loadPage(1);
+    }
+  });
+
+  async function loadPage(target: number): Promise<void> {
+    const seq = ++requestSequence;
+    if (target === 1) {
+      loading = true;
+      upstreamError = false;
+    } else {
+      loadingMore = true;
+    }
+    try {
+      const response = await fetch(`/api/discover/filter?${serializeDiscoverFilterApiQuery(filter, target)}`);
+      const payload = await response.json();
+      if (seq !== requestSequence) return;
+      if (!payload?.ok) {
+        if (target === 1) {
+          items = [];
+          upstreamError = true;
+          totalResults = 0;
+          onTotalResults(0);
+        }
+        return;
+      }
+      const fresh: MediaItem[] = Array.isArray(payload.items) ? payload.items : [];
+      totalResults = typeof payload.totalResults === 'number' ? payload.totalResults : fresh.length;
+      totalPages = typeof payload.totalPages === 'number' ? payload.totalPages : 0;
+      hasNext = payload.hasNextPage === true;
+      page = target;
+      upstreamError = payload.error !== undefined;
+      if (target === 1) {
+        items = fresh;
+        onTotalResults(totalResults);
+      } else {
+        // Append with the same canonical dedup the server applies —
+        // adjacent pages of the type=all merge can share a row when a
+        // leg shifts between fetches.
+        const seen = new Set(items.map((item) => `${item.type}:${item.id}`));
+        for (const item of fresh) {
+          const key = `${item.type}:${item.id}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push(item);
+          }
+        }
+      }
+    } catch {
+      if (seq !== requestSequence) return;
+      if (target === 1) {
+        items = [];
+        upstreamError = true;
+      }
+    } finally {
+      if (seq === requestSequence) {
+        loading = false;
+        loadingMore = false;
+      }
+    }
+  }
+
+  async function loadMore(): Promise<void> {
+    if (loading || loadingMore || !hasNext || page >= totalPages) return;
+    haptic();
+    await loadPage(page + 1);
+  }
+
+  function retry() {
+    void loadPage(1);
+  }
+
+  function changeSort(event: Event) {
+    const value = (event.currentTarget as HTMLSelectElement).value;
+    if (value === 'popularity' || value === 'rating' || value === 'newest') {
+      haptic();
+      onSortChange(value);
+    }
+  }
+
+  // Infinite scroll (the Explorer grid contract: IntersectionObserver
+  // on the sentinel; re-observed whenever the DOM swaps).
+  let sentinelEl: HTMLElement | undefined = $state();
+  let observer: IntersectionObserver | undefined;
+  $effect(() => {
+    observer?.disconnect();
+    if (!sentinelEl || !hasNext || upstreamError) {
+      observer = undefined;
+      return;
+    }
+    const next = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+      },
+      { rootMargin: '600px 0px' }
+    );
+    next.observe(sentinelEl);
+    observer = next;
+    return () => next.disconnect();
+  });
+
+  // ------------------------------------------------------------
+  // Summary line + per-card "why" line (pure, from the APPLIED filter).
+  // ------------------------------------------------------------
+  const genreNameById = new Map<number, string>(DISCOVER_GENRES.map((genre) => [genre.id, genre.name]));
+
+  function genreLabel(id: number): string {
+    return genreNameById.get(id) ?? `genre ${id}`;
+  }
+
+  function yearLabel(): string {
+    if (filter.yearFrom !== null && filter.yearTo !== null) return `${filter.yearFrom}–${filter.yearTo}`;
+    if (filter.yearFrom !== null) return `${filter.yearFrom}+`;
+    return `–${filter.yearTo}`;
+  }
+
+  const summary = $derived.by(() => {
+    const parts: string[] = [];
+    for (const id of filter.genreIds) parts.push(genreLabel(id));
+    for (const id of filter.excludeGenreIds) parts.push(`no ${genreLabel(id).toLowerCase()}`);
+    if (filter.yearFrom !== null || filter.yearTo !== null) parts.push(yearLabel());
+    if (filter.minRating !== null) parts.push(`★${filter.minRating}+`);
+    if (filter.minVotes !== null) parts.push(`${filter.minVotes}+ votes`);
+    if (filter.runtimeMax !== null) parts.push(`≤${filter.runtimeMax}m`);
+    if (filter.language) parts.push(filter.language.toUpperCase());
+    return parts.slice(0, 6).join(' · ');
+  });
+
+  function whyLine(item: MediaItem): string {
+    const parts: string[] = [];
+    const itemGenres = new Set((item.genres ?? []).map((genre) => genre.toLowerCase()));
+    for (const id of filter.genreIds) {
+      const name = genreLabel(id).toLowerCase();
+      if (itemGenres.has(name)) parts.push(name);
+    }
+    if (filter.minRating !== null && item.rating >= filter.minRating) parts.push(`★${filter.minRating}+`);
+    if (filter.yearFrom !== null && item.year >= filter.yearFrom) parts.push(`${filter.yearFrom}+`);
+    if (filter.runtimeMax !== null && item.type === 'movie') parts.push(`≤${filter.runtimeMax}m`);
+    return parts.slice(0, 3).join(' · ');
+  }
+</script>
+
+<div class="dgrid">
+  <div class="dgrid-head">
+    <div class="dgrid-copy">
+      {#if upstreamError && items.length === 0}
+        <h2 class="dgrid-title">Results unavailable</h2>
+      {:else}
+        <h2 class="dgrid-title">{totalResults.toLocaleString('en-US')} titles</h2>
+      {/if}
+      {#if summary}
+        <p class="dgrid-summary">{summary}</p>
+      {/if}
+    </div>
+    <label class="dgrid-sort">
+      <span class="visually-hidden">Sort results</span>
+      <select value={filter.sort} onchange={changeSort}>
+        {#each DISCOVER_FILTER_SORTS as option (option.value)}
+          <option value={option.value}>{option.label}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
+
+  {#if upstreamError && items.length === 0}
+    <div class="dgrid-error" role="alert">
+      <span>The filtered results are temporarily unavailable.</span>
+      <button class="dgrid-retry" type="button" onclick={retry}>
+        <RotateCw size={14} aria-hidden="true" /> <span>Retry</span>
+      </button>
+    </div>
+  {:else if loading && items.length === 0}
+    <div class="dgrid-grid" aria-busy="true" aria-label="Loading results">
+      {#each Array(8) as _, index (index)}<SkeletonCard compact />{/each}
+    </div>
+  {:else if items.length === 0}
+    <EmptyState
+      eyebrow="MAVERO / Discover"
+      title="No titles match"
+      message="No titles match this combination right now. Try loosening a filter or clearing one."
+    />
+  {:else}
+    <div class="dgrid-grid">
+      {#each items as item (item.type + ':' + item.id)}
+        <div class="dgrid-card">
+          <MediaCard {item} compact editorial />
+          {#if whyLine(item)}
+            <p class="dgrid-why">{whyLine(item)}</p>
+          {/if}
+        </div>
+      {/each}
+      {#if loadingMore}
+        {#each Array(4) as _, index (index + items.length)}<SkeletonCard compact />{/each}
+      {/if}
+    </div>
+
+    {#if hasNext && !loadingMore}
+      <div class="dgrid-sentinel-row" aria-live="polite">
+        <div class="dgrid-sentinel" bind:this={sentinelEl} aria-hidden="true"></div>
+      </div>
+    {:else if !hasNext && items.length > 0}
+      <div class="dgrid-end" role="status">You've reached the end of the results.</div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .dgrid {
+    display: flex; flex-direction: column; gap: 14px;
+    /* The same gutter every DiscoverSection rail owns — the grid aligns
+       with the filter bar above it and the rails it replaces. */
+    padding: 0 var(--d-gutter, clamp(16px, 5vw, 48px));
+  }
+  .dgrid-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .dgrid-copy { min-width: 0; }
+  .dgrid-title { margin: 0; font-size: 1.02rem; font-weight: 800; letter-spacing: -0.01em; }
+  .dgrid-summary { margin: 3px 0 0; font-size: 0.64rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dgrid-sort select {
+    appearance: none;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 10px;
+    padding: 7px 10px;
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font-size: 0.7rem;
+    cursor: pointer;
+  }
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px;
+    margin: -1px; padding: 0; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .dgrid-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 10px;
+  }
+  @media (min-width: 640px) { .dgrid-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (min-width: 960px) { .dgrid-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .dgrid-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .dgrid-why {
+    margin: 0; padding: 0 2px;
+    font-size: 0.6rem;
+    font-family: ui-monospace, monospace;
+    color: var(--color-warning);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .dgrid-error {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface-raised);
+    color: var(--color-text-muted);
+    font-size: 0.74rem;
+  }
+  .dgrid-retry {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 10px;
+    padding: 7px 12px;
+    background: transparent;
+    color: var(--color-text);
+    font-size: 0.72rem; font-weight: 700;
+    cursor: pointer;
+  }
+  .dgrid-sentinel-row { display: flex; justify-content: center; padding: 4px 0 8px; }
+  .dgrid-sentinel { width: 100%; height: 1px; }
+  .dgrid-end { text-align: center; font-size: 0.66rem; color: var(--color-text-deep); padding-bottom: 6px; }
+</style>
