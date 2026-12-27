@@ -1,7 +1,7 @@
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimit, clientIdentity } from '$lib/server/http/rate-limit';
 import { json } from '@sveltejs/kit';
 import { PUBLIC_CATALOG_CACHE } from '$lib/server/http/cache-headers';
-import { discoverFilter, discoverFilterRail, parseDiscoverFilter } from '$lib/server/content/discover-filter';
+import { discoverFilterExcluding, discoverFilterRailExcluding, parseDiscoverFilter } from '$lib/server/content/discover-filter';
 import { toMediaItem } from '$lib/server/content/presenter';
 import { contentErrorResponse } from '$lib/server/content/response';
 import { canAccessAdultContent } from '$lib/server/content/adult-policy';
@@ -25,6 +25,14 @@ import type { RequestHandler } from './$types';
 //        &maxVotes=5000 &runtimeMax=120 &language=en
 //        &sort=popularity|rating|newest &page=1..500
 //        &mood=<id> &collection=<id> &rail=1
+//        &exclude=movie:550,series:1399   (P4 — device-local
+//          not-interested list; the SAME canonical-id shape
+//          /api/discover/rail's exclude param accepts. Dropped AFTER
+//          the cached TMDB merge (never a cache-key part) with bounded
+//          extra-page continuation so the visible page refills. The
+//          public CDN cache header is OMITTED when exclude is present —
+//          the payload then depends on device state and must never be
+//          shared-cached.)
 //   All params optional; at least one dimension must be set by the
 //   CALLER for the grid to render (the "no filter → rails" rule
 //   lives in the UI).
@@ -74,12 +82,16 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies, setHe
   // item list) of the SAME pipeline — the default-view collection
   // rails + Hidden gems never fetch a full grid page.
   const railMode = url.searchParams.get('rail') === '1';
+  // P4 — the device-local not-interested list (bounded post-filter,
+  // never a cache-key part). With exclusions the payload is
+  // device-state-dependent → no shared CDN cache.
+  const excludeIds = parsed.value.excludeIds;
 
   try {
     const result = railMode
-      ? await discoverFilterRail(parsed.value, canAccessAdult)
-      : await discoverFilter(parsed.value, canAccessAdult);
-    if (!result.upstreamError) {
+      ? await discoverFilterRailExcluding(parsed.value, excludeIds, canAccessAdult)
+      : await discoverFilterExcluding(parsed.value, excludeIds, canAccessAdult);
+    if (!result.upstreamError && excludeIds.length === 0) {
       setHeaders({ 'cache-control': PUBLIC_CATALOG_CACHE });
     }
     return json({

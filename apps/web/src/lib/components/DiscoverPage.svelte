@@ -45,11 +45,24 @@
   import DiscoverMoodChips from '$components/DiscoverMoodChips.svelte';
   import DiscoverCollectionRail from '$components/DiscoverCollectionRail.svelte';
   import DiscoverVibeBox from '$components/DiscoverVibeBox.svelte';
+  // Discover redesign P4 — the feedback loop (Not interested / More like
+  // this), the personal rails (Because you watched / Picked for you) and
+  // Surprise me. All device-local: watch progress + favorites + the
+  // localStorage liked/not-interested lists — nothing new is tracked,
+  // nothing personal leaves the browser (the rails just fetch the SAME
+  // public discover endpoints with derived genre ids).
+  import DiscoverPersonalRail from '$components/DiscoverPersonalRail.svelte';
+  import DiscoverCardActions from '$components/DiscoverCardActions.svelte';
+  import DiscoverSurpriseButton from '$components/DiscoverSurpriseButton.svelte';
+  import { discoverFeedbackVersion, getLiked } from '$lib/shared/discover-feedback.svelte';
+  import { extractTmdbId } from '$lib/shared/routes';
+  import type { WatchProgressRecord } from '$lib/shared/progress-records';
   import type { VibeToken } from '$lib/shared/discover-vibe';
   import {
     DISCOVER_COLLECTION_BY_ID,
     DISCOVER_COLLECTIONS,
     DISCOVER_FILTER_DEFAULT,
+    DISCOVER_GENRES,
     DISCOVER_HIDDEN_GEMS,
     DISCOVER_MOOD_BY_ID,
     discoverBundleToFilterState,
@@ -415,6 +428,119 @@
       vibeSession = remaining.length > 0 ? { phrase: vibeSession.phrase, tokens: remaining } : null;
     }
   }
+
+  // ============================================================
+  // Discover redesign P4 — the FEEDBACK LOOP ("More like this") and
+  // the PERSONAL RAILS. Every signal is device-local:
+  //   - watch history: the canonical progress records the app already
+  //     stores (the SAME records the Continue-watching rail reads —
+  //     local-first, cloud-converged via loadContinue);
+  //   - liked: the localStorage list the "More like this" action
+  //     writes (genres + keywords of the liked title).
+  // Nothing is tracked or sent anywhere new: the rails below fetch
+  // the SAME public endpoints the rest of Discover uses, carrying
+  // only derived taxonomy genre/keyword ids.
+  // ============================================================
+
+  // "More like this" — the action sheet hands over the derived filter;
+  // it applies through the SAME URL state as a manual filter (the P1
+  // grid shows the similar titles). A manual filter ends the vibe.
+  function handleMoreLikeThis(nextFilter: DiscoverFilterState) {
+    const query = serializeDiscoverFilterParams({ ...nextFilter, preset: null });
+    if (!query) return;
+    vibeSession = null;
+    void goto(`${page.url.pathname}?${query}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
+
+  // The canonical watch records (most recent first) — set alongside
+  // every localContinueItems assignment below so the personal rails
+  // always read the SAME converged list Continue watching shows.
+  let personalReady = $state(false);
+  let personalRecords = $state<WatchProgressRecord[]>([]);
+
+  function applyWatchRecords(records: WatchProgressRecord[]) {
+    localContinueItems = records.map(progressToMedia);
+    personalRecords = records;
+    personalReady = true;
+  }
+
+  /** Snapshot genre NAMES → taxonomy genre ids (official TMDB genre
+   *  names ARE the taxonomy names; unknown names skip honestly). */
+  function genreIdsFromNames(names: readonly string[] | undefined): number[] {
+    const ids: number[] = [];
+    for (const name of names ?? []) {
+      const id = genreIdByName.get(name.trim().toLowerCase());
+      if (id !== undefined && !ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  const genreIdByName = new Map(DISCOVER_GENRES.map((genre) => [genre.name.toLowerCase(), genre.id]));
+
+  /** The device-local not-interested key of a watch record — the SAME
+   *  `${type}:${tmdbId}` shape every list item uses. */
+  function recordCanonicalKey(record: WatchProgressRecord): string {
+    const bare = extractTmdbId(record.contentId);
+    return bare ? `${record.contentType}:${bare}` : `${record.contentType}:${record.contentId}`;
+  }
+
+  // ------------------------------------------------------------
+  // "Because you watched <Title>" — the most recent in-progress /
+  // completed title → its similar titles via the EXISTING
+  // /api/content/recommendations endpoint; falls back to a
+  // discover-filter by that title's own genres when the endpoint
+  // comes back empty. Hidden entirely when there is no history.
+  // ------------------------------------------------------------
+  const becauseSource = $derived(personalReady ? (personalRecords[0] ?? null) : null);
+  const becauseGenreIds = $derived(becauseSource ? genreIdsFromNames(becauseSource.snapshot.genres) : []);
+  const becauseRecUrl = $derived(becauseSource ? `/api/content/recommendations/${becauseSource.contentType}/${becauseSource.contentId}` : '');
+  const becauseFallbackQuery = $derived(
+    becauseSource && becauseGenreIds.length > 0 ? serializeDiscoverFilterApiQuery({ ...DISCOVER_FILTER_DEFAULT, genreIds: becauseGenreIds }, 1) : ''
+  );
+  const becauseViewAllQuery = $derived(
+    becauseSource && becauseGenreIds.length > 0 ? serializeDiscoverFilterParams({ ...DISCOVER_FILTER_DEFAULT, genreIds: becauseGenreIds }) : ''
+  );
+
+  // ------------------------------------------------------------
+  // "Picked for you" — the genres of the last ~5 watched titles
+  // UNION the liked list's genres + keywords → ONE discover filter
+  // (sort popularity, rail slice). Hidden when the aggregate is
+  // empty. Re-derives on every liked-list write (the store version).
+  // ------------------------------------------------------------
+  const pickedGenreIds = $derived.by(() => {
+    void discoverFeedbackVersion.version; // liked-list writes re-derive
+    if (!personalReady) return [];
+    const ids: number[] = [];
+    for (const record of personalRecords.slice(0, 5)) {
+      for (const id of genreIdsFromNames(record.snapshot.genres)) {
+        if (!ids.includes(id)) ids.push(id);
+      }
+    }
+    for (const liked of getLiked()) {
+      for (const id of liked.genres) {
+        if (!ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids.slice(0, 12);
+  });
+  const pickedKeywordIds = $derived.by(() => {
+    void discoverFeedbackVersion.version;
+    if (!personalReady) return [];
+    const ids: number[] = [];
+    for (const liked of getLiked()) {
+      for (const id of liked.keywords) {
+        if (!ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids.slice(0, 10);
+  });
+  const pickedHasSignals = $derived(pickedGenreIds.length > 0 || pickedKeywordIds.length > 0);
+  const pickedState = $derived({ ...DISCOVER_FILTER_DEFAULT, genreIds: pickedGenreIds, keywordIds: pickedKeywordIds, sort: 'popularity' as const });
+  const pickedRailQuery = $derived(pickedHasSignals ? serializeDiscoverFilterApiQuery(pickedState, 1) : '');
+  const pickedViewAllQuery = $derived(pickedHasSignals ? serializeDiscoverFilterParams(pickedState) : '');
+  /** The source title's canonical id — excluded from its own
+   *  "Because you watched" rail. */
+  const becauseSourceKey = $derived(becauseSource ? recordCanonicalKey(becauseSource) : '');
 
   // Collection rails + Hidden gems — page-1 lists served through the
   // SAME /api/discover/filter module (rail=1 caps the payload); the
@@ -869,7 +995,7 @@
       // Phase 9 fix: reload Continue Watching when the page becomes visible
       // again (e.g. user navigates back from the watch route). The old code
       // only handled gallery rotation on visibility change, not progress reload.
-      void loadContinue().then((records) => { if (destroyed) return; localContinueItems = records.map(progressToMedia); });
+      void loadContinue().then((records) => { if (destroyed) return; applyWatchRecords(records); });
     }
   }
 
@@ -921,7 +1047,7 @@
     // event with event.persisted === true is the only reliable signal.
     const handlePageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
-        void loadContinue().then((records) => { if (destroyed) return; localContinueItems = records.map(progressToMedia); });
+        void loadContinue().then((records) => { if (destroyed) return; applyWatchRecords(records); });
       }
     };
     window.addEventListener('pageshow', handlePageShow);
@@ -937,14 +1063,14 @@
     // cloud-authoritative after sync.
     void getContinueWatching().then((records) => {
       if (cancelled) return;
-      localContinueItems = records.map(progressToMedia);
+      applyWatchRecords(records);
       localContinueLoaded = true;
     }).catch(() => {
       // Keep the old failure shape: loadContinue's result decides the
       // final state; a local read failure alone must not hide the rail
       // if the sync path can still produce records.
     });
-    void loadContinue().then((records) => { if (cancelled) return; localContinueItems = records.map(progressToMedia); localContinueLoaded = true; });
+    void loadContinue().then((records) => { if (cancelled) return; applyWatchRecords(records); localContinueLoaded = true; });
     void loadOttProviders();
     void loadAdultModeSettings();
     void loadBatchRails(); // Phase 8: server-authoritative cross-rail dedup (Phase E: two parallel priority tiers)
@@ -1127,6 +1253,40 @@
       {#if localContinue.length}<ContentRail title="Continue watching" items={localContinue} href="/library?status=watching" compact />{/if}
 
       <!-- ============================================================
+           Discover redesign P4 — PERSONAL RAILS (right after Continue
+           watching, before the generic rails; each skips SILENTLY when
+           its signals are empty — no history → no rail, no layout
+           shift thanks to the ContentRail-geometry skeleton that only
+           ever renders while a fetch is actually in flight).
+             "Because you watched <Title>" — the most recent watched
+             title → its similar titles (the existing recommendations
+             endpoint), falling back to a discover-filter by that
+             title's own genres. Hidden without history.
+             "Picked for you" — the genres/keywords of the last ~5
+             watched titles + the liked list → ONE discover filter
+             (popularity, rail slice). Hidden when the aggregate is
+             empty. Both respect the device not-interested list.
+           ============================================================ -->
+      {#if !IS_WGT_BUILD && becauseSource}
+        <DiscoverPersonalRail
+          title={`Because you watched ${becauseSource.snapshot.title || 'a title'}`}
+          blurb="More like what you just watched"
+          viewAllHref={becauseViewAllQuery ? `${page.url.pathname}?${becauseViewAllQuery}` : ''}
+          primaryUrl={becauseRecUrl}
+          fallbackUrl={becauseFallbackQuery ? `/api/discover/filter?${becauseFallbackQuery}` : ''}
+          hideIds={becauseSourceKey ? [becauseSourceKey] : []}
+        />
+      {/if}
+      {#if !IS_WGT_BUILD && pickedRailQuery}
+        <DiscoverPersonalRail
+          title="Picked for you"
+          blurb="From your watch history and likes"
+          viewAllHref={`${page.url.pathname}?${pickedViewAllQuery}`}
+          fallbackUrl={`/api/discover/filter?${pickedRailQuery}`}
+        />
+      {/if}
+
+      <!-- ============================================================
            Discover V2 — data-driven section list (MAV-20 Phase B:
            consolidated chip FAMILIES).
            Each family renders ONE DiscoverSection with Movie / TV Shows /
@@ -1251,6 +1411,21 @@
   onApply={applyFilterSheet}
   onClose={() => (filterSheetOpen = false)}
 />
+
+<!-- Discover redesign P4 — the CARD ACTION SHEET ("Not interested" /
+     "More like this"). Mounted ONCE; the MediaCard feedback gesture
+     (long-press ~450ms + haptic / right-click / the visible "⋯" pill)
+     opens it through the client store with the tapped item. -->
+<DiscoverCardActions onApplyMoreLikeThis={handleMoreLikeThis} />
+
+<!-- Discover redesign P4 — SURPRISE ME (the amber floating pill above
+     the bottom nav; bottom-left so the ScrollToTop FAB keeps its
+     bottom-right spot). Resolves ONE random title from the ACTIVE
+     filter / the Picked-for-you pool / a popular page — never a
+     not-interested item — and navigates to its detail page. -->
+{#if !IS_WGT_BUILD}
+  <DiscoverSurpriseButton {filter} {filterActive} pickedForYouQuery={pickedRailQuery} />
+{/if}
 
 <ScrollToTop />
 

@@ -45,6 +45,12 @@
   import { ArrowRight, ChevronLeft, ChevronRight, LoaderCircle, Plus, RotateCw } from 'lucide-svelte';
   import type { MediaItem } from '$data/content';
   import MediaCard from '$components/MediaCard.svelte';
+  // P4 — the feedback loop: not-interested ids ride the rail endpoint's
+  // EXISTING exclude param (the same list the cross-rail dedup uses),
+  // and the mounted items are filtered again client-side (the batch
+  // initialItems arrive pre-fetched and cannot carry the exclude list).
+  import { openCardActions } from '$lib/client/discover-card-actions.svelte';
+  import { canonicalDiscoverId, discoverFeedbackVersion, getNotInterestedIds } from '$lib/shared/discover-feedback.svelte';
   // TV-UX pass 3 (widget build only): the Discover rail's Show More hands TV
   // focus to the first newly-added card after the append — the same contract
   // ContentRail's tvLoadMore owns for the Explorer rails (focus must never
@@ -198,6 +204,22 @@
   let requestSequence = 0;
   let requestController: AbortController | undefined;
   let mounted = false;
+
+  // ============================================================
+  // P4 — not-interested (device-local): client filter + exclude send.
+  // ============================================================
+  let feedbackReady = $state(false);
+  onMount(() => {
+    feedbackReady = true;
+  });
+  const hiddenSet = $derived.by(() => {
+    void discoverFeedbackVersion.version; // subscribe to feedback writes
+    return feedbackReady ? new Set(getNotInterestedIds()) : new Set<string>();
+  });
+  const visibleItems = $derived(items.filter((item) => !hiddenSet.has(canonicalDiscoverId(item))));
+  function notInterestedExclude(): string[] {
+    return [...hiddenSet];
+  }
 
   // ============================================================
   // MAV-25 WS1 — rail navigation arrows (the ContentRail §11 contract).
@@ -404,7 +426,9 @@
     // list (higher-priority rails' canonical IDs) so it cannot
     // re-introduce items already displayed above — the same invariant
     // the server-side batch dedup enforces.
-    const url = railUrl(1, excludeIds);
+    // P4: the device-local not-interested list rides the SAME exclude
+    // param (bounded to the endpoint's 500-entry cap together).
+    const url = railUrl(1, [...excludeIds, ...notInterestedExclude()]);
     // Phase 2-G: check the in-memory rail cache first. A hit avoids the
     // network roundtrip on back-navigation (component remount). The cache
     // is per-user + TTL-bound (see rail-cache.ts for the safety contract).
@@ -463,7 +487,9 @@
       // rail IDs + current rail items) and pass it explicitly to railUrl().
       // The previous code called railUrl(nextPage, true) which only
       // serialized the prop excludeIds — current-rail items were NOT sent.
-      const allExclude = [...excludeIds, ...items.map(i => `${i.type}:${i.externalIds?.tmdb ?? i.id}`)];
+      // P4: the not-interested list rides along (the endpoint caps the
+      // combined list at 500 entries).
+      const allExclude = [...excludeIds, ...notInterestedExclude(), ...items.map(i => `${i.type}:${i.externalIds?.tmdb ?? i.id}`)];
       const response = await fetch(railUrl(nextPage, allExclude));
       if (requestId !== requestSequence) return;
       const payload = await response.json();
@@ -697,7 +723,7 @@
       <div class="rail skeleton-rail" aria-busy="true" aria-live="polite">
         {#each Array(6) as _, i (i)}<SkeletonCard />{/each}
       </div>
-    {:else if errorMessage && items.length === 0}
+    {:else if errorMessage && visibleItems.length === 0 && items.length === 0}
       <div class="section-error" role="alert">
         <span>{errorMessage}</span>
         <!-- Phase 2-L: retry button for first-load failure. -->
@@ -706,7 +732,9 @@
           <span>Retry</span>
         </button>
       </div>
-    {:else if items.length === 0}
+    {:else if visibleItems.length === 0}
+      <!-- P4: empty OR every loaded row hidden on this device — the
+           honest "nothing here" rail state (Undo lives on the grid). -->
       <div class="section-empty" aria-live="polite">
         <span>No titles available right now.</span>
       </div>
@@ -746,8 +774,8 @@
           bind:this={railEl}
           onscroll={onRailScroll}
         >
-          {#each items as item (item.type + ':' + item.id)}
-            <MediaCard {item} />
+          {#each visibleItems as item (item.type + ':' + item.id)}
+            <MediaCard {item} feedback onFeedback={(entry) => openCardActions(entry)} />
           {/each}
           {#if hasNextPage}
             <div class="rail-endcap">

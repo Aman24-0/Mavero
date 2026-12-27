@@ -21,6 +21,12 @@
   import { onMount } from 'svelte';
   import type { MediaItem } from '$lib/data/content';
   import ContentRail from '$components/ContentRail.svelte';
+  // P4 — the not-interested list rides the endpoint's exclude param
+  // (the SAME shape the rail endpoint already accepts) AND a
+  // client-side filter (belt and braces); cards get the feedback
+  // gesture (long-press / right-click / "⋯" → the action sheet).
+  import { openCardActions } from '$lib/client/discover-card-actions.svelte';
+  import { canonicalDiscoverId, discoverFeedbackVersion, getNotInterestedIds } from '$lib/shared/discover-feedback.svelte';
 
   let {
     title,
@@ -45,13 +51,30 @@
   let railEl: HTMLElement | undefined = $state();
   let fetchStarted = false;
 
+  // P4 — device-local not-interested (SSR-safe: empty until mounted).
+  let feedbackReady = $state(false);
+  onMount(() => {
+    feedbackReady = true;
+  });
+  const hiddenSet = $derived.by(() => {
+    void discoverFeedbackVersion.version; // subscribe to feedback writes
+    return feedbackReady ? new Set(getNotInterestedIds()) : new Set<string>();
+  });
+  const visibleItems = $derived((items ?? []).filter((item) => !hiddenSet.has(canonicalDiscoverId(item))));
+
   async function load() {
     if (fetchStarted) return;
     fetchStarted = true;
     try {
-      const response = await fetch(`/api/discover/filter?${query}&rail=1`);
+      // P4 — append the not-interested exclude list (the SAME param
+      // shape /api/discover/rail accepts; the filter endpoint's
+      // post-filter refills the rail slice server-side too).
+      const exclude = getNotInterestedIds();
+      const excludeSuffix = exclude.length > 0 ? `&exclude=${encodeURIComponent(exclude.join(','))}` : '';
+      const response = await fetch(`/api/discover/filter?${query}&rail=1${excludeSuffix}`);
       const payload = await response.json();
-      items = payload?.ok && Array.isArray(payload.items) ? payload.items.slice(0, itemCap) : [];
+      const fresh: MediaItem[] = payload?.ok && Array.isArray(payload.items) ? payload.items : [];
+      items = fresh.filter((item) => !hiddenSet.has(canonicalDiscoverId(item))).slice(0, itemCap);
     } catch {
       // Silent fail — the rail skips (the "section unavailable"
       // convention: never a fixture, never a fake row).
@@ -91,8 +114,8 @@
       {#each Array(6) as _, index (index)}<div class="dcrl-skel-card"></div>{/each}
     </div>
   </section>
-{:else if items.length > 0}
-  <ContentRail {title} eyebrow={blurb} items={items} href={viewAllHref} linkLabel="View all" />
+{:else if visibleItems.length > 0}
+  <ContentRail {title} eyebrow={blurb} items={visibleItems} href={viewAllHref} linkLabel="View all" feedback onFeedback={(item) => openCardActions(item)} />
 {/if}
 <!-- items === [] (or the fetch failed): skip silently. -->
 

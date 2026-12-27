@@ -50,6 +50,22 @@
   export let selectable = false;
   export let selected = false;
   export let onSelect: (item: MediaItem) => void = () => {};
+  // ============================================================
+  // Discover redesign P4 — opt-in FEEDBACK gesture.
+  //
+  // Opt-in (Discover grid + Discover rails pass feedback=true; every
+  // other caller leaves it false → byte-identical behavior). When on:
+  //   - long-press (~450ms, touch/pen) fires onFeedback(item) with a
+  //     tiny haptic — and swallows the click that follows the press;
+  //   - right-click (contextmenu) fires onFeedback(item) (desktop);
+  //   - a subtle "⋯" button on the poster offers the same action as a
+  //     visible, keyboard-reachable affordance — the gesture must be
+  //     discoverable.
+  // The SHEET itself lives once per page (DiscoverCardActions, fed by
+  // the client card-actions store) — the card only reports.
+  // ============================================================
+  export let feedback = false;
+  export let onFeedback: (item: MediaItem) => void = () => {};
   let imageFailed = false;
 
   // ============================================================
@@ -221,10 +237,88 @@
     haptic('light');
     onSelect(item);
   }
+
+  // ============================================================
+  // P4 feedback gesture internals (active only when `feedback`).
+  // ============================================================
+  const LONG_PRESS_MS = 450;
+  let longPressTimer: ReturnType<typeof setTimeout> | undefined;
+  // When a long-press fires, the pointer-up that follows produces a
+  // synthetic click on the poster <a> — swallow exactly that click.
+  let longPressFired = false;
+  // Dedup: on touch devices the OS ALSO fires a contextmenu after a
+  // long-press; the first signal wins within this window.
+  let lastFeedbackAt = 0;
+
+  function fireFeedback() {
+    longPressFired = false;
+    lastFeedbackAt = Date.now();
+    haptic('light');
+    onFeedback(item);
+  }
+
+  function handlePointerDown(event: PointerEvent) {
+    if (!feedback || selectable) return;
+    // Touch/pen only — a mouse long-press has right-click already.
+    if (event.pointerType === 'mouse') return;
+    longPressFired = false;
+    if (longPressTimer) clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      longPressTimer = undefined;
+      longPressFired = true;
+      fireFeedback();
+    }, LONG_PRESS_MS);
+  }
+
+  function cancelLongPress() {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = undefined;
+    }
+  }
+
+  function handlePosterClickCapture(event: MouseEvent) {
+    if (!longPressFired) return;
+    // The click that trails a completed long-press must not navigate.
+    event.preventDefault();
+    event.stopPropagation();
+    longPressFired = false;
+  }
+
+  function handleContextMenu(event: MouseEvent) {
+    if (!feedback || selectable) return;
+    event.preventDefault();
+    if (Date.now() - lastFeedbackAt < 800) return; // the long-press already opened it
+    fireFeedback();
+  }
+
+  function handleMoreClick(event: MouseEvent) {
+    if (!feedback) return;
+    event.preventDefault();
+    event.stopPropagation();
+    fireFeedback();
+  }
 </script>
 
 <div class:compact class:editorial class:selectable class:selected class="mc-wrap">
-  <div class="mc-poster" bind:this={posterElement} style={`--poster-accent: ${item.accent}`}>
+  <!-- P4 feedback gesture: long-press + right-click live on the poster
+       wrapper (capture-phase click guard swallows the post-long-press
+       click). Inert unless feedback=true and not in selection mode.
+       The wrapper is deliberately NOT an interactive element — every
+       real interaction lives on the links/buttons INSIDE it; the
+       pointer handlers are the passive gesture surface. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="mc-poster"
+    bind:this={posterElement}
+    style={`--poster-accent: ${item.accent}`}
+    onpointerdown={handlePointerDown}
+    onpointerup={cancelLongPress}
+    onpointercancel={cancelLongPress}
+    onpointerleave={cancelLongPress}
+    onclickcapture={handlePosterClickCapture}
+    oncontextmenu={handleContextMenu}
+  >
     {#if selectable}
       <!-- Selection mode: a button overlaying the whole poster so the
            tap target is the entire card. We do NOT nest the button
@@ -283,6 +377,15 @@
       <a class="mc-play" href={watchHref} aria-label={item.resumeHref ? `Resume ${item.title}` : `Play ${item.title}`}>
         <Play size={12} fill="currentColor" strokeWidth={0} />
       </a>
+      <!-- P4 — the visible, discoverable affordance for the long-press /
+           right-click feedback gesture. Subtle by design (the same
+           translucent pill family as the type/rating badges) and
+           rendered ONLY on Discover surfaces (feedback=true). -->
+      {#if feedback}
+        <button class="mc-more" type="button" aria-label={`More options for ${item.title}`} onclick={handleMoreClick}>
+          <span aria-hidden="true">···</span>
+        </button>
+      {/if}
       {#if item.progress}
         <div class="mc-progress" role="progressbar" aria-label={`${item.progress}% watched`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={item.progress}><span style={`width: ${item.progress}%`}></span></div>
       {/if}
@@ -414,6 +517,24 @@
     transition: opacity var(--motion-normal) var(--ease-out), transform var(--motion-normal) var(--ease-spring), box-shadow var(--motion-fast) var(--ease-out);
     text-decoration: none;
   }
+  /* P4 — the "more options" affordance: bottom-LEFT (the play button
+       owns bottom-right, the progress bar hugs the bottom edge), same
+       translucent pill family as the type/rating badges. Always faintly
+       visible (the gesture must be discoverable), never loud. */
+  .mc-more {
+    position: absolute; left: 6px; bottom: 6px; z-index: 3;
+    display: grid; place-items: center;
+    min-width: 24px; height: 20px; padding: 0 6px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 999px;
+    color: rgba(242,255,248,.78);
+    font-size: .6rem; font-weight: 800; letter-spacing: .08em; line-height: 1;
+    background: rgba(5,7,8,.7); backdrop-filter: blur(6px);
+    cursor: pointer;
+    transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+  }
+  .mc-more:hover { color: #fff; border-color: var(--color-primary-border); }
+  .mc-more:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
   /* Hover + focus reveal — desktop hover, keyboard focus, and TV focus
      (which arrives via :focus-visible on the link) all elevate the
      poster so cards in every context get the same strong

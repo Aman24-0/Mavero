@@ -19,7 +19,11 @@
     compact = false,
     variant = 'default',
     episodeBadges = undefined,
-    tvLoadMore = null
+    tvLoadMore = null,
+    // P4 — opt-in feedback gesture pass-through (Discover personal
+    // rails). Every existing caller omits both → byte-identical cards.
+    feedback = false,
+    onFeedback = undefined
   }: {
     title: string;
     eyebrow?: string;
@@ -42,6 +46,10 @@
      *  renders → the rail markup is byte-identical on the web. The loader
      *  returns the newly-appended items (or null when nothing/exhausted). */
     tvLoadMore?: (() => Promise<MediaItem[] | null>) | null;
+    /** P4 — the Discover card feedback gesture (long-press / right-click
+     *  / "⋯" → the Not interested / More like this sheet). */
+    feedback?: boolean;
+    onFeedback?: (item: MediaItem) => void;
   } = $props();
 
   let railEl: HTMLElement;
@@ -243,7 +251,7 @@
       onscroll={onRailScroll}
     >
       {#each items as item (item.type + ':' + item.id)}
-        <div role="listitem"><MediaCard {item} {compact} editorial={variant === 'editorial'} episodeBadge={episodeBadges?.[item.type + ':' + item.id] ?? ''} /></div>
+        <div role="listitem"><MediaCard {item} {compact} editorial={variant === 'editorial'} episodeBadge={episodeBadges?.[item.type + ':' + item.id] ?? ''} {feedback} onFeedback={onFeedback ?? (() => {})} /></div>
       {/each}
       {#if tvShowMoreVisible}
         <!-- TV SHOW MORE (widget build only): the row-end focus stop that

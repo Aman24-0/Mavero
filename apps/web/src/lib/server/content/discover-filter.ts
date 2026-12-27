@@ -91,6 +91,7 @@ import { getOrSet } from './cache';
 import { getTmdbDiscoverLeg, tmdbRequest } from './adapters/tmdb';
 import type { NormalizedMediaItem } from './types';
 import { ANIME_EXCLUSION_POLICY_KEY } from '$lib/shared/anime-classification';
+import { canonicalKey } from './discover-dedup';
 import {
   isDiscoverFilterLanguage,
   isDiscoverFilterSort,
@@ -110,6 +111,13 @@ export const FILTER_MAX_PAGE = 500;
 /** Max ids accepted per id list (bounded abuse surface). */
 const MAX_GENRE_IDS = 12;
 const MAX_KEYWORD_IDS = 10;
+/** P4 — the `exclude` param: max canonical ids accepted (the client's
+ *  not-interested list is capped at 200 device-side; 300 keeps headroom). */
+const MAX_EXCLUDE_IDS = 300;
+/** P4 — canonical id shape: "movie:550", "series:1399", "anime:…"
+ *  (the SAME shape /api/discover/rail's exclude param accepts; 'tv' is
+ *  tolerated as an alias of 'series'). */
+const EXCLUDE_ID_PATTERN = /^(movie|series|anime|tv):\d{1,7}$/;
 /** The anime base genre (Animation) — the established anime definition. */
 const ANIME_GENRE_ID = 16;
 
@@ -139,6 +147,11 @@ export type ParsedDiscoverFilter = {
    *  manual filter). Mood wins when both keys are provided. */
   mood: string | null;
   collection: string | null;
+  /** P4 — canonical ids ("movie:550") dropped from the result pages
+   *  AFTER the merge (device-local not-interested list). NEVER part of
+   *  the cache key (the TMDB fetch is user-state-free; the exclusion
+   *  is a per-request post-filter with bounded continuation). */
+  excludeIds: string[];
 };
 
 export type DiscoverFilterParseError = { code: string; message: string };
@@ -255,6 +268,24 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
     return fail('INVALID_PAGE', `page must be between 1 and ${FILTER_MAX_PAGE}.`);
   }
 
+  // P4 — the device-local not-interested list rides the SAME exclude
+  // shape /api/discover/rail accepts (comma canonical ids). Invalid
+  // entries are a 400 (the server never silently rewrites a filter).
+  const excludeIds: string[] = [];
+  const excludeRaw = params.get('exclude') ?? '';
+  if (excludeRaw) {
+    for (const raw of excludeRaw.split(',')) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      if (trimmed.length > 40 || !EXCLUDE_ID_PATTERN.test(trimmed)) {
+        return fail('INVALID_EXCLUDE', 'exclude accepts canonical ids like movie:550,series:1399.');
+      }
+      if (excludeIds.includes(trimmed)) continue;
+      excludeIds.push(trimmed);
+      if (excludeIds.length >= MAX_EXCLUDE_IDS) break;
+    }
+  }
+
   // P2 presets — BOTH keys may be present on a hand-crafted URL; the
   // mood wins (the same precedence the client URL parse applies).
   // Unknown ids are a hard 400: the server never silently rewrites a
@@ -286,7 +317,8 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
     sort: sortRaw,
     page: Math.floor(pageRaw),
     mood: null,
-    collection: null
+    collection: null,
+    excludeIds
   };
   if (!preset) return { ok: true, value: parsed };
   // Expand the bundle onto the explicit params — the SAME shared merge
@@ -519,5 +551,76 @@ export async function discoverFilterRail(filters: ParsedDiscoverFilter, canAcces
     ...result,
     items: result.items.slice(0, DISCOVER_RAIL_ITEM_CAP),
     hasNextPage: false
+  };
+}
+
+// ------------------------------------------------------------
+// P4 — the EXCLUSION wrapper: the device-local not-interested list is
+// dropped from the result pages. The exclusion is a POST-filter (the
+// cached TMDB fetch stays user-state-free — the exclude list is never
+// part of the cache key), with BOUNDED continuation like the rail
+// endpoint's dedup path: keep fetching the NEXT upstream page until
+// the visible page is full again or the upstream pagination ends
+// (max EXCLUDE_MAX_PAGES total fetches — never an unbounded loop).
+// ------------------------------------------------------------
+const EXCLUDE_MAX_PAGES = 4;
+
+async function collectWithoutExcluded(
+  filters: ParsedDiscoverFilter,
+  exclude: Set<string>,
+  canAccessAdult: boolean,
+  itemCap: number
+): Promise<{ items: NormalizedMediaItem[]; last: DiscoverFilterQueryResult; fetchedPages: number }> {
+  const collected: NormalizedMediaItem[] = [];
+  let page = filters.page;
+  let last: DiscoverFilterQueryResult | null = null;
+  for (let fetched = 0; fetched < EXCLUDE_MAX_PAGES; fetched += 1) {
+    last = await discoverFilter({ ...filters, page }, canAccessAdult);
+    for (const item of last.items) {
+      if (exclude.has(canonicalKey(item))) continue;
+      collected.push(item);
+      if (collected.length >= itemCap) break;
+    }
+    // Full enough, or the upstream pagination ended — stop.
+    if (collected.length >= itemCap || !last.hasNextPage || page >= last.totalPages) break;
+    page += 1;
+  }
+  return { items: collected, last: last ?? { ...({ items: [], page: filters.page, totalPages: 0, totalResults: 0, hasNextPage: false, upstreamError: true, applied: filters } as DiscoverFilterQueryResult) }, fetchedPages: page - filters.page + 1 };
+}
+
+/** The grid path WITH exclusions — same shape as discoverFilter's
+ *  result; the visible page is refilled from the next upstream page(s)
+ *  when hidden items leave holes. */
+export async function discoverFilterExcluding(filters: ParsedDiscoverFilter, excludeIds: string[], canAccessAdult = false): Promise<DiscoverFilterQueryResult> {
+  const exclude = new Set(excludeIds);
+  if (exclude.size === 0) return discoverFilter(filters, canAccessAdult);
+  const { items, last } = await collectWithoutExcluded(filters, exclude, canAccessAdult, FILTER_PAGE_SIZE);
+  return {
+    items: items.slice(0, FILTER_PAGE_SIZE),
+    page: filters.page,
+    totalPages: last.totalPages,
+    totalResults: last.totalResults,
+    // Honest continuation: there IS a next page only when the last
+    // fetched upstream page said so (and we did not hit TMDB's cap).
+    hasNextPage: last.hasNextPage && filters.page < last.totalPages,
+    applied: { ...filters },
+    upstreamError: last.upstreamError
+  };
+}
+
+/** The rail path WITH exclusions — page-1 rail slice refilled the same
+ *  bounded way, then capped to the rail size. */
+export async function discoverFilterRailExcluding(filters: ParsedDiscoverFilter, excludeIds: string[], canAccessAdult = false): Promise<DiscoverFilterQueryResult> {
+  const exclude = new Set(excludeIds);
+  if (exclude.size === 0) return discoverFilterRail(filters, canAccessAdult);
+  const { items, last } = await collectWithoutExcluded({ ...filters, page: 1 }, exclude, canAccessAdult, DISCOVER_RAIL_ITEM_CAP);
+  return {
+    items: items.slice(0, DISCOVER_RAIL_ITEM_CAP),
+    page: 1,
+    totalPages: last.totalPages,
+    totalResults: last.totalResults,
+    hasNextPage: false,
+    applied: { ...filters, page: 1 },
+    upstreamError: last.upstreamError
   };
 }

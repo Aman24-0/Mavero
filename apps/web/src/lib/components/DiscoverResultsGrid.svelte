@@ -27,12 +27,19 @@
   // The IntersectionObserver load-more mirrors the Explorer grid.
   // ============================================================
   import { onMount } from 'svelte';
-  import { LoaderCircle, RotateCw } from 'lucide-svelte';
+  import { LoaderCircle, RotateCw, Undo2 } from 'lucide-svelte';
   import type { MediaItem } from '$data/content';
   import MediaCard from '$components/MediaCard.svelte';
   import SkeletonCard from '$components/SkeletonCard.svelte';
   import EmptyState from '$components/EmptyState.svelte';
   import { haptic } from '$lib/client/haptics';
+  import { openCardActions } from '$lib/client/discover-card-actions.svelte';
+  import {
+    canonicalDiscoverId,
+    clearNotInterested,
+    discoverFeedbackVersion,
+    getNotInterestedIds
+  } from '$lib/shared/discover-feedback.svelte';
   import {
     DISCOVER_FILTER_SORTS,
     DISCOVER_GENRES,
@@ -78,6 +85,34 @@
   let upstreamError = $state(false);
   let requestSequence = 0;
 
+  // ============================================================
+  // P4 — the FEEDBACK LOOP (device-local not-interested list).
+  //
+  // Belt AND braces: the not-interested ids ride the endpoint's
+  // exclude param (server-side post-filter with bounded extra-page
+  // continuation — and NO shared CDN cache while the payload carries
+  // device state), AND the freshly loaded items are filtered again
+  // client-side (batch/CDN caches can still serve a pre-exclusion
+  // copy). A feedback write bumps the store version → hidden cards
+  // disappear INSTANTLY, no reload.
+  // The "Hidden N titles · Undo" chip sits above the grid only while
+  // N > 0; Undo clears the device list and everything comes back.
+  // ============================================================
+  let feedbackReady = $state(false);
+  onMount(() => {
+    feedbackReady = true;
+  });
+  const hiddenIds = $derived.by(() => {
+    void discoverFeedbackVersion.version; // subscribe to feedback writes
+    return feedbackReady ? getNotInterestedIds() : [];
+  });
+  const hiddenSet = $derived(new Set(hiddenIds));
+  const visibleItems = $derived(items.filter((item) => !hiddenSet.has(canonicalDiscoverId(item))));
+
+  function excludeQuery(): string {
+    return hiddenIds.length > 0 ? `&exclude=${encodeURIComponent(hiddenIds.join(','))}` : '';
+  }
+
   // Re-fetch page 1 whenever the filter identity changes (URL edit,
   // popstate restore, share-link load). Keyed on the serialized state
   // so an unrelated rerender never resets the grid.
@@ -99,7 +134,7 @@
       loadingMore = true;
     }
     try {
-      const response = await fetch(`/api/discover/filter?${serializeDiscoverFilterApiQuery(filter, target)}`);
+      const response = await fetch(`/api/discover/filter?${serializeDiscoverFilterApiQuery(filter, target)}${excludeQuery()}`);
       const payload = await response.json();
       if (seq !== requestSequence) return;
       if (!payload?.ok) {
@@ -112,20 +147,23 @@
         return;
       }
       const fresh: MediaItem[] = Array.isArray(payload.items) ? payload.items : [];
+      // P4 — belt-and-braces: drop not-interested rows the response may
+      // still carry (pre-exclusion CDN/batch copies).
+      const freshVisible = fresh.filter((item) => !hiddenSet.has(canonicalDiscoverId(item)));
       totalResults = typeof payload.totalResults === 'number' ? payload.totalResults : fresh.length;
       totalPages = typeof payload.totalPages === 'number' ? payload.totalPages : 0;
       hasNext = payload.hasNextPage === true;
       page = target;
       upstreamError = payload.error !== undefined;
       if (target === 1) {
-        items = fresh;
+        items = freshVisible;
         onTotalResults(totalResults);
       } else {
         // Append with the same canonical dedup the server applies —
         // adjacent pages of the type=all merge can share a row when a
         // leg shifts between fetches.
         const seen = new Set(items.map((item) => `${item.type}:${item.id}`));
-        for (const item of fresh) {
+        for (const item of freshVisible) {
           const key = `${item.type}:${item.id}`;
           if (!seen.has(key)) {
             seen.add(key);
@@ -151,6 +189,11 @@
     if (loading || loadingMore || !hasNext || page >= totalPages) return;
     haptic();
     await loadPage(page + 1);
+  }
+
+  function undoHidden() {
+    haptic('light');
+    clearNotInterested();
   }
 
   function retry() {
@@ -260,6 +303,16 @@
 </script>
 
 <div class="dgrid">
+  <!-- P4 — the not-interested feedback line: only while N > 0. Undo
+       clears the device-local list and every hidden title returns. -->
+  {#if hiddenIds.length > 0}
+    <div class="dgrid-hidden" role="status">
+      <span>Hidden {hiddenIds.length} {hiddenIds.length === 1 ? 'title' : 'titles'}</span>
+      <button class="dgrid-undo" type="button" onclick={undoHidden}>
+        <Undo2 size={12} aria-hidden="true" /> <span>Undo</span>
+      </button>
+    </div>
+  {/if}
   <div class="dgrid-head">
     <div class="dgrid-copy">
       {#if upstreamError && items.length === 0}
@@ -301,6 +354,15 @@
     <div class="dgrid-grid" aria-busy="true" aria-label="Loading results">
       {#each Array(8) as _, index (index)}<SkeletonCard compact />{/each}
     </div>
+  {:else if visibleItems.length === 0 && items.length > 0}
+    <!-- Every loaded row is hidden on this device — an honest,
+         recoverable state (Undo brings them all back). -->
+    <div class="dgrid-hidden dgrid-hidden-empty" role="status">
+      <span>All {items.length} loaded titles are hidden on this device.</span>
+      <button class="dgrid-undo" type="button" onclick={undoHidden}>
+        <Undo2 size={12} aria-hidden="true" /> <span>Undo</span>
+      </button>
+    </div>
   {:else if items.length === 0}
     <EmptyState
       eyebrow="MAVERO / Discover"
@@ -309,9 +371,9 @@
     />
   {:else}
     <div class="dgrid-grid">
-      {#each items as item (item.type + ':' + item.id)}
+      {#each visibleItems as item (item.type + ':' + item.id)}
         <div class="dgrid-card">
-          <MediaCard {item} compact editorial />
+          <MediaCard {item} compact editorial feedback onFeedback={(entry) => openCardActions(entry)} />
           {#if whyLine(item)}
             <p class="dgrid-why">{whyLine(item)}</p>
           {/if}
@@ -342,6 +404,24 @@
   .dgrid-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .dgrid-copy { min-width: 0; }
   .dgrid-title { margin: 0; font-size: 1.02rem; font-weight: 800; letter-spacing: -0.01em; }
+  /* P4 — the "Hidden N titles · Undo" feedback line. */
+  .dgrid-hidden {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 12px;
+    border: 1px dashed var(--color-border);
+    border-radius: 10px;
+    color: var(--color-text-muted);
+    font-size: .66rem;
+  }
+  .dgrid-hidden-empty { border-style: solid; }
+  .dgrid-undo {
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 0; background: transparent; padding: 4px 6px;
+    border-radius: 8px;
+    color: var(--color-warning);
+    font-size: .66rem; font-weight: 800; cursor: pointer;
+  }
+  .dgrid-undo:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
   .dgrid-summary { margin: 3px 0 0; font-size: 0.64rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dgrid-preset { margin: 3px 0 0; font-size: 0.74rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dgrid-preset strong { color: var(--color-text); font-weight: 700; }
