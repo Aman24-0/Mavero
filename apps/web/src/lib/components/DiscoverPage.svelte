@@ -30,17 +30,29 @@
   // The URL query is the source of truth (shareable + back button);
   // a filter swaps the rails for the grid, clearing it brings the
   // rails back byte-identically.
+  // Discover redesign P2 — the discovery layer on the default view:
+  // mood chips row + collection rails + Hidden gems rail (same URL
+  // state; the AI vibe box is P3 — deliberately absent here).
   import DiscoverFilterBar from '$components/DiscoverFilterBar.svelte';
   import DiscoverFilterSheet from '$components/DiscoverFilterSheet.svelte';
   import DiscoverResultsGrid from '$components/DiscoverResultsGrid.svelte';
+  import DiscoverMoodChips from '$components/DiscoverMoodChips.svelte';
+  import DiscoverCollectionRail from '$components/DiscoverCollectionRail.svelte';
   import {
+    DISCOVER_COLLECTION_BY_ID,
+    DISCOVER_COLLECTIONS,
     DISCOVER_FILTER_DEFAULT,
+    DISCOVER_HIDDEN_GEMS,
+    DISCOVER_MOOD_BY_ID,
+    discoverBundleToFilterState,
     discoverFilterActiveCount,
     discoverFilterChips,
     isDiscoverFilterSort,
     parseDiscoverFilterParams,
     removeDiscoverFilterChip,
+    serializeDiscoverFilterApiQuery,
     serializeDiscoverFilterParams,
+    type DiscoverFilterPreset,
     type DiscoverFilterState
   } from '$lib/shared/discover-taxonomy';
   import { haptic } from '$lib/client/haptics';
@@ -291,7 +303,11 @@
   let gridTotalResults = $state<number | null>(null);
 
   function updateFilter(next: DiscoverFilterState) {
-    const query = serializeDiscoverFilterParams(next);
+    // P2: every MANUAL edit (sheet apply / chip ✕ / type / sort / clear
+    // all) leaves the preset world — the URL no longer carries
+    // mood=/collection= (a stale "on" mood chip is impossible), while
+    // the expanded bundle fields stay as the explicit filter.
+    const query = serializeDiscoverFilterParams({ ...next, preset: null });
     void goto(`${page.url.pathname}${query ? `?${query}` : ''}`, { replaceState: true, noScroll: true, keepFocus: true });
   }
   function applyFilterSheet(next: DiscoverFilterState) {
@@ -306,6 +322,63 @@
     if (!isDiscoverFilterSort(next)) return;
     updateFilter({ ...filter, sort: next });
   }
+
+  // ============================================================
+  // Discover redesign P2 — the DISCOVERY layer on the DEFAULT view:
+  // mood chips + subgenre collection rails + the Hidden gems rail.
+  //
+  // A mood/collection is a PRESET: tapping it writes ?mood=<id> /
+  // ?collection=<id> — the preset key ONLY, because the bundle fields
+  // are implied by the id on both sides (client parse + server API
+  // parse expand through the SAME shared merge). The preset joins the
+  // P1 URL state: shareable, reload-safe, back-button-safe.
+  //
+  // Tapping the ACTIVE mood again (or Clear all) returns to the
+  // default view. Every manual edit goes through updateFilter, which
+  // strips the preset key — the mood chip can never go stale.
+  // ============================================================
+  const activeMoodId = $derived(filter.preset?.kind === 'mood' ? filter.preset.id : null);
+  const activeMood = $derived(activeMoodId !== null ? (DISCOVER_MOOD_BY_ID.get(activeMoodId) ?? null) : null);
+  const activeCollection = $derived(filter.preset?.kind === 'collection' ? (DISCOVER_COLLECTION_BY_ID.get(filter.preset.id) ?? null) : null);
+  /** The grid header for a preset view ("Chilling — slow-burn …"). */
+  const gridPresetTitle = $derived(activeMood?.label ?? activeCollection?.title ?? null);
+  const gridPresetBlurb = $derived(activeMood?.blurb ?? activeCollection?.blurb ?? '');
+
+  function applyDiscoverPreset(preset: DiscoverFilterPreset) {
+    const bundle = preset.kind === 'mood' ? DISCOVER_MOOD_BY_ID.get(preset.id) : DISCOVER_COLLECTION_BY_ID.get(preset.id);
+    if (!bundle) return;
+    const state = discoverBundleToFilterState(bundle.filter, preset);
+    const query = serializeDiscoverFilterParams(state);
+    if (!query) return;
+    void goto(`${page.url.pathname}?${query}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
+
+  function handleMoodSelect(id: string) {
+    // Tap the active mood again → back to the default view.
+    if (activeMoodId === id) {
+      updateFilter(DISCOVER_FILTER_DEFAULT);
+      return;
+    }
+    applyDiscoverPreset({ kind: 'mood', id });
+  }
+
+  // Collection rails + Hidden gems — page-1 lists served through the
+  // SAME /api/discover/filter module (rail=1 caps the payload); the
+  // rail fetch AND its "View all" href come from the ONE bundle →
+  // state → serialiser code path (module-scope: the queries are pure
+  // taxonomy serializations, only the pathname is page-reactive).
+  const COLLECTION_RAILS = DISCOVER_COLLECTIONS.map((entry) => {
+    const preset: DiscoverFilterPreset = { kind: 'collection', id: entry.id };
+    const state = discoverBundleToFilterState(entry.filter, preset);
+    return {
+      collection: entry,
+      viewAllQuery: serializeDiscoverFilterParams(state),
+      railQuery: serializeDiscoverFilterApiQuery(state, 1)
+    };
+  });
+  const HIDDEN_GEMS_STATE = discoverBundleToFilterState(DISCOVER_HIDDEN_GEMS.filter);
+  const HIDDEN_GEMS_RAIL_QUERY = serializeDiscoverFilterApiQuery(HIDDEN_GEMS_STATE, 1);
+  const HIDDEN_GEMS_VIEW_ALL_QUERY = serializeDiscoverFilterParams(HIDDEN_GEMS_STATE);
 
   // Adult mode state — fetched client-side from /api/settings/adult-mode.
   // The server is the authority; the client only reflects server state.
@@ -948,6 +1021,14 @@
          bundle (compile-time, no runtime branch).
          ============================================================ -->
     {#if !IS_WGT_BUILD}
+      <!-- ============================================================
+           Discover redesign P2 — MOOD CHIPS ROW (the discovery layer).
+           Sits ABOVE the filter bar, always rendered (default view AND
+           grid view — the active chip stays tappable so tapping it
+           again returns to the default view). Tap writes ?mood=<id>
+           through the SAME URL state as the filter.
+           ============================================================ -->
+      <DiscoverMoodChips activeId={activeMoodId} onSelect={handleMoodSelect} />
       <DiscoverFilterBar
         activeCount={discoverFilterActiveCount(filter)}
         type={filter.type}
@@ -966,6 +1047,8 @@
            rails return untouched. -->
       <DiscoverResultsGrid
         {filter}
+        presetTitle={gridPresetTitle}
+        presetBlurb={gridPresetBlurb}
         onSortChange={changeFilterSort}
         onTotalResults={(total) => (gridTotalResults = total)}
       />
@@ -1009,6 +1092,34 @@
           />
         {/key}
       {/each}
+      <!-- ============================================================
+           Discover redesign P2 — COLLECTION RAILS + HIDDEN GEMS (the
+           discovery layer, between the existing rails and the Adult
+           section). Each is a normal horizontal rail (title + "View
+           all →") whose items are the collection filter's page 1 from
+           the SAME /api/discover/filter module (rail=1); "View all"
+           applies the collection to the grid through the SAME URL
+           state (?collection=<id>). Rails load lazily (fetch near the
+           viewport), render a skeleton while loading and skip
+           silently when empty. None duplicates an existing rail —
+           every collection is keyword-narrowed beyond its genre.
+           ============================================================ -->
+      {#if !IS_WGT_BUILD}
+        {#each COLLECTION_RAILS as rail (rail.collection.id)}
+          <DiscoverCollectionRail
+            title={rail.collection.title}
+            blurb={rail.collection.blurb}
+            viewAllHref={`${page.url.pathname}?${rail.viewAllQuery}`}
+            query={rail.railQuery}
+          />
+        {/each}
+        <DiscoverCollectionRail
+          title={DISCOVER_HIDDEN_GEMS.title}
+          blurb={DISCOVER_HIDDEN_GEMS.blurb}
+          viewAllHref={`${page.url.pathname}?${HIDDEN_GEMS_VIEW_ALL_QUERY}`}
+          query={HIDDEN_GEMS_RAIL_QUERY}
+        />
+      {/if}
       <!-- Phase 8: Indian Adult Shows — the LAST content rail before the
            footer, now backed by the Phase 7 dedicated Adult Discover API.
            Only rendered when the server says adult access is allowed (the

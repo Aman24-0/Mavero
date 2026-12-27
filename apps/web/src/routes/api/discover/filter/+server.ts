@@ -1,7 +1,7 @@
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimit, clientIdentity } from '$lib/server/http/rate-limit';
 import { json } from '@sveltejs/kit';
 import { PUBLIC_CATALOG_CACHE } from '$lib/server/http/cache-headers';
-import { discoverFilter, parseDiscoverFilter } from '$lib/server/content/discover-filter';
+import { discoverFilter, discoverFilterRail, parseDiscoverFilter } from '$lib/server/content/discover-filter';
 import { toMediaItem } from '$lib/server/content/presenter';
 import { contentErrorResponse } from '$lib/server/content/response';
 import { canAccessAdultContent } from '$lib/server/content/adult-policy';
@@ -22,11 +22,22 @@ import type { RequestHandler } from './$types';
 //   GET /api/discover/filter?type=all|movie|tv|anime
 //        &genres=27,53 &excludeGenres=35 &keywords=12339,10714
 //        &yearFrom=2015 &yearTo=2026 &minRating=7 &minVotes=500
-//        &runtimeMax=120 &language=en &sort=popularity|rating|newest
-//        &page=1..500
+//        &maxVotes=5000 &runtimeMax=120 &language=en
+//        &sort=popularity|rating|newest &page=1..500
+//        &mood=<id> &collection=<id> &rail=1
 //   All params optional; at least one dimension must be set by the
 //   CALLER for the grid to render (the "no filter → rails" rule
 //   lives in the UI).
+//
+// P2 presets — mood=<id> / collection=<id> expand the SHARED taxonomy
+// bundles onto the explicit params (lists union, explicit scalars
+// win; the mood wins when both keys are present; unknown id → 400).
+// The `applied` echo carries the mood/collection id.
+//
+// rail=1 — the default-view collection rails + Hidden gems: the
+// server's rail helper (discoverFilterRail) forces page 1 and caps
+// the list to a rail-sized slice through the SAME module (no second
+// TMDB pipeline, same short TTL, same public cache header).
 //
 // Response: { ok, items: MediaItem[], page, totalPages, totalResults,
 //             hasNextPage, applied, error? }
@@ -59,8 +70,15 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies, setHe
 
   const canAccessAdult = await canAccessAdultContent(locals.supabase, locals.user, cookies);
 
+  // P2 rails: rail=1 asks for the rail-shaped slice (page 1, capped
+  // item list) of the SAME pipeline — the default-view collection
+  // rails + Hidden gems never fetch a full grid page.
+  const railMode = url.searchParams.get('rail') === '1';
+
   try {
-    const result = await discoverFilter(parsed.value, canAccessAdult);
+    const result = railMode
+      ? await discoverFilterRail(parsed.value, canAccessAdult)
+      : await discoverFilter(parsed.value, canAccessAdult);
     if (!result.upstreamError) {
       setHeaders({ 'cache-control': PUBLIC_CATALOG_CACHE });
     }

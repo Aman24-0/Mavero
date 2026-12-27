@@ -37,6 +37,7 @@
 //                    (YYYY-01-01 / YYYY-12-31)
 //   minRating      → vote_average.gte
 //   minVotes       → vote_count.gte
+//   maxVotes       → vote_count.lte (the Hidden gems ceiling)
 //   runtimeMax     → with_runtime.lte — MOVIES ONLY (TMDB tv discover
 //                    has no runtime filter; ignored for tv/anime)
 //   language       → with_original_language
@@ -66,6 +67,24 @@
 // KEYWORD RESOLVER: resolveKeywordIdByName() is the tiny name→id
 // helper (in-memory cache + TMDB /search/keyword) used by the mood
 // bundles in a later phase; P1 ships verified ids as constants.
+//
+// P2 — PRESETS: parseDiscoverFilter also accepts `mood=<id>` and
+// `collection=<id>`. The id is validated against the SHARED taxonomy
+// maps (unknown id → 400 — the server never silently rewrites a
+// filter) and the bundle expands onto the explicit params through the
+// SAME mergeDiscoverBundleFilter() implementation the client URL parse
+// uses: list params (genres / keywords …) UNION with the bundle's,
+// explicitly-provided scalars WIN the bundle's, sort explicit-non-
+// default > bundle > popularity. The `applied` echo carries the
+// preset id. The cache key stays the MERGED filter fields — two
+// presets that merge identically share one cache entry (correct: same
+// query, same result); applied (with the ids) is built per request.
+//
+// P2 — RAILS: discoverFilterRail() is the small cached helper for the
+// default-view collection rails + Hidden gems: page 1 forced, items
+// capped to a rail-sized list, served through the SAME pipeline (no
+// second TMDB pipeline) and the same short in-memory TTL; the route's
+// public cache header covers it (user-state-free payload).
 // ============================================================
 
 import { getOrSet } from './cache';
@@ -75,7 +94,11 @@ import { ANIME_EXCLUSION_POLICY_KEY } from '$lib/shared/anime-classification';
 import {
   isDiscoverFilterLanguage,
   isDiscoverFilterSort,
+  DISCOVER_COLLECTION_BY_ID,
   DISCOVER_GENRE_IDS,
+  DISCOVER_MOOD_BY_ID,
+  mergeDiscoverBundleFilter,
+  type DiscoverFilterPreset,
   type DiscoverFilterSort,
   type DiscoverFilterType
 } from '$lib/shared/discover-taxonomy';
@@ -105,11 +128,17 @@ export type ParsedDiscoverFilter = {
   yearTo: number | null;
   minRating: number | null;
   minVotes: number | null;
+  /** Vote ceiling (vote_count.lte) — the Hidden gems window. */
+  maxVotes: number | null;
   /** Movies-only runtime ceiling in minutes. */
   runtimeMax: number | null;
   language: string | null;
   sort: DiscoverFilterSort;
   page: number;
+  /** P2 — the expanded preset id (echoed in `applied`; null on a
+   *  manual filter). Mood wins when both keys are provided. */
+  mood: string | null;
+  collection: string | null;
 };
 
 export type DiscoverFilterParseError = { code: string; message: string };
@@ -210,6 +239,8 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
   if (isParseFailure(minRating)) return minRating;
   const minVotes = parseBounded(params.get('minVotes'), 0, 500000, 'INVALID_VOTES', 'minVotes is out of range.');
   if (isParseFailure(minVotes)) return minVotes;
+  const maxVotes = parseBounded(params.get('maxVotes'), 0, 500000, 'INVALID_VOTES', 'maxVotes is out of range.');
+  if (isParseFailure(maxVotes)) return maxVotes;
   const runtimeMax = parseBounded(params.get('runtimeMax'), 30, 300, 'INVALID_RUNTIME', 'runtimeMax must be between 30 and 300 minutes.');
   if (isParseFailure(runtimeMax)) return runtimeMax;
 
@@ -224,22 +255,52 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
     return fail('INVALID_PAGE', `page must be between 1 and ${FILTER_MAX_PAGE}.`);
   }
 
+  // P2 presets — BOTH keys may be present on a hand-crafted URL; the
+  // mood wins (the same precedence the client URL parse applies).
+  // Unknown ids are a hard 400: the server never silently rewrites a
+  // filter, and a valid id guarantees the bundle is taxonomy-only.
+  const moodRaw = params.get('mood');
+  const collectionRaw = params.get('collection');
+  let preset: DiscoverFilterPreset | null = null;
+  if (moodRaw) {
+    if (!DISCOVER_MOOD_BY_ID.has(moodRaw)) return fail('UNKNOWN_MOOD', 'Unknown mood id.');
+    preset = { kind: 'mood', id: moodRaw };
+  } else if (collectionRaw) {
+    if (!DISCOVER_COLLECTION_BY_ID.has(collectionRaw)) return fail('UNKNOWN_COLLECTION', 'Unknown collection id.');
+    preset = { kind: 'collection', id: collectionRaw };
+  }
+
+  const parsed: ParsedDiscoverFilter = {
+    type,
+    genreIds: genres,
+    excludeGenreIds: excludeGenres,
+    keywordIds: keywords,
+    excludeKeywordIds: excludeKeywords,
+    yearFrom,
+    yearTo,
+    minRating,
+    minVotes,
+    maxVotes,
+    runtimeMax,
+    language: languageRaw && languageRaw !== '' ? languageRaw : null,
+    sort: sortRaw,
+    page: Math.floor(pageRaw),
+    mood: null,
+    collection: null
+  };
+  if (!preset) return { ok: true, value: parsed };
+  // Expand the bundle onto the explicit params — the SAME shared merge
+  // implementation the client URL parse uses (lists union, explicit
+  // scalars win, sort explicit-non-default > bundle > popularity).
+  const bundle = preset.kind === 'mood' ? DISCOVER_MOOD_BY_ID.get(preset.id) : DISCOVER_COLLECTION_BY_ID.get(preset.id);
+  if (!bundle) return { ok: true, value: parsed };
   return {
     ok: true,
     value: {
-      type,
-      genreIds: genres,
-      excludeGenreIds: excludeGenres,
-      keywordIds: keywords,
-      excludeKeywordIds: excludeKeywords,
-      yearFrom,
-      yearTo,
-      minRating,
-      minVotes,
-      runtimeMax,
-      language: languageRaw && languageRaw !== '' ? languageRaw : null,
-      sort: sortRaw,
-      page: Math.floor(pageRaw)
+      ...parsed,
+      ...mergeDiscoverBundleFilter(bundle.filter, parsed),
+      mood: preset.kind === 'mood' ? preset.id : null,
+      collection: preset.kind === 'collection' ? preset.id : null
     }
   };
 }
@@ -308,6 +369,7 @@ async function runLeg(
       yearTo: filters.yearTo ?? undefined,
       minRating: filters.minRating ?? undefined,
       minVotes: filters.minVotes ?? undefined,
+      maxVotes: filters.maxVotes ?? undefined,
       runtimeMax: overrides.skipRuntime ? undefined : (filters.runtimeMax ?? undefined),
       sort: filters.sort,
       page: filters.page,
@@ -339,7 +401,7 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
   // gate and the flag deliberately does not widen this surface.
   void canAccessAdult;
 
-  const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.maxVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${ANIME_EXCLUSION_POLICY_KEY}`;
   const { value } = await getOrSet(key, { ttlMs: 1000 * 60 * 4, staleWhileRevalidateMs: 1000 * 60 * 10 }, async () => {
     // Anime + "exclude Animation" is honestly empty (the anime
     // definition IS genre 16 — nothing can match).
@@ -437,5 +499,25 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
     hasNextPage: value.hasNextPage,
     applied: { ...filters },
     upstreamError: value.upstreamError
+  };
+}
+
+// ------------------------------------------------------------
+// P2 — the RAIL helper: the default-view collection rails + Hidden
+// gems need only page 1 (a short list) served through the SAME
+// discover-filter pipeline (no second TMDB pipeline), the SAME short
+// in-memory TTL (discoverFilter's cache) and the route's public
+// cache header (the payload is user-state-free). Rails are terminal
+// lists: the page param is forced to 1 and the merged page is capped
+// to a rail-sized slice.
+// ------------------------------------------------------------
+export const DISCOVER_RAIL_ITEM_CAP = 14;
+
+export async function discoverFilterRail(filters: ParsedDiscoverFilter, canAccessAdult = false): Promise<DiscoverFilterQueryResult> {
+  const result = await discoverFilter({ ...filters, page: 1 }, canAccessAdult);
+  return {
+    ...result,
+    items: result.items.slice(0, DISCOVER_RAIL_ITEM_CAP),
+    hasNextPage: false
   };
 }

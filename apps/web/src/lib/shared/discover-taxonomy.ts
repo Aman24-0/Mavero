@@ -9,7 +9,11 @@
 //     verified against TMDB's own keyword search (exact slug match) on
 //     2026-12-27; keywords with no verifiable id are NOT shipped.
 //   - LANGUAGES: the closed original-language chip list.
-//   - MOODS: filter bundles for a later phase (NOT wired in P1).
+//   - MOODS / COLLECTIONS / HIDDEN GEMS (P2): curated filter presets —
+//     complete, valid payload bundles for the discovery layer on the
+//     default view (mood chips ?mood=, collection rails ?collection=,
+//     the Hidden gems rail) — same taxonomy ids, one merge + one
+//     serialiser code path.
 //
 // The browser renders chips from these lists and sends ids; the server
 // validates the SAME closed genre/language sets (discover-filter.ts)
@@ -161,6 +165,211 @@ export const DISCOVER_TAG_BY_ID: ReadonlyMap<number, DiscoverTagOption> = new Ma
 export const DISCOVER_TAG_BY_NAME: ReadonlyMap<string, DiscoverTagOption> = new Map(DISCOVER_TAGS.map((tag) => [tag.name, tag]));
 
 // ------------------------------------------------------------
+// P2 — MOODS + COLLECTIONS + HIDDEN GEMS: curated filter PRESETS
+// (the discovery layer on the default view; the AI vibe box is P3 —
+// deliberately absent here).
+//
+// A preset is a COMPLETE, valid filter payload built ONLY from the
+// taxonomy above: genre ids from DISCOVER_GENRES and keyword ids
+// resolved from the VERIFIED DISCOVER_TAGS at module init — a typo in
+// either is a module-init throw (fail fast in dev/tests), never a bad
+// URL or a bad TMDB query.
+//
+// Validity rules (both enforced by bundleFilter()):
+//   - a preset must actually NARROW the catalog — at least one genre
+//     or keyword, or an explicit rating/vote/year window; never an
+//     empty filter, never a "matches half the catalog" filter;
+//   - only taxonomy genre ids + verified keyword ids.
+//
+// The SAME DiscoverBundleFilter shape feeds three surfaces:
+//   - DISCOVER_MOODS — the mood chip row (`?mood=<id>`);
+//   - DISCOVER_COLLECTIONS — the subgenre collection rails
+//     (`?collection=<id>`);
+//   - DISCOVER_HIDDEN_GEMS — the Hidden gems rail (a plain filter
+//     preset: ★7.5+ · under 5k votes · rating sort).
+// mergeDiscoverBundleFilter() is the ONE merge implementation shared
+// by the client URL parse and the server API parse, and
+// discoverBundleToFilterState() + the P1 serialisers are the ONE code
+// path from a bundle to both the shareable URL and the API query.
+// ------------------------------------------------------------
+
+/** A curated filter payload (mood, collection, Hidden gems). Every id
+ *  is a taxonomy genre id / verified TMDB keyword id. */
+export type DiscoverBundleFilter = {
+  /** Include genres (OR). */
+  genres?: readonly number[];
+  /** Excluded genres (without_genres). */
+  excludeGenres?: readonly number[];
+  /** Include keywords (OR). */
+  keywords?: readonly number[];
+  /** Excluded keywords (without_keywords). */
+  excludeKeywords?: readonly number[];
+  yearFrom?: number;
+  yearTo?: number;
+  minRating?: number;
+  minVotes?: number;
+  /** Vote CEILING (vote_count.lte) — the Hidden gems window. */
+  maxVotes?: number;
+  /** Runtime ceiling in minutes (movies only — TMDB tv discover has
+   *  no runtime filter). */
+  runtimeMax?: number;
+  sort?: DiscoverFilterSort;
+};
+
+/** Build a bundle filter from genre ids + tag NAMES (resolved to the
+ *  verified keyword ids at module init — an unknown name is a hard
+ *  throw, never a silent wrong id). */
+function bundleFilter(
+  genreIds: readonly number[],
+  tagNames: readonly DiscoverTagOption['name'][],
+  extras: Omit<DiscoverBundleFilter, 'genres' | 'keywords'> = {}
+): DiscoverBundleFilter {
+  for (const id of genreIds) {
+    if (!isDiscoverGenreId(id)) throw new Error(`discover-taxonomy: bundle uses non-taxonomy genre id ${id}`);
+  }
+  const keywords = tagNames.map((name) => {
+    const tag = DISCOVER_TAG_BY_NAME.get(name);
+    if (!tag) throw new Error(`discover-taxonomy: bundle uses unverified tag name "${name}"`);
+    return tag.id;
+  });
+  // A preset must narrow the catalog: at least one genre/keyword, or
+  // an explicit numeric window. Never ship an empty filter.
+  const hasWindow = extras.minRating !== undefined || extras.minVotes !== undefined || extras.maxVotes !== undefined || extras.yearFrom !== undefined || extras.yearTo !== undefined;
+  if (genreIds.length === 0 && keywords.length === 0 && !hasWindow) {
+    throw new Error('discover-taxonomy: a preset bundle must narrow the catalog (no empty filters)');
+  }
+  return { ...extras, genres: genreIds, keywords };
+}
+
+/** Which preset family a URL key / state carries. */
+export type DiscoverPresetKind = 'mood' | 'collection';
+
+/** The active preset reference in the filter state / URL. */
+export type DiscoverFilterPreset = { kind: DiscoverPresetKind; id: string };
+
+export type DiscoverMood = {
+  /** URL slug (`?mood=<id>`). */
+  id: string;
+  label: string;
+  /** One line for the grid header ("Chilling — slow-burn horror…"). */
+  blurb: string;
+  filter: DiscoverBundleFilter;
+};
+
+const mood = (id: string, label: string, blurb: string, filter: DiscoverBundleFilter): DiscoverMood => ({ id, label, blurb, filter });
+
+// The 7 mood chips (labels fixed). Each narrows by genre AND keywords
+// (TMDB with_genres ∪ with_keywords per leg) with a small vote floor
+// so the mood never reads as "half the catalog".
+export const DISCOVER_MOODS: readonly DiscoverMood[] = [
+  mood('edge-of-seat', 'Edge of your seat', 'Taut thrillers that never let go.', bundleFilter([53, 80], ['serial killer', 'revenge', 'survival', 'whodunit', 'one-man army'], { minVotes: 200 })),
+  mood('feel-good', 'Feel-good', 'Warm, light, leaves you smiling.', bundleFilter([35, 10751], ['coming of age', 'road trip', 'slice of life'], { minVotes: 200 })),
+  mood('mind-bending', 'Mind-bending', 'Plots that fold in on themselves.', bundleFilter([9648, 878], ['time loop', 'time travel', 'neo-noir', 'whodunit'], { minVotes: 200 })),
+  mood('chilling', 'Chilling', 'Slow-burn horror and thrillers.', bundleFilter([27, 53], ['slasher', 'serial killer', 'body horror', 'supernatural', 'zombie'], { minVotes: 200 })),
+  mood('laugh-out-loud', 'Laugh out loud', 'Comedies that actually land.', bundleFilter([35], ['mockumentary', 'road trip', 'underdog'], { minVotes: 200 })),
+  mood('epic', 'Epic', 'Big worlds, bigger stakes.', bundleFilter([28, 14, 10759, 10765], ['space opera', 'martial arts', 'one-man army', 'tournament'], { minVotes: 200 })),
+  mood('cozy', 'Cozy', 'Gentle watches for slow nights.', bundleFilter([10751, 18], ['slice of life', 'school', 'coming of age'], { minVotes: 200 }))
+];
+
+export const DISCOVER_MOOD_BY_ID: ReadonlyMap<string, DiscoverMood> = new Map(DISCOVER_MOODS.map((entry) => [entry.id, entry]));
+
+export type DiscoverCollection = {
+  /** URL slug (`?collection=<id>`). */
+  id: string;
+  /** Rail / grid header title. */
+  title: string;
+  /** Optional one-liner (rail eyebrow). */
+  blurb: string;
+  filter: DiscoverBundleFilter;
+};
+
+const collection = (id: string, title: string, blurb: string, filter: DiscoverBundleFilter): DiscoverCollection => ({ id, title, blurb, filter });
+
+// Curated subgenre collections (the default-view rails between the
+// existing rails). Each is keyword-narrowed so none duplicates an
+// existing genre rail; movie-only genre ids are paired with a both-
+// sides genre where the tv leg needs a live match.
+export const DISCOVER_COLLECTIONS: readonly DiscoverCollection[] = [
+  collection('slasher-nights', 'Slasher nights', 'Knives out, lights off.', bundleFilter([27], ['slasher'])),
+  collection('heist-central', 'Heist central', 'Perfect plans, messy getaways.', bundleFilter([80, 53], ['heist'])),
+  collection('mind-bending-scifi', 'Mind-bending sci-fi', 'Watch your brain untangle itself.', bundleFilter([878, 9648], ['time loop', 'time travel', 'cyberpunk'])),
+  collection('feel-good-comedy', 'Feel-good comedy', 'Warm, funny, no homework.', bundleFilter([35, 10751], ['coming of age', 'road trip', 'underdog'])),
+  collection('cozy-anime', 'Cozy anime', 'Low stakes, big feelings.', bundleFilter([16], ['slice of life', 'school', 'coming of age'])),
+  collection('courtroom-drama', 'Courtroom drama', 'Objection sustained.', bundleFilter([18, 80], ['courtroom'])),
+  collection('one-man-army', 'One-man army', 'One against everyone.', bundleFilter([28, 10759], ['one-man army', 'martial arts'])),
+  collection('survival-night', 'Survival night', 'Against the odds, against the clock.', bundleFilter([53, 18], ['survival', 'post-apocalyptic'])),
+  collection('zombie-outbreak', 'Zombie outbreak', 'The horde is coming.', bundleFilter([27, 18], ['zombie'])),
+  collection('neo-noir-nights', 'Neo-noir nights', 'Smoke, secrets, moral grey.', bundleFilter([80, 9648], ['neo-noir'])),
+  collection('space-opera', 'Space opera', 'Galactic scale, operatic stakes.', bundleFilter([878, 10765], ['space opera']))
+];
+
+export const DISCOVER_COLLECTION_BY_ID: ReadonlyMap<string, DiscoverCollection> = new Map(DISCOVER_COLLECTIONS.map((entry) => [entry.id, entry]));
+
+// Hidden gems — the ★7.5+ · under-5k-votes rail preset. A PLAIN filter
+// (not a URL preset): its "View all" is the explicit query string, so
+// the grid renders it with the honest P1 chip summary.
+export const DISCOVER_HIDDEN_GEMS: { id: 'hidden-gems'; title: string; blurb: string; filter: DiscoverBundleFilter } = {
+  id: 'hidden-gems',
+  title: 'Hidden gems',
+  blurb: '★7.5+ · under 5k votes',
+  filter: bundleFilter([], [], { minRating: 7.5, maxVotes: 5000, sort: 'rating' })
+};
+
+/** The filter fields a bundle merge operates on — the common shape of
+ *  the client URL state and the server parsed filter (minus type and
+ *  page, which presets never touch). */
+export type DiscoverMergedFilterFields = {
+  genreIds: number[];
+  excludeGenreIds: number[];
+  keywordIds: number[];
+  excludeKeywordIds: number[];
+  yearFrom: number | null;
+  yearTo: number | null;
+  minRating: number | null;
+  minVotes: number | null;
+  maxVotes: number | null;
+  runtimeMax: number | null;
+  language: string | null;
+  sort: DiscoverFilterSort;
+};
+
+/**
+ * Expand a preset bundle onto explicitly-provided filter fields — THE
+ * one merge implementation, used by BOTH the client URL parse
+ * (?mood=<id>&genres=…) and the server API parse (mood=<id>&genres=…):
+ *   - list fields (genres / keywords …): UNION — bundle first, then
+ *     the explicit extras ("explicit params still win / merge");
+ *   - scalar fields: an explicitly-provided value WINS the bundle's;
+ *   - sort: an explicit non-default sort wins, else the bundle's,
+ *     else popularity.
+ */
+export function mergeDiscoverBundleFilter(bundle: DiscoverBundleFilter, explicit: DiscoverMergedFilterFields): DiscoverMergedFilterFields {
+  const union = (bundleIds: readonly number[] | undefined, explicitIds: readonly number[]): number[] => {
+    const merged = [...(bundleIds ?? [])];
+    for (const id of explicitIds) {
+      if (!merged.includes(id)) merged.push(id);
+    }
+    return merged;
+  };
+  const scalar = (bundleValue: number | undefined, explicitValue: number | null): number | null =>
+    explicitValue !== null && explicitValue !== undefined ? explicitValue : (bundleValue ?? null);
+  return {
+    genreIds: union(bundle.genres, explicit.genreIds),
+    excludeGenreIds: union(bundle.excludeGenres, explicit.excludeGenreIds),
+    keywordIds: union(bundle.keywords, explicit.keywordIds),
+    excludeKeywordIds: union(bundle.excludeKeywords, explicit.excludeKeywordIds),
+    yearFrom: scalar(bundle.yearFrom, explicit.yearFrom),
+    yearTo: scalar(bundle.yearTo, explicit.yearTo),
+    minRating: scalar(bundle.minRating, explicit.minRating),
+    minVotes: scalar(bundle.minVotes, explicit.minVotes),
+    maxVotes: scalar(bundle.maxVotes, explicit.maxVotes),
+    runtimeMax: scalar(bundle.runtimeMax, explicit.runtimeMax),
+    language: explicit.language,
+    sort: explicit.sort !== 'popularity' ? explicit.sort : (bundle.sort ?? 'popularity')
+  };
+}
+
+// ------------------------------------------------------------
 // LANGUAGES — closed original-language chip list (single-select;
 // maps to TMDB with_original_language). India-first: the existing
 // DiscoverLanguage Indian codes the app already offers, plus the
@@ -208,15 +417,23 @@ export function isDiscoverFilterSort(value: string): value is DiscoverFilterSort
 //   yearTo      4-digit year
 //   minRating   0-10
 //   minVotes    integer
+//   maxVotes    integer (vote CEILING — the Hidden gems window)
 //   runtime     minutes (movies only)
 //   language    2-letter original-language code
 //   sort        popularity|rating|newest  (default popularity)
+//   mood        preset id (DISCOVER_MOODS) — P2; expands through the
+//               SAME shared bundle merge the server uses
+//   collection  preset id (DISCOVER_COLLECTIONS) — P2; the mood wins
+//               when both keys are present (documented precedence)
 //
 // A filter is ACTIVE when at least one param is present (including a
-// non-`all` type) — the Discover page swaps the rails for the results
-// grid exactly then. Invalid values are dropped leniently client-side
-// (validate-then-drop, the Explorer contract) — the server rejects
-// them with 400s instead.
+// non-`all` type or a valid preset) — the Discover page swaps the
+// rails for the results grid exactly then. Invalid values are dropped
+// leniently client-side (validate-then-drop, the Explorer contract) —
+// the server rejects them with 400s instead. A preset state
+// serializes to ONLY its preset key (the bundle fields are implied by
+// the id on both sides); manual edits strip the preset and serialize
+// the explicit fields instead.
 // ------------------------------------------------------------
 
 export type DiscoverFilterState = {
@@ -234,12 +451,18 @@ export type DiscoverFilterState = {
   yearTo: number | null;
   minRating: number | null;
   minVotes: number | null;
+  /** Vote ceiling (vote_count.lte) — the Hidden gems dimension. */
+  maxVotes: number | null;
   /** Runtime ceiling in minutes — movies only (movies-only semantics
    *  are enforced server-side; TMDB tv discover has no runtime filter). */
   runtimeMax: number | null;
   /** Original-language code (closed list) or null. */
   language: string | null;
   sort: DiscoverFilterSort;
+  /** P2 — the mood/collection preset the state was expanded from
+   *  (null on a manual filter). Lives in the URL as mood=/collection=;
+   *  manual edits strip it while the expanded fields stay explicit. */
+  preset: DiscoverFilterPreset | null;
 };
 
 export const DISCOVER_FILTER_DEFAULT: DiscoverFilterState = {
@@ -252,10 +475,36 @@ export const DISCOVER_FILTER_DEFAULT: DiscoverFilterState = {
   yearTo: null,
   minRating: null,
   minVotes: null,
+  maxVotes: null,
   runtimeMax: null,
   language: null,
-  sort: 'popularity'
+  sort: 'popularity',
+  preset: null
 };
+
+/** Expand a bundle into a FULL filter state (the state shape above) —
+ *  combined with serializeDiscoverFilterParams /
+ *  serializeDiscoverFilterApiQuery this is the ONE code path from a
+ *  bundle to the shareable URL and the API query (a mood chip, a
+ *  collection rail and its "View all" all serialize through here). */
+export function discoverBundleToFilterState(bundle: DiscoverBundleFilter, preset: DiscoverFilterPreset | null = null): DiscoverFilterState {
+  return {
+    ...DISCOVER_FILTER_DEFAULT,
+    genreIds: [...(bundle.genres ?? [])],
+    excludeGenreIds: [...(bundle.excludeGenres ?? [])],
+    keywordIds: [...(bundle.keywords ?? [])],
+    excludeKeywordIds: [...(bundle.excludeKeywords ?? [])],
+    yearFrom: bundle.yearFrom ?? null,
+    yearTo: bundle.yearTo ?? null,
+    minRating: bundle.minRating ?? null,
+    minVotes: bundle.minVotes ?? null,
+    maxVotes: bundle.maxVotes ?? null,
+    runtimeMax: bundle.runtimeMax ?? null,
+    language: null,
+    sort: bundle.sort ?? 'popularity',
+    preset
+  };
+}
 
 const CURRENT_YEAR_CAP = new Date().getFullYear() + 1;
 const RUNTIME_CHOICES = [90, 120, 150] as const;
@@ -294,6 +543,17 @@ function parseSort(value: string | null): DiscoverFilterSort {
   return isDiscoverFilterSort(value ?? '') ? (value as DiscoverFilterSort) : 'popularity';
 }
 
+/** Resolve the P2 URL preset keys — the mood wins when both are
+ *  present (the same precedence the server applies); unknown ids are
+ *  dropped leniently (validate-then-drop, the Explorer contract). */
+function discoverPresetFromParams(params: URLSearchParams): DiscoverFilterPreset | null {
+  const moodId = params.get('mood');
+  if (moodId && DISCOVER_MOOD_BY_ID.has(moodId)) return { kind: 'mood', id: moodId };
+  const collectionId = params.get('collection');
+  if (collectionId && DISCOVER_COLLECTION_BY_ID.has(collectionId)) return { kind: 'collection', id: collectionId };
+  return null;
+}
+
 /** Lenient client-side parse of the URL filter state. Returns null when
  *  NO filter param is present at all (the default rails view). */
 export function parseDiscoverFilterParams(params: URLSearchParams): DiscoverFilterState | null {
@@ -308,14 +568,26 @@ export function parseDiscoverFilterParams(params: URLSearchParams): DiscoverFilt
     yearTo: parseYear(params.get('yearTo')),
     minRating: parseBoundedNumber(params.get('minRating'), 0, 10),
     minVotes: parseBoundedNumber(params.get('minVotes'), 0, 500000),
+    maxVotes: parseBoundedNumber(params.get('maxVotes'), 0, 500000),
     runtimeMax: parseBoundedNumber(params.get('runtime'), 30, 300),
     language: (() => {
       const code = params.get('language');
       return code && isDiscoverFilterLanguage(code) ? code : null;
     })(),
-    sort: parseSort(params.get('sort'))
+    sort: parseSort(params.get('sort')),
+    preset: null
   };
-  const anyParam = has('type') || has('genres') || has('exclude') || has('keywords') || has('excludeKeywords') || has('yearFrom') || has('yearTo') || has('minRating') || has('minVotes') || has('runtime') || has('language') || has('sort');
+  // P2 — mood / collection presets expand through the SAME shared
+  // bundle merge the server API parse uses (lists union, explicit
+  // scalars win). The expanded fields fill the state so the sheet
+  // draft / chips / grid summary all read the real filter.
+  const preset = discoverPresetFromParams(params);
+  if (preset) {
+    const bundle = preset.kind === 'mood' ? DISCOVER_MOOD_BY_ID.get(preset.id) : DISCOVER_COLLECTION_BY_ID.get(preset.id);
+    if (bundle) Object.assign(state, mergeDiscoverBundleFilter(bundle.filter, state));
+    state.preset = preset;
+  }
+  const anyParam = has('type') || has('genres') || has('exclude') || has('keywords') || has('excludeKeywords') || has('yearFrom') || has('yearTo') || has('minRating') || has('minVotes') || has('maxVotes') || has('runtime') || has('language') || has('sort') || preset !== null;
   if (!anyParam) return null;
   // Normalize cross-field bounds: an inverted year range is dropped.
   if (state.yearFrom !== null && state.yearTo !== null && state.yearFrom > state.yearTo) {
@@ -326,8 +598,20 @@ export function parseDiscoverFilterParams(params: URLSearchParams): DiscoverFilt
 }
 
 /** Serialize the filter state to a URL query (empty string = default
- *  view). Omits defaults so shareable URLs stay minimal. */
+ *  view). Omits defaults so shareable URLs stay minimal.
+ *
+ *  P2 preset: a state carrying a preset serializes to ONLY its preset
+ *  key (`mood=<id>` / `collection=<id>`) — the bundle fields are
+ *  implied by the id on both sides. The only callers that serialize a
+ *  preset state are the preset applications themselves (fresh bundle
+ *  states); every manual edit strips the preset first, so the explicit
+ *  world below always round-trips losslessly. */
 export function serializeDiscoverFilterParams(state: DiscoverFilterState): string {
+  if (state.preset) {
+    const presetParams = new URLSearchParams();
+    presetParams.set(state.preset.kind === 'mood' ? 'mood' : 'collection', state.preset.id);
+    return presetParams.toString();
+  }
   const params = new URLSearchParams();
   if (state.type !== 'all') params.set('type', state.type);
   if (state.genreIds.length) params.set('genres', state.genreIds.join(','));
@@ -338,6 +622,7 @@ export function serializeDiscoverFilterParams(state: DiscoverFilterState): strin
   if (state.yearTo !== null) params.set('yearTo', String(state.yearTo));
   if (state.minRating !== null) params.set('minRating', String(state.minRating));
   if (state.minVotes !== null) params.set('minVotes', String(state.minVotes));
+  if (state.maxVotes !== null) params.set('maxVotes', String(state.maxVotes));
   if (state.runtimeMax !== null) params.set('runtime', String(state.runtimeMax));
   if (state.language) params.set('language', state.language);
   if (state.sort !== 'popularity') params.set('sort', state.sort);
@@ -346,9 +631,15 @@ export function serializeDiscoverFilterParams(state: DiscoverFilterState): strin
 
 /** Serialize the state to the /api/discover/filter query (page always
  *  included). The page-URL key `exclude` maps to the API's
- *  `excludeGenres` (the server's closed-list param name). */
+ *  `excludeGenres` (the server's closed-list param name).
+ *
+ *  P2 preset: the mood/collection key rides along so the server's
+ *  `applied` echo carries the preset id; the expanded fields are sent
+ *  too — the server unions them through the SAME merge implementation,
+ *  so the result is identical either way (idempotent). */
 export function serializeDiscoverFilterApiQuery(state: DiscoverFilterState, page: number): string {
   const params = new URLSearchParams();
+  if (state.preset) params.set(state.preset.kind === 'mood' ? 'mood' : 'collection', state.preset.id);
   if (state.type !== 'all') params.set('type', state.type);
   if (state.genreIds.length) params.set('genres', state.genreIds.join(','));
   if (state.excludeGenreIds.length) params.set('excludeGenres', state.excludeGenreIds.join(','));
@@ -358,6 +649,7 @@ export function serializeDiscoverFilterApiQuery(state: DiscoverFilterState, page
   if (state.yearTo !== null) params.set('yearTo', String(state.yearTo));
   if (state.minRating !== null) params.set('minRating', String(state.minRating));
   if (state.minVotes !== null) params.set('minVotes', String(state.minVotes));
+  if (state.maxVotes !== null) params.set('maxVotes', String(state.maxVotes));
   if (state.runtimeMax !== null) params.set('runtimeMax', String(state.runtimeMax));
   if (state.language) params.set('language', state.language);
   if (state.sort !== 'popularity') params.set('sort', state.sort);
@@ -381,6 +673,7 @@ export function discoverFilterActiveCount(state: DiscoverFilterState): number {
   count += state.yearFrom !== null || state.yearTo !== null ? 1 : 0;
   count += state.minRating !== null ? 1 : 0;
   count += state.minVotes !== null ? 1 : 0;
+  count += state.maxVotes !== null ? 1 : 0;
   count += state.runtimeMax !== null ? 1 : 0;
   count += state.language ? 1 : 0;
   count += state.sort !== 'popularity' ? 1 : 0;
@@ -404,6 +697,7 @@ export type DiscoverFilterChipDimension =
   | { kind: 'year' }
   | { kind: 'rating' }
   | { kind: 'votes' }
+  | { kind: 'votesMax' }
   | { kind: 'runtime' }
   | { kind: 'language' }
   | { kind: 'sort' };
@@ -444,6 +738,9 @@ export function discoverFilterChips(state: DiscoverFilterState): DiscoverFilterC
   }
   if (state.minVotes !== null) {
     chips.push({ key: 'votes', label: `${state.minVotes}+ votes`, tone: 'include', dimension: { kind: 'votes' } });
+  }
+  if (state.maxVotes !== null) {
+    chips.push({ key: 'votesMax', label: `≤ ${state.maxVotes} votes`, tone: 'include', dimension: { kind: 'votesMax' } });
   }
   if (state.runtimeMax !== null) {
     chips.push({ key: 'runtime', label: `≤ ${state.runtimeMax} min`, tone: 'include', dimension: { kind: 'runtime' } });
@@ -486,6 +783,9 @@ export function removeDiscoverFilterChip(state: DiscoverFilterState, chip: Disco
     case 'votes':
       next.minVotes = null;
       break;
+    case 'votesMax':
+      next.maxVotes = null;
+      break;
     case 'runtime':
       next.runtimeMax = null;
       break;
@@ -499,33 +799,3 @@ export function removeDiscoverFilterChip(state: DiscoverFilterState, chip: Disco
   return next;
 }
 
-// ------------------------------------------------------------
-// MOODS — filter bundles for a later phase (NOT wired in P1). Each
-// mood names its genres by id (validated against DISCOVER_GENRES)
-// and its tags by keyword name (compile-time-checked against the
-// shipped tag list — a typo here is a type error, never a bad URL).
-// ------------------------------------------------------------
-export type DiscoverMoodBundle = {
-  key: string;
-  label: string;
-  genreIds: readonly number[];
-  /** Tag keyword NAMES (resolved to ids via DISCOVER_TAG_BY_NAME). */
-  tagNames: readonly DiscoverTagOption['name'][];
-};
-
-const mood = (key: string, label: string, genreIds: readonly number[], tagNames: readonly DiscoverTagOption['name'][]): DiscoverMoodBundle => ({
-  key,
-  label,
-  genreIds,
-  tagNames
-});
-
-export const DISCOVER_MOODS: readonly DiscoverMoodBundle[] = [
-  mood('edge-of-seat', 'Edge of your seat', [53, 80], ['serial killer', 'revenge', 'survival', 'whodunit', 'one-man army']),
-  mood('feel-good', 'Feel-good', [35, 10751], ['coming of age', 'road trip', 'slice of life']),
-  mood('mind-bending', 'Mind-bending', [9648, 878], ['time loop', 'time travel', 'neo-noir', 'whodunit']),
-  mood('chilling', 'Chilling', [27], ['slasher', 'serial killer', 'body horror', 'supernatural', 'zombie']),
-  mood('laugh-out-loud', 'Laugh out loud', [35], ['mockumentary', 'road trip', 'underdog']),
-  mood('epic', 'Epic', [28, 14], ['space opera', 'martial arts', 'one-man army', 'tournament']),
-  mood('cozy', 'Cozy', [10751, 18], ['slice of life', 'school', 'coming of age'])
-];

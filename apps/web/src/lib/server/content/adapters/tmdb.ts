@@ -651,6 +651,9 @@ export type TmdbDiscoverLegFilters = {
   yearTo?: number;
   minRating?: number;
   minVotes?: number;
+  /** Vote CEILING (vote_count.lte) — the Hidden gems window; supported
+   *  on both discover ends (movie + tv). */
+  maxVotes?: number;
   /** Runtime ceiling in minutes — MOVIES ONLY; ignored for series
    *  (TMDB tv discover has no runtime filter). */
   runtimeMax?: number;
@@ -692,7 +695,7 @@ export async function getTmdbDiscoverLeg(filters: TmdbDiscoverLegFilters): Promi
   const today = new Date().toISOString().slice(0, 10);
   const withGenres = isAnimeLeg ? 16 : filters.withGenres;
   const withOriginalLanguage = isAnimeLeg ? 'ja' : filters.withOriginalLanguage;
-  const key = `tmdb:discover-leg:${isAnimeLeg ? 'anime' : type}:${filters.page}:${withGenres ?? ''}:${filters.withoutGenres ?? ''}:${filters.withKeywords ?? ''}:${filters.withoutKeywords ?? ''}:${withOriginalLanguage ?? ''}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${voteCountGte ?? ''}:${type === 'movie' ? filters.runtimeMax ?? '' : ''}:${filters.sort}:${adultExclusion ?? 'no-adult'}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  const key = `tmdb:discover-leg:${isAnimeLeg ? 'anime' : type}:${filters.page}:${withGenres ?? ''}:${filters.withoutGenres ?? ''}:${filters.withKeywords ?? ''}:${filters.withoutKeywords ?? ''}:${withOriginalLanguage ?? ''}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${voteCountGte ?? ''}:${filters.maxVotes ?? ''}:${type === 'movie' ? filters.runtimeMax ?? '' : ''}:${filters.sort}:${adultExclusion ?? 'no-adult'}:${ANIME_EXCLUSION_POLICY_KEY}`;
   const { value, stale } = await getOrSet(key, listPolicy, async () => {
     const path = type === 'movie' ? '/discover/movie' : '/discover/tv';
     const params: Record<string, string | number | boolean | undefined> = {
@@ -706,6 +709,7 @@ export async function getTmdbDiscoverLeg(filters: TmdbDiscoverLegFilters): Promi
       with_original_language: withOriginalLanguage,
       'vote_average.gte': filters.minRating,
       'vote_count.gte': voteCountGte,
+      'vote_count.lte': filters.maxVotes,
       ...(type === 'movie'
         ? {
             'primary_release_date.gte': yearDateFrom,

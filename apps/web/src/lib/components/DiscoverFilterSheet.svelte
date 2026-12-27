@@ -170,11 +170,20 @@
   // ------------------------------------------------------------
   let countAbort: AbortController | undefined;
 
+  // P2: a preset (mood/collection) state serializes to ONLY its preset
+  // key, so the raw serialiser cannot track draft-field edits while a
+  // mood is on. The count signature therefore compares the EXPLICIT
+  // fields (preset stripped) — it reads every dimension (the reactivity
+  // tracking), distinguishes a fresh preset draft from an edited one,
+  // and an unedited preset draft still hits the totalResultsHint reuse.
+  function explicitSignature(state: DiscoverFilterState): string {
+    return serializeDiscoverFilterParams({ ...state, preset: null });
+  }
+
   $effect(() => {
     if (!open) return;
-    // Track every draft dimension (the read below touches them all).
-    const serialized = serializeDiscoverFilterParams(draft);
-    const sameAsApplied = serialized === serializeDiscoverFilterParams(applied);
+    const serialized = explicitSignature(draft);
+    const sameAsApplied = serialized === explicitSignature(applied);
     if (sameAsApplied && totalResultsHint !== null) {
       draftCount = totalResultsHint;
       return;

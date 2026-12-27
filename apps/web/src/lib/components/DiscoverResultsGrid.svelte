@@ -36,6 +36,10 @@
 
   let {
     filter,
+    /** P2 — the active mood/collection header ("Chilling" + blurb).
+     *  Null on a manual filter: the chip-summary line shows instead. */
+    presetTitle = null,
+    presetBlurb = '',
     /** Sort changes bubble up (the page URL is the source of truth). */
     onSortChange = () => {},
     /** The count the grid loaded with — bubbles to the filter sheet
@@ -43,6 +47,8 @@
     onTotalResults = () => {}
   }: {
     filter: DiscoverFilterState;
+    presetTitle?: string | null;
+    presetBlurb?: string;
     onSortChange?: (sort: DiscoverFilterSort) => void;
     onTotalResults?: (total: number) => void;
   } = $props();
@@ -187,6 +193,7 @@
     if (filter.yearFrom !== null || filter.yearTo !== null) parts.push(yearLabel());
     if (filter.minRating !== null) parts.push(`★${filter.minRating}+`);
     if (filter.minVotes !== null) parts.push(`${filter.minVotes}+ votes`);
+    if (filter.maxVotes !== null) parts.push(`≤${filter.maxVotes} votes`);
     if (filter.runtimeMax !== null) parts.push(`≤${filter.runtimeMax}m`);
     if (filter.language) parts.push(filter.language.toUpperCase());
     return parts.slice(0, 6).join(' · ');
@@ -214,7 +221,12 @@
       {:else}
         <h2 class="dgrid-title">{totalResults.toLocaleString('en-US')} titles</h2>
       {/if}
-      {#if summary}
+      {#if presetTitle}
+        <!-- P2 — the mood/collection header: "Chilling — slow-burn
+             horror and thrillers". The expanded chip summary stays in
+             the filter bar's chip row right below. -->
+        <p class="dgrid-preset"><strong>{presetTitle}</strong>{presetBlurb ? ` — ${presetBlurb}` : ''}</p>
+      {:else if summary}
         <p class="dgrid-summary">{summary}</p>
       {/if}
     </div>
@@ -281,6 +293,8 @@
   .dgrid-copy { min-width: 0; }
   .dgrid-title { margin: 0; font-size: 1.02rem; font-weight: 800; letter-spacing: -0.01em; }
   .dgrid-summary { margin: 3px 0 0; font-size: 0.64rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dgrid-preset { margin: 3px 0 0; font-size: 0.74rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dgrid-preset strong { color: var(--color-text); font-weight: 700; }
   .dgrid-sort select {
     appearance: none;
     border: 1px solid var(--color-border-strong);
