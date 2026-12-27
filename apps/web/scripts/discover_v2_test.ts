@@ -192,8 +192,11 @@ const appFooter = await readFile(path.join(repoRoot, 'src/lib/components/AppFoot
   assert.match(discoverSection, /function loadMore/, 'loadMore function exists');
   assert.match(discoverSection, /items = \[\.\.\.items, item\]/, 'Show more APPENDS to existing items');
   assert.doesNotMatch(discoverSection, /items = incoming/, 'Show more does NOT replace');
-  // Show more button only renders when hasNextPage is true.
-  assert.match(discoverSection, /\{#if hasNextPage\}/, 'Show more button gated on hasNextPage');
+  // FINAL POLISH E3: the Show-more card is gone — pagination is the
+  // sentinel auto-append (gated on hasNextPage) + the desktop load-next
+  // arrow (also gated on hasNextPage).
+  assert.match(discoverSection, /\{#if hasNextPage && !loadingMore && !showMoreError\}/, 'load-next arrow gated on hasNextPage');
+  assert.match(discoverSection, /!hasNextPage \|\| showMoreError \|\| items\.length === 0/, 'sentinel auto-append gated on hasNextPage');
 }
 
 // ============================================================================
