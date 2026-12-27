@@ -22,17 +22,14 @@
   // themselves are rendered here (beside the title) from the
   // `typeFilter` / `activeType` / `onTypeChange` props.
   //
-  // MAV-20 Phase C — Show More is an INLINE terminal card at the end of
-  // the horizontal rail (not a separate row underneath). The endcap
-  // occupies one rail column, matches the card geometry, never looks
-  // like a fake poster (no artwork, dashed outline), and turns into the
-  // loading / retry state in place. It disappears when the dataset is
-  // exhausted; a failed load-more keeps the loaded items and surfaces
-  // an inline retry inside the same endcap.
+  // MAV-20 Phase C — Show More was an INLINE terminal card at the end of
+  // the horizontal rail. FINAL POLISH E3 removed the card: the next batch
+  // now appends automatically (IntersectionObserver on the last card /
+  // rail-end sentinel), loading appends skeleton cards, a failed load
+  // surfaces a slim inline retry ROW below the rail (never a full card),
+  // and desktop gets a right-arrow load-next button on the rail edge.
+  // The fetch, dedupe and exclude contract are the SAME loadMore() path.
   //
-  // The "Show more" card appends the next batch; the existing items
-  // remain. No full-page reload, no scroll reset — appending grid
-  // columns to the right keeps the user's horizontal position stable.
   // The fetch goes through the cached /api/discover/rail endpoint.
   //
   // For anime sections (popular-anime / top-rated-anime variants, and
@@ -42,7 +39,7 @@
   // Anime Explorer offers no language row).
 
   import { onMount } from 'svelte';
-  import { ArrowRight, ChevronLeft, ChevronRight, LoaderCircle, Plus, RotateCw } from 'lucide-svelte';
+  import { ArrowRight, ChevronLeft, ChevronRight, RotateCw } from 'lucide-svelte';
   import type { MediaItem } from '$data/content';
   import MediaCard from '$components/MediaCard.svelte';
   // P4 — the feedback loop: not-interested ids ride the rail endpoint's
@@ -474,12 +471,16 @@
     // a newer language-switch first-load.
     loadingMore = true;
     showMoreError = ''; // Phase 2-L: clear any previous Show-more error.
-    // TV-UX pass 3 (bug 8c): the boundary the append must hand TV focus to
-    // (the endcap button disables while loading and drops DOM focus — the
-    // handoff below restores it onto the first NEW card). The handoff is
-    // USER-INITIATED ONLY: the row-fill driver also calls loadMore() in the
-    // background, and that must never steal focus from wherever the user is.
-    const tvFocusHandoff = IS_WGT_BUILD && Boolean(railEl && railEl.querySelector('.show-more-card') === document.activeElement);
+    // TV-UX pass 3 (bug 8c, widget build only): the append must hand TV
+    // focus to the first NEWLY-ADDED card when the user navigated to the
+    // END of the rail (the focused element IS the last card — the final
+    // polish removed the old Show-more endcap, so the end-of-rail signal
+    // is the last card itself). The handoff is USER-INITIATED ONLY: the
+    // sentinel + row-fill drivers also call loadMore() in the background
+    // and must never steal focus from wherever the user is.
+    const cardsNow = railEl?.querySelectorAll<HTMLElement>('.mc-wrap .mc-card-link');
+    const lastCardNow = cardsNow && cardsNow.length > 0 ? cardsNow[cardsNow.length - 1] : undefined;
+    const tvFocusHandoff = IS_WGT_BUILD && Boolean(lastCardNow && document.activeElement === lastCardNow);
     const tvFocusBoundary = items.length;
     try {
       const nextPage = currentPage + 1;
@@ -586,6 +587,59 @@
     // the selection; no local state to migrate (nothing can leak).
     onTypeChange?.(next);
   }
+
+  // ============================================================
+  // FINAL POLISH E3 — PAGINATION replaces the "Show more" card.
+  //
+  // The inline endcap card is GONE. The next batch appends through the
+  // SAME loadMore() pipeline (same endpoint, same exclude/dedupe
+  // contract) triggered two ways:
+  //   1. ALL PLATFORMS — when the rail is scrolled to its end: an
+  //      IntersectionObserver on the LAST CARD (the sentinel-after-the-
+  //      last-card sentinel: observing the card avoids an extra grid
+  //      column in the fixed-pitch rail) fires loadMore() when the end
+  //      of the loaded list approaches the scrollport edge. Re-armed on
+  //      every item-set change (the observed card moves as batches
+  //      append); a concurrent loadMore() call is guarded by the
+  //      loadingMore flag; failure surfaces the inline retry row.
+  //   2. DESKTOP — a right-arrow button on the rail edge (only while
+  //      more pages exist) that loads the next batch AND scrolls to
+  //      reveal it.
+  // loading → skeleton cards appended in the rail; error → a slim
+  // inline retry ROW below the rail (never a full card); the loaded
+  // items are never discarded.
+  // ============================================================
+  async function loadNextBatch(): Promise<void> {
+    await loadMore();
+    if (!railEl) return;
+    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    railEl.scrollTo({ left: railEl.scrollWidth, behavior: reduced ? 'auto' : 'smooth' });
+  }
+
+  let sentinelObserver: IntersectionObserver | undefined;
+  $effect(() => {
+    sentinelObserver?.disconnect();
+    void items.length; // re-arm on every append (the observed card moves)
+    if (!railEl || !hasNextPage || showMoreError || items.length === 0) {
+      sentinelObserver = undefined;
+      return;
+    }
+    const cards = railEl.querySelectorAll<HTMLElement>(':scope > .mc-wrap');
+    const lastCard = cards.length > 0 ? cards[cards.length - 1] : undefined;
+    if (!lastCard) {
+      sentinelObserver = undefined;
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+      },
+      { root: railEl, rootMargin: '0px 240px' }
+    );
+    observer.observe(lastCard);
+    sentinelObserver = observer;
+    return () => observer.disconnect();
+  });
 
   onMount(() => {
     mounted = true;
@@ -769,6 +823,19 @@
         >
           <ChevronRight size={18} />
         </button>
+        {#if hasNextPage && !loadingMore && !showMoreError}
+          <!-- FINAL POLISH E3 — desktop load-next arrow on the rail edge
+               (hidden on ≤640px phones where swipe + the auto-append own
+               pagination). Loads the next batch and scrolls to it. -->
+          <button
+            type="button"
+            class="rail-nav rail-load-next"
+            aria-label={`Load more ${title}`}
+            onclick={loadNextBatch}
+          >
+            <ArrowRight size={18} />
+          </button>
+        {/if}
         <div
           class="rail"
           bind:this={railEl}
@@ -777,36 +844,24 @@
           {#each visibleItems as item (item.type + ':' + item.id)}
             <MediaCard {item} feedback onFeedback={(entry) => openCardActions(entry)} />
           {/each}
-          {#if hasNextPage}
-            <div class="rail-endcap">
-              <button
-                class="show-more-card"
-                class:retry={Boolean(showMoreError)}
-                type="button"
-                onclick={loadMore}
-                disabled={loadingMore}
-                aria-label={showMoreError ? `Retry loading more ${title}` : `Show more ${title}`}
-              >
-                {#if loadingMore}
-                  <LoaderCircle size={18} aria-hidden="true" />
-                  <span>Loading…</span>
-                {:else if showMoreError}
-                  <RotateCw size={18} aria-hidden="true" />
-                  <span>Retry</span>
-                {:else}
-                  <Plus size={18} aria-hidden="true" />
-                  <span>Show more</span>
-                {/if}
-              </button>
-              <!-- Phase 2-L: Show-more failure preserves the existing rail AND
-                   surfaces the error inside the same endcap. The rail is NOT
-                   replaced. -->
-              {#if showMoreError}
-                <p class="show-more-error" role="alert">{showMoreError}</p>
-              {/if}
-            </div>
+          {#if loadingMore}
+            <!-- E3: loading appends skeleton cards in place (same card
+                 geometry — never a full interactive card). -->
+            {#each Array(4) as _, i (i)}<SkeletonCard />{/each}
           {/if}
         </div>
+        {#if showMoreError}
+          <!-- E3 + Phase 2-L: the failure surfaces as a slim inline retry
+               ROW below the rail (never a full card). The loaded items
+               are preserved — retry resumes the same pagination. -->
+          <div class="rail-retry-row" role="alert">
+            <span class="rail-retry-msg">{showMoreError}</span>
+            <button class="rail-retry-btn" type="button" onclick={loadMore} aria-label={`Retry loading more ${title}`}>
+              <RotateCw size={13} aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          </div>
+        {/if}
       </div>
     {/if}
   </div>
@@ -927,42 +982,37 @@
   .rail-nav-prev { left: 6px; }
   .rail-nav-next { right: 6px; }
 
-  /* MAV-20 Phase C — the inline terminal Show More card. Occupies one
-     rail column (same grid geometry as the cards — no distortion), but
-     is deliberately NOT poster-shaped: a dashed-outline glass panel
-     with a centered icon + label. It stretches to the row height so it
-     fits the rail's card geometry at every breakpoint. */
-  .rail-endcap {
-    display: flex; flex-direction: column; gap: 6px;
-    min-width: 0;
+  /* FINAL POLISH E3 — the desktop load-next arrow sits ADJACENT to the
+     scroll arrow (never overlapping it) and only renders while more
+     pages exist. Hidden on ≤640px phones with the other arrows. */
+  .rail-load-next { right: 52px; }
+
+  /* FINAL POLISH E3 — the inline retry ROW below the rail (the old
+     Show-more endcap card is gone). Slim, non-card, preserves the
+     loaded items. */
+  .rail-retry-row {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    margin-top: 4px;
+    color: var(--color-text-muted, #9da3a8);
+    font-size: .66rem;
   }
-  .show-more-card {
-    flex: 1;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-    padding: 12px;
-    border: 1px dashed rgba(255, 255, 255, .2);
-    border-radius: 14px;
-    color: var(--ink, #f5f5f5);
-    background: rgba(255, 255, 255, .03);
+  .rail-retry-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rail-retry-btn {
+    flex: none;
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 12px;
+    border: 1px solid var(--color-border-strong, rgba(255, 255, 255, .18));
+    border-radius: 999px;
+    background: var(--color-primary-soft, rgba(255, 255, 255, .08));
+    color: var(--color-text, #f5f5f5);
     font: inherit;
-    font-size: .7rem; font-weight: 700;
+    font-size: .66rem; font-weight: 700;
     cursor: pointer;
     transition: background 180ms ease, border-color 180ms ease;
   }
-  .show-more-card:hover:not(:disabled) { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .38); }
-  .show-more-card:focus-visible { outline: 2px solid var(--color-focus, #f5f5f5); outline-offset: 2px; }
-  .show-more-card:disabled { opacity: .55; cursor: not-allowed; }
-  .show-more-card :global(svg) { animation: spin 1s linear infinite; }
-  /* Failure state: the SAME endcap becomes the retry card in place —
-     the loaded items are never discarded. */
-  .show-more-card.retry { border-style: solid; border-color: rgba(255, 176, 32, .45); color: #ffb020; background: rgba(255, 176, 32, .06); }
-  .show-more-card.retry:hover:not(:disabled) { background: rgba(255, 176, 32, .14); border-color: rgba(255, 176, 32, .65); }
-  .show-more-error {
-    margin: 0;
-    color: #ffb020;
-    font-size: .62rem; font-weight: 600; line-height: 1.35;
-    text-align: center;
-  }
+  .rail-retry-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .3); }
+  .rail-retry-btn:focus-visible { outline: 2px solid var(--color-focus, #f5f5f5); outline-offset: 2px; }
+  .rail-retry-btn :global(svg) { animation: spin 1s linear infinite; }
 
   .section-error, .section-empty {
     display: grid; place-items: center; gap: 8px;
@@ -997,14 +1047,15 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 640px) {
-    .discover-section { margin-top: 28px; }
+    .discover-section { margin-top: 26px; }
     .section-head { gap: 8px; }
     .section-title { font-size: 1.05rem; }
     .rail { grid-auto-columns: 40vw; gap: 10px; }
     .section-head-right { gap: 6px; }
     /* MAV-25 WS1 — hide the navigation arrows on phones: native
        horizontal swipe is the primary interaction and the existing
-       mobile design is preserved unchanged. */
+       mobile design is preserved unchanged. The E3 load-next arrow
+       hides with them (the sentinel auto-append owns pagination). */
     .rail-nav { display: none; }
     /* Compact chips on mobile — the header stays tight. */
     .section-head-left { gap: 8px; }
@@ -1017,8 +1068,8 @@
     .rail-nav { width: 44px; height: 64px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .show-more-card :global(svg) { animation: none; }
-    .type-chip, .show-more-card { transition: none; }
+    .rail-retry-btn :global(svg) { animation: none; }
+    .type-chip, .rail-retry-btn { transition: none; }
     /* MAV-25 WS1 — reduced motion: the arrows never animate. */
     .rail-nav { transition: none; }
   }

@@ -44,7 +44,7 @@
   //   - Adult catalog data is never persisted browser-side; component state
   //     dies with the section.
   import { onMount } from 'svelte';
-  import { ChevronLeft, ChevronRight, LoaderCircle, Plus, RotateCw } from 'lucide-svelte';
+  import { ChevronLeft, ChevronRight, RotateCw } from 'lucide-svelte';
   import type { MediaItem } from '$data/content';
   import MediaCard from '$components/MediaCard.svelte';
   import DiscoverDropdown from '$components/DiscoverDropdown.svelte';
@@ -271,8 +271,13 @@
     showMoreError = ''; // Phase 2-L: clear any previous Show-more error.
     // TV-UX pass 4 (bug 1c, widget build only): USER-INITIATED handoff only —
     // the row-fill driver also calls loadMore() in the background and must
-    // never steal focus. Production never evaluates this branch.
-    const tvFocusHandoff = IS_WGT_BUILD && Boolean(railEl && railEl.querySelector('.show-more-card') === document.activeElement);
+    // never steal focus. FINAL POLISH E3 removed the Show-more endcap, so
+    // the end-of-rail signal is the LAST CARD holding focus; the handoff
+    // moves focus into the first NEWLY-ADDED card. Production never
+    // evaluates this branch.
+    const cardsNow = railEl?.querySelectorAll<HTMLElement>('.mc-wrap .mc-card-link');
+    const lastCardNow = cardsNow && cardsNow.length > 0 ? cardsNow[cardsNow.length - 1] : undefined;
+    const tvFocusHandoff = IS_WGT_BUILD && Boolean(lastCardNow && document.activeElement === lastCardNow);
     const tvFocusBoundary = items.length;
     try {
       const nextPage = currentPage + 1;
@@ -343,6 +348,45 @@
     fillToken += 1;
     void loadFirst();
   }
+
+  // ============================================================
+  // FINAL POLISH E3 — PAGINATION replaces the "Show more" card (the
+  // SAME contract as DiscoverSection): the next batch appends through
+  // the SAME loadMore() pipeline when the rail is scrolled to its end
+  // (IntersectionObserver on the last card), loading appends skeleton
+  // cards, a failure surfaces the slim inline retry ROW below the rail.
+  // ============================================================
+  async function loadNextBatch(): Promise<void> {
+    await loadMore();
+    if (!railEl) return;
+    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    railEl.scrollTo({ left: railEl.scrollWidth, behavior: reduced ? 'auto' : 'smooth' });
+  }
+
+  let sentinelObserver: IntersectionObserver | undefined;
+  $effect(() => {
+    sentinelObserver?.disconnect();
+    void items.length; // re-arm on every append (the observed card moves)
+    if (!railEl || !hasNextPage || showMoreError || items.length === 0) {
+      sentinelObserver = undefined;
+      return;
+    }
+    const cards = railEl.querySelectorAll<HTMLElement>(':scope > .mc-wrap');
+    const lastCard = cards.length > 0 ? cards[cards.length - 1] : undefined;
+    if (!lastCard) {
+      sentinelObserver = undefined;
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+      },
+      { root: railEl, rootMargin: '0px 240px' }
+    );
+    observer.observe(lastCard);
+    sentinelObserver = observer;
+    return () => observer.disconnect();
+  });
 
   let mounted = false;
 
@@ -442,10 +486,11 @@
           <span>No titles available right now.</span>
         </div>
       {:else}
-        <!-- MAV-20 Phase C — the rail itself, with the Show More control as
-             an INLINE terminal item at the end of the horizontal list (not
-             a separate row underneath) — the same endcap pattern as
-             DiscoverSection. Appending new grid columns to the right keeps
+        <!-- MAV-20 Phase C / FINAL POLISH E3 — the rail paginates WITHOUT
+             a Show-more card: the next batch auto-appends when the rail
+             is scrolled to its end (sentinel observer), loading appends
+             skeleton cards, and a failure renders the slim retry ROW
+             below the rail. Appending grid columns to the right keeps
              the user's horizontal scroll position stable. -->
         <!-- MAV-25 WS1 — the same shared navigation arrows as
              DiscoverSection (visible ≥641px, disabled at the scroll
@@ -469,6 +514,17 @@
           >
             <ChevronRight size={18} />
           </button>
+          {#if hasNextPage && !loadingMore && !showMoreError}
+            <!-- FINAL POLISH E3 — desktop load-next arrow on the rail edge. -->
+            <button
+              type="button"
+              class="rail-nav rail-load-next"
+              aria-label={`Load more ${title}`}
+              onclick={loadNextBatch}
+            >
+              <ChevronRight size={18} />
+            </button>
+          {/if}
           <div
             class="rail"
             bind:this={railEl}
@@ -477,36 +533,23 @@
             {#each items as item (item.type + ':' + item.id)}
               <MediaCard {item} />
             {/each}
-            {#if hasNextPage}
-              <div class="rail-endcap">
-                <button
-                  class="show-more-card"
-                  class:retry={Boolean(showMoreError)}
-                  type="button"
-                  onclick={loadMore}
-                  disabled={loadingMore}
-                  aria-label={showMoreError ? `Retry loading more ${title}` : `Show more ${title}`}
-                >
-                  {#if loadingMore}
-                    <LoaderCircle size={18} aria-hidden="true" />
-                    <span>Loading…</span>
-                  {:else if showMoreError}
-                    <RotateCw size={18} aria-hidden="true" />
-                    <span>Retry</span>
-                  {:else}
-                    <Plus size={18} aria-hidden="true" />
-                    <span>Show more</span>
-                  {/if}
-                </button>
-                <!-- Phase 2-L: Show-more failure preserves the existing rail AND
-                     surfaces the error inside the same endcap. The rail is NOT
-                     replaced. -->
-                {#if showMoreError}
-                  <p class="show-more-error" role="alert">{showMoreError}</p>
-                {/if}
-              </div>
+            {#if loadingMore}
+              <!-- E3: loading appends skeleton cards in place. -->
+              {#each Array(4) as _, i (i)}<SkeletonCard />{/each}
             {/if}
           </div>
+          {#if showMoreError}
+            <!-- E3 + Phase 2-L: the failure surfaces as a slim inline retry
+                 ROW below the rail (never a full card). The loaded items
+                 are preserved — retry resumes the same pagination. -->
+            <div class="rail-retry-row" role="alert">
+              <span class="rail-retry-msg">{showMoreError}</span>
+              <button class="rail-retry-btn" type="button" onclick={loadMore} aria-label={`Retry loading more ${title}`}>
+                <RotateCw size={13} aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
@@ -595,70 +638,65 @@
   .rail-nav-prev { left: 6px; }
   .rail-nav-next { right: 6px; }
 
+  /* FINAL POLISH E3 — the desktop load-next arrow (adjacent to the
+     scroll arrow; only while more pages exist; hidden on phones). */
+  .rail-load-next { right: 52px; }
+
+  /* FINAL POLISH E3 — the inline retry ROW below the rail (the old
+     Show-more endcap card is gone). */
+  .rail-retry-row {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    margin-top: 4px;
+    color: var(--color-text-muted, #9da3a8);
+    font-size: .66rem;
+  }
+  .rail-retry-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rail-retry-btn {
+    flex: none;
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 12px;
+    border: 1px solid var(--color-border-strong, rgba(255, 255, 255, .18));
+    border-radius: 999px;
+    background: var(--color-primary-soft, rgba(255, 255, 255, .08));
+    color: var(--color-text, #f5f5f5);
+    font: inherit;
+    font-size: .66rem; font-weight: 700;
+    cursor: pointer;
+    transition: background 180ms ease, border-color 180ms ease;
+  }
+  .rail-retry-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .3); }
+  .rail-retry-btn:focus-visible { outline: 2px solid var(--color-focus, #f5f5f5); outline-offset: 2px; }
+  .rail-retry-btn :global(svg) { animation: spin 1s linear infinite; }
+
   .section-error, .section-empty {
     display: grid; place-items: center; gap: 8px;
     min-height: 120px;
     color: var(--muted, #777);
     font-size: .74rem;
   }
-  .section-error { color: #ffb020; flex-direction: column; gap: 12px; }
+  .section-error { color: var(--color-text-muted, #777); flex-direction: column; gap: 12px; }
   /* Phase 2-L: retry button — same visual language as Show-more. */
   .retry-btn {
     display: inline-flex; align-items: center; gap: 6px;
     min-height: 34px;
     padding: 0 16px;
-    border: 1px solid rgba(255,176,32,.4);
+    border: 1px solid var(--color-border-strong, rgba(255, 255, 255, .18));
     border-radius: 999px;
-    color: #ffb020;
-    background: rgba(255,176,32,.08);
+    color: var(--color-text, #f5f5f5);
+    background: var(--color-primary-soft, rgba(255, 255, 255, .08));
     font: inherit;
     font-size: .7rem; font-weight: 700;
     cursor: pointer;
     transition: background 180ms ease, border-color 180ms ease;
   }
-  .retry-btn:hover:not(:disabled) { background: rgba(255,176,32,.16); border-color: rgba(255,176,32,.6); }
-  .retry-btn:focus-visible { outline: 2px solid #ffb020; outline-offset: 1px; }
+  .retry-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .3); }
+  .retry-btn:focus-visible { outline: 2px solid var(--color-focus, #f5f5f5); outline-offset: 1px; }
   .retry-btn:disabled { opacity: .5; cursor: not-allowed; }
   .retry-btn :global(svg) { animation: spin 1s linear infinite; }
-  /* Phase 2-L: Show-more error — preserved rail + inline retry inside
-     the endcap. */
-  .show-more-error {
-    margin: 0;
-    color: #ffb020;
-    font-size: .62rem; font-weight: 600; line-height: 1.35;
-    text-align: center;
-  }
   /* Phase 2-H: skeleton rail uses the same grid as the populated rail so
      the section height is stable from first paint. */
   .skeleton-rail { min-height: 0; }
   @keyframes spin { to { transform: rotate(360deg); } }
-
-  /* MAV-20 Phase C — the inline terminal Show More card (the same endcap
-     pattern as DiscoverSection: one rail column, dashed glass panel,
-     stretches to the row height, never looks like a poster). */
-  .rail-endcap {
-    display: flex; flex-direction: column; gap: 6px;
-    min-width: 0;
-  }
-  .show-more-card {
-    flex: 1;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-    padding: 12px;
-    border: 1px dashed rgba(255, 255, 255, .2);
-    border-radius: 14px;
-    color: var(--ink, #f5f5f5);
-    background: rgba(255, 255, 255, .03);
-    font: inherit;
-    font-size: .7rem; font-weight: 700;
-    cursor: pointer;
-    transition: background 180ms ease, border-color 180ms ease;
-  }
-  .show-more-card:hover:not(:disabled) { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .38); }
-  .show-more-card:focus-visible { outline: 2px solid var(--color-focus, #f5f5f5); outline-offset: 2px; }
-  .show-more-card:disabled { opacity: .55; cursor: not-allowed; }
-  .show-more-card :global(svg) { animation: spin 1s linear infinite; }
-  .show-more-card.retry { border-style: solid; border-color: rgba(255, 176, 32, .45); color: #ffb020; background: rgba(255, 176, 32, .06); }
-  .show-more-card.retry:hover:not(:disabled) { background: rgba(255, 176, 32, .14); border-color: rgba(255, 176, 32, .65); }
 
   @media (max-width: 640px) {
     .adult-discover-section { margin-top: 28px; }
@@ -681,8 +719,8 @@
     .rail-nav { width: 44px; height: 64px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .show-more-card :global(svg) { animation: none; }
-    .show-more-card { transition: none; }
+    .rail-retry-btn :global(svg) { animation: none; }
+    .rail-retry-btn { transition: none; }
     .rail-nav { transition: none; }
   }
 </style>

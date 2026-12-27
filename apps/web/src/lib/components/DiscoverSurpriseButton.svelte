@@ -2,7 +2,7 @@
   // ============================================================
   // MAVERO — Discover redesign P4: SURPRISE ME.
   //
-  // The amber floating pill above the bottom nav (bottom-LEFT — the
+  // The floating pill above the bottom nav (bottom-LEFT — the
   // ScrollToTop FAB owns the bottom-right). Tap → ONE random title:
   //
   //   1. a filter / mood / collection / vibe is active → the SAME
@@ -18,11 +18,21 @@
   // again client-side. A miss ("nothing found") is a small toast —
   // never an error page. The button is a normal <button> (keyboard /
   // desktop fine) and shows a brief spinner while resolving.
+  //
+  // FINAL POLISH E4 — the pick opens a COMPACT BOTTOM SHEET instead of
+  // navigating: backdrop · poster thumbnail · title · release year ·
+  // genres · short overview · big [▶ Play] (the watch page) · a corner
+  // "Full details" (the detail page) · close (✕ + backdrop tap +
+  // swipe-down on the handle). The page NEVER navigates automatically —
+  // the user stays in control of the surprise. The not-interested guard
+  // and the resolving spinner are unchanged.
   // ============================================================
-  import { goto } from '$app/navigation';
-  import { Dices, LoaderCircle } from 'lucide-svelte';
+  import { tick } from 'svelte';
+  import { page } from '$app/state';
+  import { Dices, LoaderCircle, Play, X } from 'lucide-svelte';
   import type { MediaItem } from '$data/content';
-  import { detailHref as detailPath } from '$lib/shared/routes';
+  import { detailHref as detailPath, watchHref as watchPath } from '$lib/shared/routes';
+  import { appendReturnTo } from '$lib/shared/navigation';
   import { haptic } from '$lib/client/haptics';
   import { showToast } from '$lib/client/toast.svelte';
   import { canonicalDiscoverId, getNotInterestedIds } from '$lib/shared/discover-feedback.svelte';
@@ -43,6 +53,8 @@
   } = $props();
 
   let resolving = $state(false);
+  /** The drawn title — non-null opens the compact bottom sheet. */
+  let picked = $state<MediaItem | null>(null);
 
   /** TMDB's own hard cap on discover pagination. */
   const MAX_PAGE = 500;
@@ -85,8 +97,8 @@
     if (!first || first.items.length === 0 || first.totalPages <= 0) return null;
     const maxPage = Math.min(first.totalPages, MAX_PAGE);
     const target = 1 + Math.floor(Math.random() * maxPage);
-    const page = target === 1 ? first : await fetchPage(baseQuery, target);
-    const pick = page ? randomVisible(page.items) : null;
+    const sheet = target === 1 ? first : await fetchPage(baseQuery, target);
+    const pick = sheet ? randomVisible(sheet.items) : null;
     if (pick) return pick;
     // One honest retry: a different random page (when one exists).
     if (maxPage > 1) {
@@ -125,12 +137,83 @@
         return;
       }
       haptic('success');
-      await goto(detailPath(pick.id, pick.type, pick.isAnime, pick.animeFormat));
+      // E4: NO automatic navigation — the pick opens the compact sheet
+      // and the user chooses [▶ Play] or [Full details].
+      picked = pick;
     } finally {
       resolving = false;
     }
   }
+
+  // ------------------------------------------------------------
+  // Sheet lifecycle: focus in, body scroll lock, Escape to close.
+  // Every programmatic focus uses preventScroll — a fixed overlay must
+  // never scroll the page (the same contract as the card action sheet).
+  // ------------------------------------------------------------
+  let sheetEl = $state<HTMLDivElement>();
+  let previouslyFocused: HTMLElement | null = null;
+
+  const origin = $derived(`${page.url.pathname}${page.url.search}${page.url.hash}`);
+
+  function closeSheet() {
+    picked = null;
+  }
+
+  $effect(() => {
+    if (picked) {
+      previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      document.body.style.overflow = 'hidden';
+      void tick().then(() => sheetEl?.focus({ preventScroll: true }));
+    } else {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
+      previouslyFocused = null;
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  });
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (!picked) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSheet();
+    }
+  }
+
+  // ------------------------------------------------------------
+  // Swipe-down dismiss (the handle zone — the same contract as the
+  // filter sheet's grip).
+  // ------------------------------------------------------------
+  const SWIPE_CLOSE_THRESHOLD = 80;
+  let dragging = $state(false);
+  let dragY = $state(0);
+  let dragStartY = 0;
+
+  function onHandlePointerDown(event: PointerEvent) {
+    if (!picked) return;
+    dragging = true;
+    dragStartY = event.clientY;
+    dragY = 0;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  }
+  function onHandlePointerMove(event: PointerEvent) {
+    if (!dragging) return;
+    dragY = Math.max(0, event.clientY - dragStartY);
+  }
+  function onHandlePointerUp() {
+    if (!dragging) return;
+    dragging = false;
+    if (dragY > SWIPE_CLOSE_THRESHOLD) {
+      haptic();
+      closeSheet();
+    }
+    dragY = 0;
+  }
 </script>
+
+<svelte:window onkeydown={handleKeydown} />
 
 <button
   class="surprise-pill"
@@ -148,11 +231,78 @@
   {/if}
 </button>
 
+{#if picked}
+  <!-- E4 — the compact surprise sheet: the pick is PRESENTED, never
+       auto-opened. Backdrop tap / ✕ / swipe-down / Escape all close. -->
+  <div class="ss-layer" role="presentation">
+    <button class="ss-backdrop" aria-label="Close surprise" onclick={closeSheet}></button>
+    <div
+      class="ss-sheet"
+      bind:this={sheetEl}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Surprise: ${picked.title}`}
+      tabindex="-1"
+      style={dragging ? `transform: translateY(${dragY}px); transition: none;` : ''}
+    >
+      <div
+        class="ss-grip"
+        onpointerdown={onHandlePointerDown}
+        onpointermove={onHandlePointerMove}
+        onpointerup={onHandlePointerUp}
+        onpointercancel={onHandlePointerUp}
+        aria-hidden="true"
+      >
+        <span class="ss-handle"></span>
+      </div>
+      <button class="ss-close" type="button" onclick={closeSheet} aria-label="Close">
+        <X size={15} />
+      </button>
+
+      <div class="ss-body">
+        {#if picked.poster}
+          <img class="ss-poster" src={picked.posterSmall || picked.poster} alt="" loading="lazy" width="92" height="138" />
+        {:else}
+          <div class="ss-poster ss-poster-fallback" aria-hidden="true"><Dices size={22} /></div>
+        {/if}
+        <div class="ss-copy">
+          <div class="ss-kicker">{picked.type === 'movie' ? 'Movie' : picked.type === 'series' ? 'Series' : 'Anime'}</div>
+          <h2 class="ss-title">{picked.title}</h2>
+          <div class="ss-meta">
+            {#if picked.year > 0}<span>{picked.year}</span>{/if}
+            {#if picked.rating > 0}<span>★ {picked.rating.toFixed(1)}</span>{/if}
+          </div>
+          {#if picked.genres?.length}
+            <div class="ss-genres">{picked.genres.slice(0, 3).join(' · ')}</div>
+          {/if}
+        </div>
+      </div>
+
+      {#if picked.description?.trim()}
+        <p class="ss-overview">{picked.description.trim()}</p>
+      {/if}
+
+      <div class="ss-actions">
+        <a
+          class="ss-play"
+          href={appendReturnTo(watchPath(picked.id, picked.type, picked.isAnime, picked.animeFormat), origin)}
+        >
+          <Play size={15} fill="currentColor" strokeWidth={0} aria-hidden="true" />
+          <span>Play</span>
+        </a>
+        <a
+          class="ss-details"
+          href={appendReturnTo(detailPath(picked.id, picked.type, picked.isAnime, picked.animeFormat), origin)}
+        >Full details</a>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
-  /* Floating amber pill — the mockup's "Surprise me". Bottom-LEFT so it
-     never collides with the ScrollToTop FAB (bottom-right, same lane).
-     LT-19-safe: edge-anchored (left + margin), never a centering
-     transform. */
+  /* Floating pill — bottom-LEFT so it never collides with the
+     ScrollToTop FAB (bottom-right, same lane). LT-19-safe:
+     edge-anchored (left + margin), never a centering transform. */
   .surprise-pill {
     position: fixed;
     left: clamp(14px, 4vw, 24px);
@@ -162,12 +312,12 @@
     z-index: 45;
     display: inline-flex; align-items: center; gap: 7px;
     padding: 11px 18px;
-    border: 1px solid rgba(5, 7, 8, .25);
+    border: 1px solid var(--color-primary-border);
     border-radius: 999px;
-    background: var(--color-warning);
+    background: var(--color-primary);
     color: #050708;
     font-size: .76rem; font-weight: 800; letter-spacing: .01em;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .06);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .45), var(--glow-primary);
     cursor: pointer;
     animation: surprise-in 220ms var(--ease-out);
     transition: transform var(--motion-fast) var(--ease-out), filter var(--motion-fast) var(--ease-out);
@@ -180,6 +330,114 @@
      (class passes through) — a :global selector so the scoped CSS
      applies to it (and svelte-check never flags it unused). */
   .surprise-pill :global(.surprise-spin) { animation: surprise-spin 900ms linear infinite; }
+
+  /* E4 — the compact bottom sheet (the same sheet language as the card
+     action sheet: fixed layer, blurred backdrop, raised surface). */
+  .ss-layer { position: fixed; inset: 0; z-index: 90; }
+  .ss-backdrop {
+    position: absolute; inset: 0; border: 0; padding: 0;
+    background: rgba(5, 7, 8, .6); backdrop-filter: blur(3px); cursor: default;
+  }
+  .ss-sheet {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    margin: 0 auto;
+    width: min(100%, 460px);
+    padding: 6px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    border: 1px solid var(--color-border-strong);
+    border-radius: 18px 18px 0 0;
+    background: var(--color-surface-raised);
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, .5);
+    transform: translateY(0);
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    outline: none;
+  }
+  .ss-grip {
+    display: grid; place-items: center;
+    padding: 6px 0 8px;
+    cursor: grab;
+    touch-action: none;
+  }
+  .ss-grip:active { cursor: grabbing; }
+  .ss-handle {
+    width: 40px; height: 4px;
+    border-radius: 999px; background: var(--color-border-strong);
+  }
+  .ss-close {
+    position: absolute; top: 10px; right: 12px;
+    display: grid; place-items: center;
+    width: 30px; height: 30px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-surface-elevated);
+    color: var(--color-text-muted);
+    cursor: pointer;
+  }
+  .ss-close:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .ss-body { display: flex; gap: 12px; align-items: flex-start; padding: 2px 2px 0; }
+  .ss-poster {
+    flex: 0 0 auto;
+    width: 92px; height: 138px; object-fit: cover;
+    border-radius: 10px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface-elevated);
+  }
+  .ss-poster-fallback { display: grid; place-items: center; color: var(--color-text-deep); }
+  .ss-copy { min-width: 0; padding-right: 34px; }
+  .ss-kicker {
+    font-size: .56rem; font-weight: 800; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--color-text-deep);
+  }
+  .ss-title {
+    margin: 3px 0 0;
+    font-size: 1rem; font-weight: 800; letter-spacing: -.01em;
+    color: var(--color-text);
+  }
+  .ss-meta {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin-top: 5px;
+    font-size: .7rem; font-weight: 600;
+    color: var(--color-text-muted);
+  }
+  .ss-genres {
+    margin-top: 4px;
+    font-size: .64rem; font-weight: 600;
+    color: var(--color-text-muted);
+  }
+  .ss-overview {
+    margin: 10px 2px 0;
+    font-size: .72rem; line-height: 1.5;
+    color: var(--color-text-muted);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+  }
+  .ss-actions {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 14px;
+  }
+  .ss-play {
+    flex: 1 1 auto;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 11px 18px;
+    border-radius: 999px;
+    background: var(--color-primary);
+    color: #050708;
+    font-size: .82rem; font-weight: 800; text-decoration: none;
+    box-shadow: 0 4px 20px rgba(255, 255, 255, .22), var(--glow-primary);
+    transition: transform var(--motion-fast) var(--ease-out), filter var(--motion-fast) var(--ease-out);
+  }
+  .ss-play:hover { transform: translateY(-1px); filter: brightness(1.06); }
+  .ss-play:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+  .ss-details {
+    flex: none;
+    display: inline-flex; align-items: center;
+    padding: 11px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-primary-soft);
+    color: var(--color-text);
+    font-size: .74rem; font-weight: 700; text-decoration: none;
+  }
+  .ss-details:hover { border-color: var(--color-primary-border); box-shadow: var(--glow-primary); }
+  .ss-details:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
   /* Desktop: no bottom nav — sit at the corner height. */
   @media (min-width: 641px) {
@@ -197,5 +455,6 @@
   @media (prefers-reduced-motion: reduce) {
     .surprise-pill { animation: none; transition: none; }
     .surprise-pill :global(.surprise-spin) { animation: none; }
+    .ss-sheet { transition: none; }
   }
 </style>

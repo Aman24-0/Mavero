@@ -79,9 +79,12 @@
       draftCount = totalResultsHint;
       previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       document.body.style.overflow = 'hidden';
-      requestAnimationFrame(() => closeBtn?.focus());
+      requestAnimationFrame(() => closeBtn?.focus({ preventScroll: true }));
     } else {
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+      // preventScroll: restoring focus to the control that opened the
+      // sheet must never scroll the page (same contract as the card
+      // action sheet — the overlay is fixed, the page must not move).
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
       previouslyFocused = null;
       document.body.style.overflow = '';
     }
@@ -375,7 +378,7 @@
 
       <!-- Language / industry -->
       <section class="dfsheet-group" aria-label="Language">
-        <div class="dfsheet-lab"><span>Language / industry</span><em>{draft.type === 'anime' ? 'anime is Japanese by definition' : ''}</em></div>
+        <div class="dfsheet-lab"><span>Language / industry</span><em>{draft.type === 'anime' ? 'anime is Japanese by definition — a non-Japanese language returns no anime' : ''}</em></div>
         <div class="dfsheet-chips">
           <button
             class="dfsheet-chip"

@@ -265,11 +265,13 @@ const scrolledOf = (el: unknown) => (el as { __scrolled: () => { left: number; b
   ok(adult.includes('runRowFill') && adult.includes('await loadMore();'),
     'C5g. AdultDiscoverSection runs the same bounded fill driver');
 
-  // The pre-existing endcap contract is preserved byte-for-byte in shape.
-  ok(/\{#each items as item \(item\.type \+ ':' \+ item\.id\)\}[\s\S]*?\{#if hasNextPage\}[\s\S]*?<div class="rail-endcap">/.test(section),
-    'C6a. the Show More endcap still renders inside the rail, after the items');
-  ok(/\{#each items as item \(item\.type \+ ':' \+ item\.id\)\}[\s\S]*?\{#if hasNextPage\}[\s\S]*?<div class="rail-endcap">/.test(adult),
-    'C6b. the Adult endcap contract is equally preserved');
+  // The FINAL POLISH E3 pagination contract replaces the endcard: the
+  // rail auto-appends via the sentinel observer, loading renders skeleton
+  // cards, failures render the inline retry row — no Show-more card.
+  ok(!section.includes('rail-endcap') && !section.includes('show-more-card'),
+    'C6a. the Show More endcap card is removed (E3: sentinel auto-append + retry row)');
+  ok(!adult.includes('rail-endcap') && !adult.includes('show-more-card'),
+    'C6b. the Adult section carries the same card-free pagination contract');
   ok('§C Discover rail navigation + row fill contracts');
 }
 

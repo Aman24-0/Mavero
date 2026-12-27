@@ -26,9 +26,12 @@
 //   type=tv        → /discover/tv     first_air_date.desc for newest
 //   type=anime     → the established anime definition: BOTH legs with
 //                    with_genres=16 + with_original_language=ja
-//                    (user genres intersected per row; the language
-//                    dimension is a no-op — the anime catalog is
-//                    Japanese by construction)
+//                    (user genres intersected per row). The language
+//                    dimension is HONEST: the anime catalog is Japanese
+//                    by construction, so a non-ja language filter returns
+//                    an empty result (type=anime) / skips the anime legs
+//                    (type=all) — a language filter can never leak
+//                    Japanese-origin anime.
 //   genres         → with_genres (pipe-joined = OR)
 //   excludeGenres  → without_genres (pipe-joined)
 //   keywords       → with_keywords (pipe-joined = OR)
@@ -440,11 +443,25 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
     const animeExcludesItsOwnGenre = filters.excludeGenreIds.includes(ANIME_GENRE_ID);
     const wantMovieLeg = filters.type === 'all' || filters.type === 'movie';
     const wantTvLeg = filters.type === 'all' || filters.type === 'tv';
-    // The anime legs force the established 16+ja definition inside the
-    // leg (never a new definition); the language dimension is a no-op
-    // for them (the anime catalog is Japanese by construction) and the
-    // runtime ceiling is movies-only.
-    const wantAnimeLegs = filters.type === 'all' || (filters.type === 'anime' && !animeExcludesItsOwnGenre);
+    // LANGUAGE × ANIME (final-polish behaviour fix): the anime legs force
+    // the established 16+ja definition inside the leg, so the user's
+    // language filter used to be a no-op for them — filtering `Hindi`
+    // still returned Japanese-origin anime. Language = ORIGINAL language,
+    // always: when the filter is set and it is NOT `ja`, the anime legs
+    // are SKIPPED (type=all) or the result is honestly EMPTY (type=anime).
+    // language=ja (or no language) keeps the anime legs unchanged.
+    const animeLanguageBlocked = filters.language !== null && filters.language !== 'ja';
+    if (filters.type === 'anime' && animeLanguageBlocked) {
+      return {
+        items: [] as NormalizedMediaItem[],
+        page: filters.page,
+        totalPages: 0,
+        totalResults: 0,
+        hasNextPage: false,
+        upstreamError: false
+      };
+    }
+    const wantAnimeLegs = !animeLanguageBlocked && (filters.type === 'all' || (filters.type === 'anime' && !animeExcludesItsOwnGenre));
 
     const [movieLeg, tvLeg, animeMovieLeg, animeSeriesLeg] = await Promise.all([
       wantMovieLeg ? runLeg(filters, { mediaType: 'movie' }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),

@@ -41,15 +41,19 @@
   const open = $derived(discoverCardActions.item !== null);
   const item = $derived(discoverCardActions.item);
 
-  // Focus management — the SelectionSheet pattern.
+  // Focus management — the SelectionSheet pattern. Every programmatic
+  // focus here uses `focus({ preventScroll: true })`: the sheet is a
+  // fixed overlay, so restoring focus to the card that opened it must
+  // NEVER scroll the page (the old `.focus()` scrolled the long-press
+  // origin — often far up the page — back into view on close).
   let sheet = $state<HTMLDivElement>();
   let previouslyFocused: HTMLElement | null = null;
   $effect(() => {
     if (open && !previouslyFocused) {
       previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      void tick().then(() => sheet?.querySelector<HTMLElement>('.dca-action')?.focus());
+      void tick().then(() => sheet?.querySelector<HTMLElement>('.dca-action')?.focus({ preventScroll: true }));
     } else if (!open && previouslyFocused) {
-      previouslyFocused.focus();
+      previouslyFocused.focus({ preventScroll: true });
       previouslyFocused = null;
     }
   });

@@ -304,31 +304,37 @@ function createCountingFetchRail(
 // D. Inline Show More endcap
 // ============================================================
 {
-  // D1. The endcap is the LAST item INSIDE the rail grid, after the cards.
-  // (P4 follow-up: the card list is visibleItems — the device-local
-  // not-interested removal filters it; MediaCard carries the feedback
-  // surface that opens the P4 card actions.)
-  ok(/\{#each visibleItems as item \(item\.type \+ ':' \+ item\.id\)\}[\s\S]*?<MediaCard \{item\} feedback[\s\S]*?\{#if hasNextPage\}[\s\S]*?<div class="rail-endcap">/.test(discoverSection), 'D1a. DiscoverSection: the endcap renders after the cards, inside the rail');
-  ok(adultSection.includes('class="rail-endcap"'), 'D1b. AdultDiscoverSection uses the same endcap pattern');
+  // D1. FINAL POLISH E3 — the "Show more" endcap card is GONE; the rail
+  // auto-appends the next batch when scrolled to its end (Intersection
+  // Observer on the last card), and MediaCard carries the feedback
+  // surface that opens the P4 card actions.
+  ok(!discoverSection.includes('rail-endcap') && !discoverSection.includes('show-more-card'), 'D1a. DiscoverSection: the Show-more endcap card is removed (E3 pagination)');
+  ok(!adultSection.includes('rail-endcap') && !adultSection.includes('show-more-card'), 'D1b. AdultDiscoverSection uses the same card-free pagination');
   // D2. NO separate below-rail Show More button remains anywhere.
   ok(!/<button\s+class="show-more"/.test(discoverSection), 'D2a. DiscoverSection: no separate Show More row remains');
   ok(!/<button\s+class="show-more"/.test(adultSection), 'D2b. AdultDiscoverSection: no separate Show More row remains');
   // D3. Concurrent-click + state guards preserved.
   ok(/if \(loading \|\| loadingMore \|\| !hasNextPage\) return;/.test(discoverSection), 'D3a. loadMore guards against duplicate concurrent requests');
-  ok(/disabled=\{loadingMore\}/.test(discoverSection), 'D3b. the endcap is disabled while loading');
   // D4. Append-dedupe preserved (seen set over excludes + current items).
   ok(/const seen = new Set\(allExclude\);[\s\S]*?if \(!seen\.has\(key\)\) \{[\s\S]*?items = \[\.\.\.items, item\];/.test(discoverSection), 'D4a. pagination appends deduplicated items');
-  // D5. Exhaustion removes the endcap (hasNextPage guard).
-  ok(/\{#if hasNextPage\}[\s\S]*<div class="rail-endcap">/.test(discoverSection), 'D5a. the endcap only renders while more pages exist (removed on exhaustion)');
-  // D6. Failure keeps the loaded items; the SAME endcap becomes Retry.
-  ok(/aria-label=\{showMoreError \? `Retry loading more \$\{title\}` : `Show more \$\{title\}`\}/.test(discoverSection), 'D6a. the endcap turns into the inline retry control on failure');
+  // D5. E3 pagination: the sentinel observer auto-appends while more
+  // pages exist (and only then) — re-armed on every item-set change.
+  ok(/if \(!railEl \|\| !hasNextPage \|\| showMoreError \|\| items\.length === 0\) \{[\s\S]*?sentinelObserver = undefined;/.test(discoverSection), 'D5a. the sentinel observer only runs while more pages exist (removed on exhaustion/failure)');
+  ok(/rootMargin: '0px 240px'/.test(discoverSection), 'D5b. the sentinel observes the rail end (240px horizontal margin)');
+  ok(/entries\.some\(\(entry\) => entry\.isIntersecting\)\) void loadMore\(\);/.test(discoverSection), 'D5c. the sentinel appends the next batch through the EXISTING loadMore path');
+  // D6. Failure keeps the loaded items; a slim inline retry ROW below the
+  // rail (never a card) resumes the SAME pagination.
+  ok(/<div class="rail-retry-row" role="alert">[\s\S]*?\{showMoreError\}[\s\S]*?<button class="rail-retry-btn" type="button" onclick=\{loadMore\}/.test(discoverSection), 'D6a. the load-more failure renders the inline retry row (calls loadMore)');
   // D7. The Explorer page pagination is UNTOUCHED (infinite scroll, no endcap).
   ok(!explorerPage.includes('rail-endcap'), 'D7a. ExplorerPage pagination untouched (no endcap added)');
   ok(explorerPage.includes('IntersectionObserver'), 'D7b. Explorer infinite scroll intact');
-  // D8. The endcap is not a fake poster: no artwork, dashed outline, real
-  // button semantics.
-  ok(/border: 1px dashed/.test(discoverSection), 'D8a. the endcap is a dashed glass panel (visually not a poster card)');
-  ok(/aria-hidden="true"/.test(discoverSection), 'D8b. the endcap icon is decorative (the button carries the label)');
+  // D8. DESKTOP: a right-arrow load-next button on the rail edge, only
+  // while more pages exist, loads + scrolls to the new batch.
+  ok(/\{#if hasNextPage && !loadingMore && !showMoreError\}[\s\S]*?class="rail-nav rail-load-next"[\s\S]*?onclick=\{loadNextBatch\}/.test(discoverSection), 'D8a. the desktop load-next arrow renders only while more pages exist');
+  ok(/async function loadNextBatch\(\): Promise<void> \{[\s\S]*?await loadMore\(\);[\s\S]*?railEl\.scrollTo\(\{ left: railEl\.scrollWidth/.test(discoverSection), 'D8b. loadNextBatch loads the next batch AND scrolls to reveal it');
+  // D9. loading appends skeleton cards in place.
+  ok(/\{#if loadingMore\}[\s\S]*?\{#each Array\(4\) as _, i \(i\)\}<SkeletonCard \/>\{\/each\}/.test(discoverSection), 'D9a. loading appends skeleton cards (same card geometry)');
+  ok(/aria-hidden="true"/.test(discoverSection), 'D9b. decorative icons stay aria-hidden');
 }
 
 // ============================================================
