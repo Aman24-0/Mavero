@@ -1,6 +1,6 @@
 import { RATE_LIMITED_ERROR_CODE, RATE_LIMITED_MESSAGE, checkRateLimit, clientIdentity } from '$lib/server/http/rate-limit';
 import { json } from '@sveltejs/kit';
-import { PUBLIC_CATALOG_CACHE } from '$lib/server/http/cache-headers';
+import { DISCOVER_FILTER_CACHE } from '$lib/server/http/cache-headers';
 import { discoverFilterExcluding, discoverFilterRailExcluding, parseDiscoverFilter } from '$lib/server/content/discover-filter';
 import { toMediaItem } from '$lib/server/content/presenter';
 import { contentErrorResponse } from '$lib/server/content/response';
@@ -58,8 +58,12 @@ import type { RequestHandler } from './$types';
 // filter surface is a NORMAL surface (adult-free unconditionally, the
 // Phase 6 invariant), so the decision cannot widen it.
 //
-// CACHE — public CDN header on SUCCESS only (the payload is
-// user-state-free); error responses are never CDN-cached.
+// CACHE — FINAL POLISH F1: the discover-filter response carries its OWN
+// longer public CDN window (DISCOVER_FILTER_CACHE — 60s browser / 15 min
+// edge / 30 min SWR) on SUCCESS only, covering both the grid page and
+// the rail=1 collection page-1 fetches (the payload is user-state-free
+// for both). Error responses and exclude-marked (device-state) requests
+// are never CDN-cached.
 //
 // RATE LIMIT — each call fans out to up to 4 TMDB discover pages
 // (type=all), so the same bounded per-identity budget as the Explorer
@@ -92,7 +96,9 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies, setHe
       ? await discoverFilterRailExcluding(parsed.value, excludeIds, canAccessAdult)
       : await discoverFilterExcluding(parsed.value, excludeIds, canAccessAdult);
     if (!result.upstreamError && excludeIds.length === 0) {
-      setHeaders({ 'cache-control': PUBLIC_CATALOG_CACHE });
+      // FINAL POLISH F1 — the dedicated filter window (the other
+      // endpoints keep PUBLIC_CATALOG_CACHE).
+      setHeaders({ 'cache-control': DISCOVER_FILTER_CACHE });
     }
     return json({
       ok: true,

@@ -1,4 +1,11 @@
 import { ContentServiceError } from './types';
+// FINAL POLISH F3 — when TMDB answers 429 even AFTER the built-in retry,
+// the operator gets ONE throttled Telegram alert (max once per ~10 min
+// per process + the shared Redis dedupe) — never alert spam.
+import { sendAlert } from '$lib/server/alerts/telegram';
+
+const TMDB_RATE_LIMIT_ALERT_KEY = 'tmdb-rate-limit';
+const TMDB_RATE_LIMIT_ALERT_DEDUPE_MS = 10 * 60 * 1000;
 
 // Performance pass (Phase 1.3): retry on transient upstream failures (429
 // rate-limit, 5xx). One retry with a short backoff — enough to ride out a
@@ -76,7 +83,24 @@ export async function fetchJson<T>(url: string, init: RequestInit & { timeoutMs?
     // errors, timeouts on the SECOND attempt) propagate immediately.
     if (error instanceof ContentServiceError && isRetryable(error.status)) {
       await sleep(backoffFor(error));
-      return fetchOnce<T>(url, requestInit, timeoutMs);
+      try {
+        return await fetchOnce<T>(url, requestInit, timeoutMs);
+      } catch (retryError) {
+        // FINAL POLISH F3 — the retry ALSO rate-limited: the upstream
+        // throttle is real (not a transient blip). ONE throttled alert
+        // (sendAlert dedupes by key — here max once per ~10 min) so the
+        // owner sees sustained TMDB 429s without alert spam.
+        if (retryError instanceof ContentServiceError && retryError.status === 429) {
+          void sendAlert(
+            TMDB_RATE_LIMIT_ALERT_KEY,
+            'TMDB rate limited',
+            'TMDB answered *429* again after the built-in retry — discover/catalog surfaces are likely degraded. Check the TMDB plan quota; the edge cache absorbs the tail.',
+            'warn',
+            TMDB_RATE_LIMIT_ALERT_DEDUPE_MS,
+          );
+        }
+        throw retryError;
+      }
     }
     throw error;
   }

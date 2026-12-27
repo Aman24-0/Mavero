@@ -66,6 +66,12 @@
 // the same short listPolicy as the other discover helpers; the route
 // additionally exposes a public CDN cache header (the response is
 // user-state-free — adult-free unconditionally, never per-user).
+// FINAL POLISH F2 — a shared L2 sits IN FRONT of the in-memory cache:
+// Upstash Redis `mavero:discover:filter:v1:<cacheKey>`, TTL ~15 min,
+// fail-soft (Redis missing/down → behave exactly as today). ONLY the
+// shared TMDB merge is cached there — it never carries the `exclude` /
+// personalisation-dependent payloads (those are per-device post-filters
+// applied AFTER this cache and stay in-memory only).
 //
 // KEYWORD RESOLVER: resolveKeywordIdByName() is the tiny name→id
 // helper (in-memory cache + TMDB /search/keyword) used by the mood
@@ -95,6 +101,10 @@ import { getTmdbDiscoverLeg, tmdbRequest } from './adapters/tmdb';
 import type { NormalizedMediaItem } from './types';
 import { ANIME_EXCLUSION_POLICY_KEY } from '$lib/shared/anime-classification';
 import { canonicalKey } from './discover-dedup';
+// FINAL POLISH F2 — the shared Upstash Redis L2 in front of the
+// in-memory filter cache (the in-memory getOrSet is per lambda
+// instance). Fail-soft: Redis missing/down behaves exactly as today.
+import { getJson, redisConfigured, setJson } from '$lib/server/redis';
 import {
   isDiscoverFilterLanguage,
   isDiscoverFilterSort,
@@ -428,6 +438,65 @@ function intersectsUserGenres(item: NormalizedMediaItem, genreIds: number[]): bo
   return (item.tmdbGenreIds ?? []).some((id) => genreIds.includes(id));
 }
 
+// -----------------------------------------------------------
+// FINAL POLISH F2 — the SHARED L2 (Upstash Redis) in front of the
+// in-memory filter cache.
+//
+// The in-memory getOrSet cache is per lambda instance; on Netlify a
+// cold instance re-runs the full TMDB merge even though a warm one
+// just computed it. The L2 gives EVERY instance (and the CDN-miss
+// tail) the same warm payload:
+//   key   — `mavero:discover:filter:v1:<the SAME cacheKey the
+//           in-memory layer uses>` (the key carries NO device state);
+//   TTL   — 15 minutes (matches the route's s-maxage window);
+//   scope — ONLY the shared TMDB merge result. The `exclude` /
+//           personalisation-dependent payloads are per-device
+//           post-filters applied AFTER this cache and are NEVER
+//           written to Redis.
+//   fail-soft — Redis missing/down → behave exactly as today (the
+//           in-memory path); every helper already returns null on
+//           failure, and the write is fire-and-forget.
+// ------------------------------------------------------------
+const REDIS_FILTER_PREFIX = 'mavero:discover:filter:v1';
+const REDIS_FILTER_TTL_SECONDS = 15 * 60;
+
+/** The payload shape stored in BOTH cache layers (the `applied` echo is
+ *  built per request and never cached). */
+type CachedDiscoverPayload = {
+  items: NormalizedMediaItem[];
+  page: number;
+  totalPages: number;
+  totalResults: number;
+  hasNextPage: boolean;
+  upstreamError: boolean;
+};
+
+function isCachedDiscoverPayload(value: unknown): value is CachedDiscoverPayload {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      Array.isArray((value as CachedDiscoverPayload).items) &&
+      typeof (value as CachedDiscoverPayload).page === 'number'
+  );
+}
+
+async function withRedisL2(key: string, compute: () => Promise<CachedDiscoverPayload>): Promise<CachedDiscoverPayload> {
+  // Dark by default: no Redis configured → exactly today's behaviour.
+  if (!redisConfigured()) return compute();
+  const redisKey = `${REDIS_FILTER_PREFIX}:${key}`;
+  try {
+    const hit = await getJson<CachedDiscoverPayload>(redisKey);
+    if (isCachedDiscoverPayload(hit)) return hit;
+  } catch {
+    // Fail-soft: a Redis read problem never blocks the compute path.
+  }
+  const value = await compute();
+  // Fire-and-forget write-behind: a Redis write problem can never
+  // affect the response (setJson already swallows failures).
+  void setJson(redisKey, value, REDIS_FILTER_TTL_SECONDS);
+  return value;
+}
+
 export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdult = false): Promise<DiscoverFilterQueryResult> {
   // Contract parity with discoverRail: the per-request adult decision is
   // accepted exactly like the rail endpoint accepts it. This is a NORMAL
@@ -437,7 +506,11 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
   void canAccessAdult;
 
   const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.maxVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${ANIME_EXCLUSION_POLICY_KEY}`;
-  const { value } = await getOrSet(key, { ttlMs: 1000 * 60 * 4, staleWhileRevalidateMs: 1000 * 60 * 10 }, async () => {
+  // FINAL POLISH F2 — Redis L2 in front of the in-memory cache: the
+  // in-memory getOrSet remains the compute path (its TTL/SWR semantics
+  // are unchanged); the shared layer only warms OTHER instances.
+  const value = await withRedisL2(key, async () => {
+    const entry = await getOrSet(key, { ttlMs: 1000 * 60 * 4, staleWhileRevalidateMs: 1000 * 60 * 10 }, async () => {
     // Anime + "exclude Animation" is honestly empty (the anime
     // definition IS genre 16 — nothing can match).
     const animeExcludesItsOwnGenre = filters.excludeGenreIds.includes(ANIME_GENRE_ID);
@@ -538,6 +611,8 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
       hasNextPage: items.length > 0 && filters.page < totalPages,
       upstreamError: false
     };
+    });
+    return entry.value;
   });
 
   return {

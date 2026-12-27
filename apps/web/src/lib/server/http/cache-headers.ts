@@ -37,6 +37,16 @@
 // refresh picks up recent changes quickly.
 export const PUBLIC_CATALOG_CACHE = 'public, max-age=30, s-maxage=240, stale-while-revalidate=600';
 
+// FINAL POLISH F1 — the discover-filter endpoint gets its OWN, longer
+// window: the payload is the same user-state-free, adult-free catalog
+// merge as the rest of the catalog, but the filter space is far larger
+// (moods/collections/genre-keyword mixes), so edge reuse pays off much
+// more. 60s browser, 15 min at the CDN, 30 min stale-while-revalidate.
+// Applies to the results grid AND the rail=1 collection page-1 fetches
+// (same route, same user-state-free payload — exclude-marked requests
+// never receive any cache header).
+export const DISCOVER_FILTER_CACHE = 'public, max-age=60, s-maxage=900, stale-while-revalidate=1800';
+
 // Already-existing endpoints that use a short public browser cache — kept
 // as a named constant so the policy is documented in one place.
 export const PUBLIC_SHORT_CACHE = 'public, max-age=15, stale-while-revalidate=30';
