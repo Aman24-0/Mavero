@@ -923,7 +923,11 @@ export async function searchTmdb(query: string, type: Exclude<ContentType, 'anim
       // Normalize to the output shape, keeping the raw adult flag for the
       // cheap movie-row verdict (normalized rows do not carry the flag).
       const items = rawItems.map((item) => ({ item: mapTmdb(item, type), rawAdult: (item as TmdbMovie).adult }));
-      return { items, totalPages: result.total_pages ?? upstreamPage };
+      // Cheap honesty for the UI count line: every TMDB /search response
+      // carries total_results — surfaced as an OPTIONAL field, zero extra
+      // roundtrips. Note: the raw upstream total (the adult-filtered safe
+      // count may be lower — see the classified path below).
+      return { items, totalPages: result.total_pages ?? upstreamPage, totalResults: result.total_results };
     };
 
     if (searchFilterMode(canAccessAdult) === 'authorized-passthrough') {
@@ -931,7 +935,7 @@ export async function searchTmdb(query: string, type: Exclude<ContentType, 'anim
       // pre-Phase-4 behavior (single upstream page, no classification N+1).
       // Authorization was evaluated server-side (service/route layer).
       const result = await fetchUpstreamPage(page);
-      return { items: result.items.map((row) => row.item), page, hasNextPage: page < result.totalPages, source: tmdbSource() };
+      return { items: result.items.map((row) => row.item), page, hasNextPage: page < result.totalPages, totalResults: result.totalResults, source: tmdbSource() };
     }
 
     // Adult Mode OFF / unauthorized: classify every candidate (TV via the
@@ -954,7 +958,11 @@ export async function searchTmdb(query: string, type: Exclude<ContentType, 'anim
     // the mapped-item field; within one upstream page the upstream
     // release-date order is already applied).
     if (filters.sort) items.sort((left, right) => (left.year - right.year) * (filters.sort === 'release-desc' ? -1 : 1));
-    return { items, page, hasNextPage: !outcome.upstreamExhausted, source: tmdbSource() };
+    // totalResults is the RAW upstream total (from the first fetched page)
+    // — it may include the rows this path excluded as adult/uncertain. The
+    // UI treats it as an upper bound ("N of M" while more pages exist),
+    // never as the safe count.
+    return { items, page, hasNextPage: !outcome.upstreamExhausted, totalResults: outcome.totalResults, source: tmdbSource() };
   });
   return { ...value, source: { ...value.source, stale } };
 }

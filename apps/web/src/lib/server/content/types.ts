@@ -177,6 +177,18 @@ export type ContentList = {
    * there and consumers must fall back to showing the page number alone.
    */
   totalPages?: number;
+  /**
+   * Total results reported by the upstream source, when it can be
+   * determined cheaply (TMDB `total_results` — every /search response
+   * carries it, zero extra roundtrips). Optional: fixture fallbacks and
+   * merged paths without a reliable upstream total stay unset, and the
+   * UI falls back to the honest "N+ titles" form while more pages exist.
+   * It is the UPSTREAM total — server-side adult filtering may remove
+   * rows from it, so the UI never claims exact completeness from it
+   * (the count line prefers "N of M" while more pages exist and shows
+   * the exact "N titles" only once the loaded list is complete).
+   */
+  totalResults?: number;
   source: ContentSource;
 };
 

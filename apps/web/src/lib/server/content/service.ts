@@ -304,7 +304,14 @@ export async function search(query: string, type?: ContentType, page = 1, filter
     }
     const sources = tmdbResults.map((result) => result.value.source);
     const items = applyAnimeFilters(tmdbResults.flatMap((result) => result.value.items), filters);
-    return { query: normalized, items, page, hasNextPage: tmdbResults.some((result) => result.value.hasNextPage), filters, source: { provider: sources.every((item) => item.provider === sources[0].provider) ? sources[0].provider : 'fixtures', fetchedAt: new Date().toISOString(), stale: sources.some((item) => item.stale) } };
+    // Honest-count support: the merged All path sums the two halves'
+    // upstream totals (movie + TV totals never overlap — canonical ids are
+    // per-type), so the UI can show "N of M". Optional: unset when either
+    // half could not report a total (fixture fallbacks).
+    const totalResults = tmdbResults.every((result) => typeof result.value.totalResults === 'number')
+      ? tmdbResults.reduce((sum, result) => sum + (result.value.totalResults ?? 0), 0)
+      : undefined;
+    return { query: normalized, items, page, hasNextPage: tmdbResults.some((result) => result.value.hasNextPage), totalResults, filters, source: { provider: sources.every((item) => item.provider === sources[0].provider) ? sources[0].provider : 'fixtures', fetchedAt: new Date().toISOString(), stale: sources.some((item) => item.stale) } };
   } catch (error) {
     if (!type && error instanceof ContentServiceError && canFallback(error)) throw error;
     if (!canFallback(error)) throw error;

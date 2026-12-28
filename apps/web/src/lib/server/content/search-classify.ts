@@ -97,7 +97,7 @@ export function buildSearchCacheKey(input: {
   return `tmdb:search:${input.type}:${input.query.toLowerCase()}:${input.page}:${input.ott ?? ''}:${input.genre ?? ''}:${input.sort ?? ''}:${authDimension}`;
 }
 
-export type UpstreamSearchPage<T> = { items: T[]; totalPages: number };
+export type UpstreamSearchPage<T> = { items: T[]; totalPages: number; totalResults?: number };
 
 export type SafeSearchPageResult<T> = {
   /** Safe candidates collected for the visible page (deduped, <= pageSize). */
@@ -111,6 +111,14 @@ export type SafeSearchPageResult<T> = {
   /** Diagnostics: candidates excluded as adult / uncertain. */
   excludedAdult: number;
   excludedUncertain: number;
+  /**
+   * The upstream `total_results` as reported by the FIRST page fetched
+   * this call (cheap honesty for the UI count line — "N of M"). Optional:
+   * only set when the producer of `fetchUpstreamPage` carries it; the
+   * value is the upstream total and may include rows this call excluded
+   * as adult/uncertain, so consumers must not treat it as the safe count.
+   */
+  totalResults?: number;
 };
 
 /**
@@ -179,6 +187,7 @@ export async function collectSafeSearchPage<T>(opts: CollectSafePageOptions<T>):
   const collected: T[] = [];
   const seen = new Set<string>();
   let totalPages = Math.max(1, startPage); // pessimistic until TMDB reports the real total
+  let totalResults: number | undefined; // upstream total from the first page fetched (cheap UI honesty)
   let lastUpstreamPage = startPage - 1;
   let pagesFetched = 0;
   let excludedAdult = 0;
@@ -191,6 +200,7 @@ export async function collectSafeSearchPage<T>(opts: CollectSafePageOptions<T>):
     pagesFetched += 1;
     lastUpstreamPage = upstreamPage;
     totalPages = Math.max(totalPages, Math.max(1, pageResult.totalPages ?? upstreamPage));
+    if (totalResults === undefined && pageResult.totalResults !== undefined) totalResults = pageResult.totalResults;
     // Exhausted when this was the final upstream page, or the page came
     // back empty (nothing further could contribute safe candidates).
     if (upstreamPage >= totalPages || pageResult.items.length === 0) exhausted = true;
@@ -224,6 +234,7 @@ export async function collectSafeSearchPage<T>(opts: CollectSafePageOptions<T>):
     lastUpstreamPage,
     upstreamExhausted: exhausted,
     excludedAdult,
-    excludedUncertain
+    excludedUncertain,
+    totalResults
   };
 }
