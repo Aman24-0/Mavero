@@ -1839,6 +1839,31 @@
     }
   }
 
+  // Watch/player fixes (topic 2) — LIVE VIEWPORT HEIGHT. The shell's height
+  // was a STATIC viewport unit (100vh/100dvh + a min-height chain); nothing
+  // ever re-measured the viewport, so a portrait phone whose visible height
+  // changed under the player (browser chrome transitions, rotation without a
+  // relayout) kept the shell taller than the screen — the bottom chrome was
+  // cut off until a fullscreen enter/exit forced the browser to re-lay out.
+  // The shell's real height now comes from the --player-vh custom property,
+  // set from the LIVE visible viewport and refreshed on every resize /
+  // orientationchange / visualViewport resize / fullscreenchange (rAF-
+  // throttled; every listener is removed in the mount cleanup).
+  let playerVhRaf = 0;
+  function applyPlayerViewportHeight(): void {
+    if (!browser || !playerRoot) return;
+    const px = window.visualViewport?.height ?? window.innerHeight;
+    if (!Number.isFinite(px) || px <= 0) return;
+    playerRoot.style.setProperty('--player-vh', `${Math.round(px)}px`);
+  }
+  function schedulePlayerViewportHeightUpdate(): void {
+    if (playerVhRaf) return;
+    playerVhRaf = requestAnimationFrame(() => {
+      playerVhRaf = 0;
+      applyPlayerViewportHeight();
+    });
+  }
+
   onMount(() => {
     // Player startup instrumentation: the shell is visible. Measured spans
     // are DEV-only logged; marks remain inspectable in production.
@@ -1888,6 +1913,20 @@
     // overflow: hidden in app.css); the player follows the same pattern.
     // Set on mount, removed on destroy — never a global change.
     document.documentElement.setAttribute('data-player-open', '');
+    // Watch/player fixes (topic 2) — measure the REAL visible viewport once
+    // at mount, then keep --player-vh in sync with every viewport change
+    // (window resize, rotation, browser-UI transitions via visualViewport,
+    // fullscreen enter/exit). A leftover document scroll offset from the
+    // previous page must never offset the 100dvh shell — the watch route
+    // renders bare, so the document starts at the top.
+    applyPlayerViewportHeight();
+    window.scrollTo(0, 0);
+    const handleViewportResize = () => schedulePlayerViewportHeightUpdate();
+    const handlePlayerFullscreenChange = () => schedulePlayerViewportHeightUpdate();
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', handleViewportResize);
+    window.visualViewport?.addEventListener('resize', handleViewportResize);
+    document.addEventListener('fullscreenchange', handlePlayerFullscreenChange);
     // Player UI V2 (Part 1, Phase 2): touch gestures over the player surface.
     // The controller is created ONCE per mount and destroyed in cleanup (no
     // duplicate listeners across mount cycles); per-touch gating below makes
@@ -2202,6 +2241,13 @@
         try { orientationMediaQuery.removeEventListener('change', handleOrientationChange); } catch { /* already removed */ }
       }
       document.removeEventListener('fullscreenchange', handleFullscreen);
+      // Watch/player fixes (topic 2) — every viewport-tracking listener dies
+      // with the shell (plus any pending rAF callback).
+      window.removeEventListener('resize', handleViewportResize);
+      window.removeEventListener('orientationchange', handleViewportResize);
+      window.visualViewport?.removeEventListener('resize', handleViewportResize);
+      document.removeEventListener('fullscreenchange', handlePlayerFullscreenChange);
+      if (playerVhRaf) { cancelAnimationFrame(playerVhRaf); playerVhRaf = 0; }
       detachPictureInPictureListeners();
       window.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('blur', handleWindowBlur);
@@ -4628,9 +4674,15 @@
      No persistent header/footer — controls are overlays.
      MAVP-4 Issue 2: explicit viewport contract — 100vh first (compatible
      fallback for browsers without dynamic viewport units), then 100dvh
-     (tracks mobile browser UI); min-height mirrors the same chain. The
-     scroll lock itself is the html[data-player-open] convention (app.css). */
-  .player-shell { --pl-toast-lift: 104px; --player-bg: var(--base); --pl-s1: rgba(255, 255, 255, 0.055); --pl-s2: rgba(255, 255, 255, 0.10); --pl-line: rgba(255, 255, 255, 0.12); --pl-ink-2: rgba(255, 255, 255, 0.72); --pl-ink-3: rgba(255, 255, 255, 0.58); --pl-r1: 12px; --pl-r2: 16px; --pl-ease: cubic-bezier(0.2, 0.8, 0.2, 1); --pl-chrome-top: max(16px, env(safe-area-inset-top)); --pl-chip-size: 40px; position: relative; width: 100%; height: 100vh; height: 100dvh; min-height: 100vh; min-height: 100svh; min-height: 100dvh; overflow: hidden; color: var(--ink); background: var(--player-bg); }
+     (tracks mobile browser UI).
+     Watch/player fixes (topic 2): the height is now the LIVE VISIBLE
+     viewport (--player-vh, set in px by the shell on mount + every
+     resize/orientationchange/visualViewport/fullscreenchange change) — a
+     portrait shell can never again be taller than the screen with the
+     bottom chrome cut off. The min-height chain is GONE: it re-forced the
+     stale static height over the live measurement (the exact reported
+     bug). max-height keeps the same cap; the SSR/no-JS fallbacks stay. */
+  .player-shell { --pl-toast-lift: 104px; --player-bg: var(--base); --pl-s1: rgba(255, 255, 255, 0.055); --pl-s2: rgba(255, 255, 255, 0.10); --pl-line: rgba(255, 255, 255, 0.12); --pl-ink-2: rgba(255, 255, 255, 0.72); --pl-ink-3: rgba(255, 255, 255, 0.58); --pl-r1: 12px; --pl-r2: 16px; --pl-ease: cubic-bezier(0.2, 0.8, 0.2, 1); --pl-chrome-top: max(16px, env(safe-area-inset-top)); --pl-chip-size: 40px; position: relative; width: 100%; height: 100vh; height: 100dvh; height: var(--player-vh, 100dvh); max-height: 100dvh; overflow: hidden; color: var(--ink); background: var(--player-bg); }
   /* Player v3 concept port — the WHITE FROSTED-GLASS palette, scoped to the
      player ONLY (the rest of the app keeps its tokens untouched):
      surfaces rgba(255,255,255,.82)/.94, saturate(1.5) blur(26px), dark ink
@@ -4688,7 +4740,7 @@
      for BOTH rows at once (was: the back chip sat at 6px/40px while the
      utility chips stayed at 16px/40px — the back chip floated ~10px HIGH).
      No per-control magic numbers anywhere else. */
-  .player-shell.landscape-mode { height: 100vh; height: 100dvh; --pl-toast-lift: 84px; }
+  .player-shell.landscape-mode { height: var(--player-vh, 100dvh); --pl-toast-lift: 84px; }
   /* portrait phones with a compact control row */
   @media (max-width: 640px) { .player-shell { --pl-toast-lift: 96px; } }
   /* Round 51 (Phase 4 — preferences): the --pl-* tokens live here, so the
