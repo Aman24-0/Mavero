@@ -14,6 +14,11 @@
   import type { LayoutData } from './$types';
   import { syncAuthenticatedState } from '$lib/client/progress/cloud';
   import { syncDevtoolProtection } from '$lib/client/devtool-protection';
+  import { showToast } from '$lib/client/toast.svelte';
+  // Upcoming "Remind me" — the device-local announcement pass (runs on
+  // EVERY app open, guests included; nothing ever leaves the device).
+  import { announceDueUpcomingReminders } from '$lib/client/upcoming-reminders.svelte';
+  import { upcomingDetailPath } from '$lib/shared/upcoming-policy';
   import { setContext } from 'svelte';
   import { IS_WGT_BUILD } from '$lib/shared/build-mode';
   import { canonicalHref } from '$lib/shared/seo';
@@ -102,6 +107,22 @@
     };
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
+  });
+
+  // Upcoming upgrade — "Remind me" ANNOUNCEMENT (device-local, once per
+  // app open on any page). Every reminded title whose release date is
+  // TODAY (or passed within the last 3 days) and that was never announced
+  // fires one info toast with a link to the title ("<Title> is out today");
+  // the entry is then marked announced in localStorage so it can never
+  // nag twice. The store marks ALL due entries announced even when the
+  // visible toasts are capped — no stale reminders linger forever.
+  onMount(() => {
+    announceDueUpcomingReminders((reminder, daysLate) => {
+      const message = daysLate <= 0
+        ? `${reminder.title} is out today`
+        : `${reminder.title} released ${daysLate === 1 ? 'yesterday' : `${daysLate} days ago`}`;
+      showToast(message, 'info', 7000, upcomingDetailPath(reminder.id) ?? undefined);
+    });
   });
 
   // MAV-20 Phase D — in-app navigation tracking for the shared back

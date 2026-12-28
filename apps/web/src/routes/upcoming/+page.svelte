@@ -1,16 +1,41 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
-  import { Calendar, Film, Tv, Sparkles, Star, ArrowUpRight, LoaderCircle, AlertCircle } from 'lucide-svelte';
-  import Dropdown from '$components/Dropdown.svelte';
+  import { Calendar, Bell, SlidersHorizontal, X, LoaderCircle, AlertCircle } from 'lucide-svelte';
   import ScrollToTop from '$components/ScrollToTop.svelte';
   import AppFooter from '$components/AppFooter.svelte';
+  import UpcomingRail from '$components/UpcomingRail.svelte';
+  import UpcomingFilterSheet from '$components/UpcomingFilterSheet.svelte';
   import { appendReturnTo } from '$lib/shared/navigation';
   import { upcomingDetailPath, UPCOMING_LANGUAGE_OPTIONS, todayUtcDate } from '$lib/shared/upcoming-policy';
+  import {
+    defaultUpcomingSheetState,
+    extractGenreOptions,
+    extractProviderOptions,
+    matchesClientFilters,
+    parseUpcomingClientFilters,
+    quickDateTarget,
+    serializeUpcomingParams,
+    serverFiltersChanged,
+    UPCOMING_WHEN_OPTIONS,
+    upcomingKindLabel,
+    upcomingWhenLabel,
+    type UpcomingCardModel,
+    type UpcomingClientFilters,
+    type UpcomingSheetState,
+    type UpcomingWhenChoice,
+    type UpcomingWhenKey
+  } from '$lib/shared/upcoming-view';
   import type { PageData } from './$types';
   import { IS_WGT_BUILD } from '$lib/shared/build-mode';
   import { onMount } from 'svelte';
   import type { UpcomingItem, UpcomingType } from '$lib/server/content/upcoming-types';
+  import {
+    getUpcomingReminders,
+    toggleUpcomingReminder,
+    upcomingReminderVersion,
+    type UpcomingReminder
+  } from '$lib/client/upcoming-reminders.svelte';
 
   let { data }: { data: PageData } = $props();
 
@@ -18,7 +43,8 @@
   // snapshots, keyed on startDate/30-day window). The cursor is a small
   // continuation token the server validates against the active filters
   // — it never carries item payloads, so the URL stays small for every
-  // filter combination. ----
+  // filter combination. UNCHANGED by the rails upgrade: the sentinel
+  // keeps loading while any client-side filter is active. ----
   // svelte-ignore state_referenced_locally -- intentional initial-value capture; the data-sync effect re-syncs on every navigation
   // Array.isArray guard: on the static-SPA build (BUILD_TARGET=wgt) the
   // server load is absent and data is {} — production SSR always provides it.
@@ -58,10 +84,15 @@
   // so old pagination requests can never mutate new filter state.
   let requestToken = 0;
 
+  // The client-view baseline: TODAY's UTC date (the countdown labels,
+  // the quick-date chips and every reset anchor to it).
+  const todayDate = todayUtcDate();
+
   // Server data sync — runs on every SSR/navigation data change (filter
   // change, back/forward navigation). Resets pagination COMPLETELY (no
   // old cursor survives) and re-syncs every filter control with the
-  // actual URL/server state.
+  // actual URL/server state — including the client-side filters, which
+  // re-parse from the URL so deep links and back/forward both restore.
   $effect(() => {
     const d = data;
     requestToken += 1;
@@ -82,22 +113,24 @@
     selectedStartDate = d.filters?.startDate;
     selectedType = d.filters?.type;
     selectedLanguage = String(d.filters?.language ?? 'all');
+    // The client-side filters live in the URL (when/kind/provider/genre/
+    // q/reminders) — re-parse them on every sync so a shared link or a
+    // back/forward restore lands in the exact same view.
+    clientFilters = parseUpcomingClientFilters(page.url.searchParams);
   });
 
-  // F7: type options changed from a dropdown with 'All' to three chips:
-  // Movies (default), Shows, Anime. No 'All' option — each type is
-  // loaded independently and lazily.
+  // F7: type options — three chips: Movies (default), Shows, Anime.
+  // No 'All' option — each type is loaded independently and lazily.
   const typeOptions = [
     { value: 'movie', label: 'Movies' },
     { value: 'series', label: 'Shows' },
     { value: 'anime', label: 'Anime' }
   ];
 
-  // Phase F.1 — language filter (StartDate | Type | Language, one row).
-  // Options come from the shared pure policy module so the page and the
-  // server parser share ONE canonical list. The filter means TMDB ORIGINAL
-  // language — never dubbed-audio availability.
-  const languageOptions = UPCOMING_LANGUAGE_OPTIONS.map((option) => ({ value: option.code, label: option.label }));
+  // The closed original-language list (including the All chip) — shared
+  // pure policy module so the sheet and the server parser stay ONE list.
+  // Passed to the sheet as-is ({ code, label }).
+  const languageOptions = UPCOMING_LANGUAGE_OPTIONS;
 
   // F7-B: the date selector default. The server always returns a
   // canonical startDate (YYYY-MM-DD), so this is purely the SSR initial
@@ -109,6 +142,25 @@
   // svelte-ignore state_referenced_locally -- intentional initial-value capture, same pattern as the three lines above
   let selectedLanguage = $state(String(data.filters?.language ?? 'all'));
 
+  // The CLIENT-side filter layer (when / kind / provider / genre / q /
+  // reminders) — local state synced from the URL (deep links + back/
+  // forward) and written back with history.replaceState, exactly the
+  // search page's local-URL convention. Server filters (startDate /
+  // type / language) keep going through goto below.
+  // svelte-ignore state_referenced_locally -- intentional initial-value capture; the data-sync effect re-syncs on every navigation
+  let clientFilters = $state<UpcomingClientFilters>(parseUpcomingClientFilters(page.url.searchParams));
+
+  // The filter sheet open state.
+  let sheetOpen = $state(false);
+
+  // The applied state the sheet drafts from (server filters + client
+  // filters — one object, one apply path).
+  let currentSheetState = $derived<UpcomingSheetState>({
+    startDate: selectedStartDate,
+    type: selectedType,
+    language: selectedLanguage,
+    ...clientFilters
+  });
 
   // P1-J (TV pass 7): on the WGT build the server load is stashed, so
   // the page has no SSR data. Fetch the first page from the production
@@ -145,9 +197,9 @@
   // filter bar (the same explicit-retry convention as pagination
   // failures).
   let filterNavError = $state<string | null>(null);
-  // The filter values whose navigation failed, so Retry re-applies
+  // The filter state whose navigation failed, so Retry re-applies
   // exactly what failed. Non-reactive on purpose — only handlers read it.
-  let failedFilter: { startDate?: string; type?: string; language?: string } | null = null;
+  let failedFilter: UpcomingSheetState | null = null;
 
   function restoreFilterSelections() {
     // After a failed navigation `data` still holds the last SUCCESSFUL
@@ -156,33 +208,44 @@
     selectedStartDate = data.filters.startDate;
     selectedType = data.filters.type;
     selectedLanguage = String(data.filters.language ?? 'all');
+    clientFilters = parseUpcomingClientFilters(page.url.searchParams);
   }
 
-  function updateFilter(next: { startDate?: string; type?: string; language?: string }) {
-    const params = new URLSearchParams(page.url.searchParams);
-    if (next.startDate !== undefined) params.set('startDate', next.startDate);
-    if (next.type !== undefined) params.set('type', next.type);
-    if (next.language !== undefined) params.set('language', next.language);
-    // Filter changes reset pagination completely: the server re-runs
-    // load with NO cursor and the data-sync effect invalidates any
-    // in-flight pagination request from the previous filter.
+  // THE one navigation helper. Routes the next filter state:
+  //   * client-only changes  → local replaceState (NO server round-trip,
+  //     the cursor pagination keeps loading, loaded items re-filter
+  //     instantly);
+  //   * server filter changes → the goto() path (the server re-runs
+  //     load with NO cursor — pagination resets, the data-sync effect
+  //     invalidates any in-flight request). Same replaceState history
+  //     convention as before: Back returns to the PREVIOUS page, never
+  //     through every chip toggle (MAVERO-20 Phase D).
+  function navigateToState(next: UpcomingSheetState) {
+    const params = serializeUpcomingParams(next);
+    const url = `${page.url.pathname}${params.size > 0 ? `?${params.toString()}` : ''}`;
+    if (!serverFiltersChanged(currentSheetState, next)) {
+      // Client-only: write the state + the URL locally. No pagination
+      // reset — the sentinel keeps loading more pages into the filter.
+      clientFilters = {
+        when: next.when,
+        kind: next.kind,
+        provider: next.provider,
+        genre: next.genre,
+        q: next.q,
+        reminders: next.reminders
+      };
+      replaceState(url, {});
+      return;
+    }
     filterPending = true;
     filterNavError = null;
     const token = ++requestToken;
-    // MAV-20 Phase D: filter changes use replaceState — the SAME
-    // convention as the Explorer filter chips (ExplorerPage.svelte).
-    // The old pushState goto made every filter change a NEW history
-    // entry, so Back from the results stepped through each filter
-    // state one at a time instead of returning to the previous page.
-    void goto(`${page.url.pathname}?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true })
+    void goto(url, { replaceState: true, keepFocus: true, noScroll: true })
       .catch(() => {
         // Navigation failure (offline / route load rejection) must not
         // leave a silent dead end: roll the selection back and offer an
         // explicit retry. The token check keeps a STALE failure from
-        // clobbering a newer navigation (a successful navigation bumps
-        // the token through the data-sync effect, which also clears
-        // this error) — and never breaks SvelteKit's own navigation
-        // behavior; it only observes the rejection.
+        // clobbering a newer navigation.
         if (token !== requestToken) return;
         restoreFilterSelections();
         failedFilter = next;
@@ -200,21 +263,93 @@
     const failed = failedFilter;
     filterNavError = null;
     failedFilter = null;
-    if (failed) updateFilter(failed);
+    if (failed) navigateToState(failed);
   }
 
-  function setStartDate(value: string) { selectedStartDate = value; updateFilter({ startDate: value }); }
-  function setType(value: string) { selectedType = value as 'all' | UpcomingType; updateFilter({ type: value }); }
-  function setLanguage(value: string) { selectedLanguage = value; updateFilter({ language: value }); }
+  // ---- compact-row controls ----
+  function setType(value: string) {
+    const next = value as 'all' | UpcomingType;
+    selectedType = next;
+    navigateToState({ ...currentSheetState, type: next });
+  }
 
-  // Group items by date for the calendar feel.
-  type DayGroup = { date: string; label: string; items: UpcomingItem[] };
+  function setQuickDate(when: UpcomingWhenKey) {
+    // Each quick chip normalizes BOTH the zoom key and the server
+    // startDate — a "Today" zoom over a window that starts next month
+    // would always be empty (quickDateTarget moves the window along).
+    const target = quickDateTarget(when, todayDate);
+    navigateToState({ ...currentSheetState, when: target.when, startDate: target.startDate });
+  }
+
+  function whenChipActive(value: UpcomingWhenChoice): boolean {
+    const key: UpcomingWhenKey = value === '30d' ? '' : value;
+    if (key === '') return clientFilters.when === '' && selectedStartDate === todayDate;
+    return clientFilters.when === key;
+  }
+
+  function toggleRemindersMode() {
+    navigateToState({ ...currentSheetState, reminders: !clientFilters.reminders });
+  }
+
+  function applySheet(next: UpcomingSheetState) {
+    sheetOpen = false;
+    navigateToState(next);
+  }
+
+  function clearAllFilters() {
+    // EVERY filter back to defaults: today's window, Movies, All
+    // languages, no zoom/kind/provider/genre/search/reminders.
+    navigateToState(defaultUpcomingSheetState(todayDate));
+  }
+
+  // ---- reminders (device-local) ----
+  // Version-tracked read: any toggle anywhere re-derives the ids AND
+  // the reminders-mode list instantly (the discover-feedback pattern).
+  let reminderIds = $derived.by(() => {
+    void upcomingReminderVersion.version;
+    return new Set(getUpcomingReminders().map((entry) => entry.id));
+  });
+
+  function toggleReminder(item: UpcomingCardModel) {
+    if (item.type !== 'movie' && item.type !== 'series' && item.type !== 'anime') return;
+    toggleUpcomingReminder({ id: item.id, title: item.title, date: item.date, poster: item.poster, type: item.type });
+  }
+
+  /** A reminder entry not present in the loaded window still renders —
+   *  from the stored payload (no rating/providers/genres: honest). */
+  function reminderToItem(reminder: UpcomingReminder): UpcomingCardModel {
+    const ms = Date.parse(reminder.date + 'T00:00:00Z');
+    return {
+      id: reminder.id,
+      type: reminder.type,
+      title: reminder.title,
+      poster: reminder.poster,
+      date: reminder.date,
+      timestamp: Number.isFinite(ms) ? ms : reminder.at
+    };
+  }
+
+  // ---- the visible list ----
+  // Reminders mode replaces the loaded list with the DEVICE reminders
+  // (merged with the loaded items when present for the richer card);
+  // otherwise the loaded items run through the client-side filters.
+  let activeItems = $derived.by(() => {
+    if (clientFilters.reminders) {
+      void upcomingReminderVersion.version;
+      const loaded = new Map(allItems.map((item) => [item.id, item]));
+      return getUpcomingReminders().map((reminder) => loaded.get(reminder.id) ?? reminderToItem(reminder));
+    }
+    return allItems.filter((item) => matchesClientFilters(item, clientFilters, todayDate));
+  });
+
+  // Group items by date for the calendar rails.
+  type DayGroup = { date: string; label: string; items: UpcomingCardModel[] };
   const dayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
   const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   let dayGroups = $derived.by(() => {
-    const map = new Map<string, UpcomingItem[]>();
-    for (const item of allItems) {
+    const map = new Map<string, UpcomingCardModel[]>();
+    for (const item of activeItems) {
       const key = item.date;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(item);
@@ -225,10 +360,78 @@
       const dayName = dayNames[d.getUTCDay()] ?? '';
       const monthLabel = monthLabels[d.getUTCMonth()] ?? '';
       const dayNum = String(d.getUTCDate()).padStart(2, '0');
-      groups.push({ date, label: `${dayName}, ${monthLabel} ${dayNum}`, items: items.sort((a, b) => a.timestamp - b.timestamp) });
+      groups.push({ date, label: `${dayName}, ${monthLabel} ${dayNum}`, items: items.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)) });
     }
     return groups.sort((a, b) => a.date.localeCompare(b.date));
   });
+
+  // Sheet options come from the LOADED data (the provider/genre groups
+  // stay honest — they never invent a value the API did not return).
+  let providerOptions = $derived(extractProviderOptions(allItems));
+  let genreOptions = $derived(extractGenreOptions(allItems));
+
+  // Active-filter chips (the row under the quick dates) + the badge
+  // count on the [Filters (N)] button. Server filters the user can see
+  // (type chips, the window) are not counted — the chips carry the
+  // filters that would otherwise be invisible.
+  let activeChips = $derived.by(() => {
+    const chips: { key: string; label: string; clear: () => void }[] = [];
+    if (clientFilters.when) {
+      chips.push({
+        key: 'when',
+        label: upcomingWhenLabel(clientFilters.when),
+        clear: () => navigateToState({ ...currentSheetState, when: '', startDate: todayDate })
+      });
+    }
+    if (clientFilters.kind) {
+      chips.push({
+        key: 'kind',
+        label: upcomingKindLabel(clientFilters.kind),
+        clear: () => navigateToState({ ...currentSheetState, kind: '' })
+      });
+    }
+    if (clientFilters.provider) {
+      const provider = providerOptions.find((option) => String(option.id) === clientFilters.provider);
+      chips.push({
+        key: 'provider',
+        label: provider?.name ?? `Provider ${clientFilters.provider}`,
+        clear: () => navigateToState({ ...currentSheetState, provider: '' })
+      });
+    }
+    if (clientFilters.genre) {
+      chips.push({
+        key: 'genre',
+        label: clientFilters.genre,
+        clear: () => navigateToState({ ...currentSheetState, genre: '' })
+      });
+    }
+    if (clientFilters.q) {
+      chips.push({
+        key: 'q',
+        label: `“${clientFilters.q}”`,
+        clear: () => navigateToState({ ...currentSheetState, q: '' })
+      });
+    }
+    if (selectedLanguage !== 'all') {
+      chips.push({
+        key: 'language',
+        label: UPCOMING_LANGUAGE_OPTIONS.find((option) => option.code === selectedLanguage)?.label ?? selectedLanguage,
+        clear: () => {
+          selectedLanguage = 'all';
+          navigateToState({ ...currentSheetState, language: 'all' });
+        }
+      });
+    }
+    if (clientFilters.reminders) {
+      chips.push({
+        key: 'reminders',
+        label: 'My reminders',
+        clear: () => navigateToState({ ...currentSheetState, reminders: false })
+      });
+    }
+    return chips;
+  });
+  let activeCount = $derived(activeChips.length);
 
   let hasResults = $derived(allItems.length > 0);
   // F7-B: page heading reflects the 30-day window starting at
@@ -249,42 +452,20 @@
   });
   let languageLabel = $derived(UPCOMING_LANGUAGE_OPTIONS.find((option) => option.code === selectedLanguage)?.label ?? 'All');
 
-  function typeIcon(type: UpcomingType) {
-    return type === 'movie' ? Film : type === 'series' ? Tv : Sparkles;
-  }
-  function typeBadge(type: UpcomingType) {
-    return type === 'movie' ? 'Movie' : type === 'series' ? 'Series' : 'Anime';
-  }
-  function formatDate(date: string) {
-    const d = new Date(date + 'T00:00:00Z');
-    return `${monthLabels[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, '0')} · ${d.getUTCFullYear()}`;
-  }
   // Phase F — canonical detail navigation. Upcoming event IDs are
   // episode-unique ("series-123-s58e294") but the detail routes need the
   // parent TMDB ID ("/series/123"). The strict parser lives in the pure
-  // upcoming-policy module so it is directly unit-testable; malformed IDs
-  // yield null and the card renders WITHOUT a link instead of routing to
-  // a guaranteed 404 ("Series not found" / "Anime not found").
+  // upcoming-policy module; malformed IDs yield null and the card renders
+  // WITHOUT a link instead of routing to a guaranteed 404.
   //
   // Phase F.1 — EXACT RETURN STATE: the detail link carries the FULL
-  // current Upcoming URL (pathname + search + hash) in the `from`
-  // parameter via the shared appendReturnTo helper — the SAME
-  // architecture MediaCard uses for Discover/Search/My List. DetailPage's
-  // existing `history.back()` then performs a real popstate navigation
-  // back to this exact history entry, so month/year/type/language, the
-  // result set and SvelteKit's snapshot/scroll restoration all survive
-  // the round-trip. No plain-goto replacement of the listing route, no
-  // fallback hardcoding.
+  // current Upcoming URL in the `from` parameter via the shared
+  // appendReturnTo helper — the SAME architecture MediaCard uses.
   let currentReturnTo = $derived(`${page.url.pathname}${page.url.search}${page.url.hash}`);
-  function detailHref(item: UpcomingItem) {
+  function detailHref(item: UpcomingCardModel) {
     const path = upcomingDetailPath(item.id);
     if (!path) return null;
     return appendReturnTo(path, currentReturnTo);
-  }
-  // Phase F — movie release channel label: THEATRICAL / OTT (or both).
-  function releaseKindLabel(item: UpcomingItem) {
-    if (item.type !== 'movie' || !item.releaseKinds?.length) return undefined;
-    return item.releaseKinds.map((k) => (k === 'theatrical' ? 'Theatrical' : 'OTT')).join(' + ');
   }
 
   // Infinite scroll: load the next page from /api/upcoming using the
@@ -447,9 +628,8 @@
   //   - this snapshot = the full loaded list + continuation, kept in
   //     SvelteKit's in-memory history state so back/forward restores
   //     the exact UI without re-fetching.
-  // The snapshot is intentionally richer than the cursor; restore
-  // invalidates in-flight requests so a restored state can never be
-  // mutated by an old response.
+  // The client-side filters are NOT snapshot state — they re-parse from
+  // the restored entry's URL in the data-sync effect.
   export const snapshot = {
     capture: () => ({ allItems, currentPage, hasNextPage, nextCursor }),
     restore: (value: any) => {
@@ -473,6 +653,8 @@
 </svelte:head>
 
 <div class="upcoming-page">
+  <!-- Consistency pass — the compact header (the redesigned Discover's
+       scale: same gutter, tighter vertical rhythm, white accent). -->
   <header class="upcoming-header">
     <div class="header-inner">
       <div class="header-eyebrow"><Calendar size={13} /> MAVERO / Upcoming</div>
@@ -481,43 +663,19 @@
     </div>
   </header>
 
+  <!-- The compact filter row (the Discover pattern): ONE row —
+       [Filters (N)] + type chips + My reminders — with the quick-date
+       strip below it and the active-filter chips under that. -->
   <div class="filters-bar">
     <div class="filters-inner">
-      <!-- F7-B UX fix: two-row mobile layout.
-           Row 1 = Date picker + Language dropdown (proportional widths).
-           Row 2 = Movies / Shows / Anime chips (equal widths, full row).
-           On >= 768px (tablet/desktop) the rows collapse back into a
-           single horizontal row — see the responsive CSS at the bottom. -->
-      <div class="filter-row filter-row-filters">
-        <!-- F7-B: single date selector (default = today, UTC). The chosen
-             date opens a fixed 30-calendar-day window. Native <input
-             type="date"> constrains user input server-side independently
-             via parseUpcomingStartDate (strict YYYY-MM-DD, fail-safe to
-             today). -->
-        <div class="filter-wrap filter-wrap-date">
-          <label class="date-label" for="upcoming-start-date">From</label>
-          <input
-            id="upcoming-start-date"
-            class="date-input"
-            type="date"
-            value={selectedStartDate}
-            max="2100-12-31"
-            min="1900-01-01"
-            onchange={(e) => {
-              const v = (e.currentTarget as HTMLInputElement).value;
-              if (v) setStartDate(v);
-            }}
-          />
-        </div>
-        <div class="filter-wrap filter-wrap-language">
-          <Dropdown id="upcoming-language" label="Language" value={selectedLanguage} options={languageOptions} onChange={setLanguage} />
-        </div>
-      </div>
-      <!-- F7: type selector changed from a Dropdown to chips (Movies / Shows / Anime).
-           No 'All' option — each type is loaded independently and lazily. -->
-      <div class="filter-row filter-row-chips">
+      <div class="filter-row-main">
+        <button class="filters-open" type="button" onclick={() => (sheetOpen = true)} aria-haspopup="dialog">
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          <span>Filters</span>
+          {#if activeCount > 0}<span class="filters-count">{activeCount}</span>{/if}
+        </button>
         <div class="type-chips" role="group" aria-label="Content type">
-          {#each typeOptions as opt}
+          {#each typeOptions as opt (opt.value)}
             <button
               type="button"
               class="type-chip"
@@ -527,11 +685,47 @@
             >{opt.label}</button>
           {/each}
         </div>
+        <button
+          type="button"
+          class="remind-chip"
+          class:on={clientFilters.reminders}
+          onclick={toggleRemindersMode}
+          aria-pressed={clientFilters.reminders}
+          aria-label="My reminders"
+        >
+          <Bell size={13} aria-hidden="true" />
+          <span>My reminders</span>
+        </button>
       </div>
+      <div class="when-strip" role="group" aria-label="Quick dates">
+        {#each UPCOMING_WHEN_OPTIONS as option (option.value)}
+          <button
+            type="button"
+            class="when-chip"
+            class:active={whenChipActive(option.value)}
+            onclick={() => setQuickDate(option.value === '30d' ? '' : option.value)}
+            aria-pressed={whenChipActive(option.value)}
+          >{option.label}</button>
+        {/each}
+      </div>
+      {#if activeChips.length > 0}
+        <!-- OWNER FEEDBACK pattern (Discover filter bar): the chips wrap
+             and NEVER strand Clear all — every chip ellipsizes and Clear
+             all is a flex-fixed item at the end of the wrapped flow. -->
+        <div class="active-chips" aria-label="Active filters">
+          {#each activeChips as chip (chip.key)}
+            <button class="active-chip" type="button" aria-label={`Remove filter ${chip.label}`} onclick={chip.clear}>
+              <span>{chip.label}</span>
+              <X size={11} aria-hidden="true" />
+            </button>
+          {/each}
+          <button class="clear-all" type="button" onclick={clearAllFilters}>Clear all</button>
+        </div>
+      {/if}
     </div>
     {#if filterNavError}
       <!-- Failed filter navigation: a small, retryable error next to the
-           filters — never a silent dead end, never a noisy global modal. -->
+           filters — never a silent dead end. Danger red (errors only). -->
       <div class="filter-nav-error load-error" role="alert">
         <AlertCircle size={14} />
         <span class="load-error-text">{filterNavError}</span>
@@ -540,17 +734,39 @@
     {/if}
   </div>
 
+  <UpcomingFilterSheet
+    open={sheetOpen}
+    applied={currentSheetState}
+    {languageOptions}
+    {providerOptions}
+    {genreOptions}
+    {todayDate}
+    onApply={applySheet}
+    onClose={() => (sheetOpen = false)}
+  />
+
   <div class="upcoming-body" aria-busy={filterPending}>
     {#if filterPending}
-      <!-- Filter change in flight: the skeleton replaces the previous
-           filter's list so stale content is never shown as if it
-           belonged to the new selection. -->
+      <!-- Filter change in flight: a RAIL-SHAPED skeleton replaces the
+           previous filter's list so stale content is never shown as if
+           it belonged to the new selection. -->
       <div class="loading-state" role="status" aria-live="polite">
         <div class="loading-inline"><LoaderCircle size={16} /> Updating results…</div>
-        <div class="skeleton-grid" aria-hidden="true">
-          {#each Array(8) as _, i (i)}
-            <div class="skeleton-card"></div>
-          {/each}
+        <div class="skeleton-section" aria-hidden="true">
+          <div class="skeleton-day-head"></div>
+          <div class="skeleton-rail">
+            {#each Array(4) as _, i (i)}
+              <div class="skeleton-card"></div>
+            {/each}
+          </div>
+        </div>
+        <div class="skeleton-section" aria-hidden="true">
+          <div class="skeleton-day-head"></div>
+          <div class="skeleton-rail">
+            {#each Array(4) as _, i (i + 4)}
+              <div class="skeleton-card"></div>
+            {/each}
+          </div>
         </div>
       </div>
     {:else if (data.errorMessage || pageError) && !hasResults}
@@ -560,12 +776,21 @@
         <p>{data.errorMessage ?? pageError}</p>
         <button class="retry-btn" type="button" onclick={() => window.location.reload()}>Try again</button>
       </section>
+    {:else if clientFilters.reminders && activeItems.length === 0}
+      <!-- Reminders mode with nothing to show (no reminders yet, or all
+           of them pruned) — an honest, recoverable empty state. -->
+      <section class="empty-state" aria-live="polite">
+        <div class="empty-mark" aria-hidden="true"><Bell size={24} /></div>
+        <h2>No reminders yet</h2>
+        <p>Tap the bell on any release card to get a same-day heads-up here. Reminders stay on this device only.</p>
+        <button class="empty-action" type="button" onclick={toggleRemindersMode}>Browse releases</button>
+      </section>
     {:else if !hasResults}
       <section class="empty-state" aria-live="polite">
         <div class="empty-mark" aria-hidden="true"><Calendar size={24} /></div>
         <h2>No releases found</h2>
         <p>No {typeOptions.find((t) => t.value === selectedType)?.label} releases in the 30-day window from {startDateLabel}{#if selectedLanguage !== 'all'} · {languageLabel}{/if}.</p>
-        <button class="empty-action" type="button" onclick={() => setStartDate(todayUtcDate())}>Reset to today</button>
+        <button class="empty-action" type="button" onclick={() => navigateToState({ ...currentSheetState, startDate: todayDate, when: '' })}>Reset to today</button>
       </section>
     {:else}
       {#if pageWarnings.length}
@@ -574,84 +799,57 @@
         </div>
       {/if}
 
-      <div class="month-heading">{startDateLabel} – {windowEndLabel}</div>
+      {#if clientFilters.reminders}
+        <div class="month-heading">My reminders</div>
+      {:else}
+        <div class="month-heading">{startDateLabel} – {windowEndLabel}</div>
+      {/if}
 
-      <div class="day-groups">
-        {#each dayGroups as group (group.date)}
-          <section class="day-group">
-            <h2 class="day-label">{group.label}</h2>
-            <div class="day-cards">
-              {#each group.items as item (item.id)}
-                {@const href = detailHref(item)}
-                {@const kindLabel = releaseKindLabel(item)}
-                <a class="release-card" href={href} {...href === null ? { 'aria-disabled': 'true' } : {}}>
-                  <div class="card-poster">
-                    {#if item.poster}
-                      <img src={item.poster} alt={item.title} loading="lazy" decoding="async" width="100" height="150" />
-                    {:else}
-                      <div class="poster-fallback"><Film size={20} /></div>
-                    {/if}
-                    <span class="type-badge">{typeBadge(item.type)}</span>
-                  </div>
-                  <div class="card-body">
-                    {#if item.providers?.length}
-                      <div class="providers-row" aria-label="Streaming providers">
-                        {#each item.providers.slice(0, 3) as provider}
-                          <img src={provider.logo} alt={provider.name} class="provider-logo" loading="lazy" title={provider.name} width="22" height="22" />
-                        {/each}
-                        {#if item.providers.length > 3}
-                          <span class="provider-more">+{item.providers.length - 3}</span>
-                        {/if}
-                      </div>
-                    {/if}
-                    <h3 class="card-title">{item.title}</h3>
-                    <div class="card-meta">
-                      {#if kindLabel}
-                        <span class="ep-tag kind-tag">{kindLabel}</span>
-                      {/if}
-                      {#if item.type === 'series' && item.season !== undefined && item.episode !== undefined}
-                        <span class="ep-tag">S{String(item.season).padStart(2, '0')} · E{String(item.episode).padStart(2, '0')}</span>
-                      {:else if item.type === 'anime' && item.episode !== undefined}
-                        <span class="ep-tag">Episode {item.episode}</span>
-                      {/if}
-                      <span class="date-tag">{formatDate(item.date)}</span>
-                      {#if item.rating && item.rating > 0}
-                        <span class="rating-tag"><Star size={9} fill="currentColor" strokeWidth={0} /> {item.rating.toFixed(1)}</span>
-                      {/if}
-                    </div>
-                    {#if item.episodeTitle}
-                      <div class="episode-title">{item.episodeTitle}</div>
-                    {/if}
-                    {#if item.genres?.length}
-                      <div class="genres-row">{item.genres.join(' · ')}</div>
-                    {/if}
-                  </div>
-                  <ArrowUpRight size={15} class="card-arrow" />
-                </a>
-              {/each}
-            </div>
-          </section>
-        {/each}
-      </div>
+      {#if activeItems.length === 0}
+        <!-- The loaded window has titles but NONE match the active
+             client-side filters — an honest, recoverable state. -->
+        <section class="empty-state empty-state-tight" aria-live="polite">
+          <div class="empty-mark" aria-hidden="true"><Calendar size={24} /></div>
+          <h2>No titles match</h2>
+          <p>{allItems.length} loaded {allItems.length === 1 ? 'title matches' : 'titles match'} the window, but none match the active filters.</p>
+          <button class="empty-action" type="button" onclick={() => navigateToState({ ...currentSheetState, when: '', kind: '', provider: '', genre: '', q: '' })}>Clear filters</button>
+        </section>
+      {:else}
+        <div class="rail-groups">
+          {#each dayGroups as group (group.date)}
+            <UpcomingRail
+              date={group.date}
+              label={group.label}
+              items={group.items}
+              {todayDate}
+              {reminderIds}
+              {detailHref}
+              onToggleReminder={toggleReminder}
+            />
+          {/each}
+        </div>
+      {/if}
       <!-- STABLE pagination sentinel: always present while results are
-           shown, so the IntersectionObserver never attaches to a
-           detached element. Its CONTENT reflects the pagination state:
-           loading / retry / clean end. -->
-      <div class="load-more-sentinel" bind:this={sentinelEl}>
-        {#if loadingMore || restarting}
-          <div class="loading-more" role="status">
-            <LoaderCircle size={16} /> {restarting ? 'Refreshing results…' : 'Loading more…'}
-          </div>
-        {:else if loadMoreError}
-          <div class="load-error" role="alert">
-            <AlertCircle size={14} />
-            <span class="load-error-text">{loadMoreError}</span>
-            <button class="retry-btn retry-inline" type="button" onclick={retryLoadMore}>Retry</button>
-          </div>
-        {:else if !hasNextPage}
-          <div class="end-of-results" role="status">You're all caught up.</div>
-        {/if}
-      </div>
+           shown AND the server window is paginating (reminders mode has
+           no pagination semantics). Its CONTENT reflects the pagination
+           state: loading / retry / clean end. -->
+      {#if !clientFilters.reminders}
+        <div class="load-more-sentinel" bind:this={sentinelEl}>
+          {#if loadingMore || restarting}
+            <div class="loading-more" role="status">
+              <LoaderCircle size={16} /> {restarting ? 'Refreshing results…' : 'Loading more…'}
+            </div>
+          {:else if loadMoreError}
+            <div class="load-error" role="alert">
+              <AlertCircle size={14} />
+              <span class="load-error-text">{loadMoreError}</span>
+              <button class="retry-btn retry-inline" type="button" onclick={retryLoadMore}>Retry</button>
+            </div>
+          {:else if !hasNextPage}
+            <div class="end-of-results" role="status">You're all caught up.</div>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
 
@@ -665,13 +863,20 @@
 
 <style>
   .upcoming-page {
+    /* Consistency pass — the SAME gutter the Discover rails use. */
     --u-gutter: clamp(16px, 5vw, 48px);
     min-height: calc(100dvh - 76px);
-    padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+    /* Clearance for the floating bottom nav AND the ScrollToTop FAB —
+       the last rail's cards must never sit under the button. */
+    padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  }
+  @media (min-width: 1025px) {
+    .upcoming-page { padding-bottom: 120px; }
   }
 
+  /* === Compact header (the redesigned Discover's scale) === */
   .upcoming-header {
-    padding: 26px var(--u-gutter) 22px;
+    padding: 18px var(--u-gutter) 14px;
     border-bottom: 1px solid var(--color-border);
     background:
       radial-gradient(circle at 85% -20%, var(--color-primary-soft), transparent 50%),
@@ -686,9 +891,9 @@
     text-shadow: 0 0 10px rgba(255, 255, 255, .3);
   }
   .upcoming-header h1 {
-    margin: 8px 0 6px;
+    margin: 5px 0 3px;
     color: var(--color-text);
-    font-size: clamp(1.8rem, 4vw, 2.6rem);
+    font-size: clamp(1.4rem, 3.2vw, 1.9rem);
     font-weight: 900;
     letter-spacing: -.025em;
     line-height: 1.05;
@@ -696,168 +901,208 @@
   .upcoming-header p {
     margin: 0;
     color: var(--color-text-muted);
-    font-size: .82rem;
-    line-height: 1.55;
+    font-size: .74rem;
+    line-height: 1.5;
     max-width: 520px;
   }
 
+  /* === Compact filter row (the Discover filter-bar pattern) === */
   .filters-bar {
-    padding: 18px var(--u-gutter);
-    border-bottom: 1px solid var(--color-border);
+    padding: 12px var(--u-gutter) 4px;
   }
-  /* F7-B UX fix: two-row mobile layout.
-     - .filters-inner is a vertical stack of two .filter-row elements on
-       mobile. Row 1 = Date + Language (proportional widths, each gets
-       ~50% of the row). Row 2 = Movies / Shows / Anime chips (each chip
-       takes an equal share of the full row width, no clipping).
-     - On tablet/desktop (>=768px) the rows collapse into a single
-       horizontal row (see the responsive media query below). */
   .filters-inner {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    width: min(1100px, 100%);
-    margin-inline: auto;
-  }
-  .filter-row {
-    display: flex;
     gap: 8px;
-    align-items: center;
     width: 100%;
     min-width: 0;
   }
-  .filter-row-filters { flex-wrap: nowrap; }
-  .filter-row-chips { flex-wrap: nowrap; }
-  /* Date + Language each take a proportional share of Row 1 so neither
-     is squeezed off-screen. Date is slightly wider (the YYYY-MM-DD
-     format needs the room); Language fills the rest. */
-  .filter-wrap-date { flex: 1 1 55%; min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
-  .filter-wrap-language { flex: 1 1 45%; min-width: 0; }
-  /* Type chips Row 2: each chip takes an equal share of the full row. */
-  .filter-row-chips .type-chips { display: flex; gap: 6px; width: 100%; }
-  .filter-row-chips .type-chip { flex: 1 1 0; min-width: 0; }
-
-  /* F7-B: date selector — native <input type="date"> styled to match
-     the existing Dropdown geometry so it sits cleanly on the filter row. */
-  .date-label {
-    color: var(--color-text-muted);
-    font-size: .68rem;
-    font-weight: 700;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    flex: 0 0 auto;
-  }
-  .date-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 36px;
-    padding: 0 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
+  .filter-row-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .filters-open {
+    flex: none;
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 34px; padding: 0 13px; border-radius: 12px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-raised);
     color: var(--color-text);
     font: inherit;
-    font-size: .78rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: border-color 150ms ease, background 150ms ease;
-  }
-  .date-input:hover { border-color: var(--color-primary-border); }
-  .date-input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-  /* Keep the native date-edit affordance but tone down the indicator
-     icon so it matches the dark surface. Webkit + Firefox selectors. */
-  .date-input::-webkit-calendar-picker-indicator {
-    filter: invert(0.7);
+    font-size: .76rem; font-weight: 700;
     cursor: pointer;
   }
-
-  /* F7: type chips — Movies / Shows / Anime on one row */
-  .type-chips {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex: 0 0 auto;
+  .filters-open :global(svg) { color: var(--color-text-muted); }
+  .filters-count {
+    min-width: 18px; text-align: center;
+    font-size: .6rem; font-weight: 800;
+    background: var(--color-primary); color: #050708;
+    border-radius: 999px; padding: 2px 6px;
   }
+  .type-chips { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
   .type-chip {
-    min-height: 36px;
-    padding: 0 14px;
+    height: 34px; padding: 0 12px;
     border: 1px solid var(--color-border);
-    border-radius: 999px;
-    background: var(--color-surface);
+    border-radius: 10px;
+    background: transparent;
     color: var(--color-text-muted);
-    font-size: .72rem;
-    font-weight: 600;
+    font: inherit;
+    font-size: .7rem;
     cursor: pointer;
-    transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+    white-space: nowrap;
   }
   .type-chip:hover { border-color: var(--color-primary-border); color: var(--color-text); }
   .type-chip.active {
+    background: var(--color-text); color: #141210;
+    border-color: var(--color-text); font-weight: 700;
+  }
+  .type-chip:focus-visible, .filters-open:focus-visible, .remind-chip:focus-visible,
+  .when-chip:focus-visible, .active-chip:focus-visible, .clear-all:focus-visible {
+    outline: 2px solid var(--color-focus); outline-offset: 2px;
+  }
+  .remind-chip {
+    flex: none;
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 34px; padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: .7rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .remind-chip:hover { border-color: var(--color-primary-border); color: var(--color-text); }
+  .remind-chip.on {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+    color: var(--color-text);
+    font-weight: 700;
+  }
+
+  /* The quick-date strip: a horizontally scrollable chip rail — five
+     windows never fit 360px, so the strip scrolls instead of wrapping
+     (the page itself never scrolls sideways). */
+  .when-strip {
+    display: flex; align-items: center; gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+    min-width: 0;
+  }
+  .when-strip::-webkit-scrollbar { display: none; }
+  .when-chip {
+    flex: 0 0 auto;
+    height: 28px; padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: .66rem; font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .when-chip:hover { border-color: var(--color-primary-border); color: var(--color-text); }
+  .when-chip.active {
     border-color: var(--color-primary-border);
     background: var(--color-primary-soft);
     color: var(--color-primary);
+    font-weight: 700;
   }
-  .type-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-  /* Date / Language labels stay in the DOM for aria-labelledby but are
-     visually hidden — the selected values are self-descriptive, so
-     labels would only burn a vertical row. */
-  .filters-inner :global(.dropdown-label) {
-    position: absolute;
-    width: 1px; height: 1px;
-    padding: 0; margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
+  /* Active-filter chips + Clear all (the Discover bar contract). */
+  .active-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding-bottom: 4px; }
+  .active-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--color-primary-border);
+    background: var(--color-primary-soft);
+    color: var(--color-text);
+    font: inherit;
+    font-size: .62rem;
+    cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .active-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clear-all {
+    flex: 0 0 auto;
+    height: 28px;
+    padding: 0 10px;
     border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: .62rem; font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .clear-all:hover { color: var(--color-text); }
+
+  /* ≤420px: the Filters button drops its label (icon + badge remain)
+     and the chips shrink — the exact Discover bar behavior. */
+  @media (max-width: 420px) {
+    .filters-open span:not(.filters-count) { display: none; }
+    .filters-open { padding: 0 11px; }
+    .type-chip { padding: 0 9px; font-size: .66rem; }
+    .remind-chip { padding: 0 9px; font-size: .66rem; }
+    .remind-chip span { display: none; }
+    .remind-chip { padding: 0 10px; }
   }
 
+  /* === Body: full-bleed rails with the Discover gutter === */
   .upcoming-body {
     padding: 0 var(--u-gutter);
-    width: min(1100px, calc(100% - 2 * var(--u-gutter)));
-    margin-inline: auto;
-    padding-top: 22px;
+    width: 100%;
+    min-width: 0;
+    padding-top: 14px;
   }
 
   .partial-warning {
-    margin-bottom: 18px;
+    margin-bottom: 14px;
     padding: 10px 14px;
-    border: 1px solid rgba(255,194,71,.25);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-sm);
-    background: rgba(255,194,71,.04);
-    color: var(--color-warning);
+    background: var(--color-surface-raised);
+    color: var(--color-text-muted);
     font-size: .72rem;
     line-height: 1.5;
   }
 
   .month-heading {
     color: var(--color-text);
-    font-size: 1.2rem; font-weight: 800;
+    font-size: 1.1rem; font-weight: 800;
     letter-spacing: -.015em;
-    margin-bottom: 16px;
-    /* F7-B UX fix: the concise date-window heading ("Sep 27 – Oct 26,
-       2026") must stay one line on every viewport — wrapping would
-       re-introduce the multi-line mess the user reported. */
+    margin-bottom: 14px;
+    /* The concise date-window heading must stay one line on every
+       viewport — wrapping would re-introduce the multi-line mess. */
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .day-groups { display: grid; gap: 24px; }
+  .rail-groups { display: flex; flex-direction: column; gap: 24px; }
+
   .load-more-sentinel { min-height: 60px; display: grid; place-items: center; padding: 20px 0; }
   .loading-more { display: inline-flex; align-items: center; gap: 8px; color: var(--color-text-muted); font-size: .72rem; }
   .loading-more :global(svg) { animation: spin 0.8s linear infinite; }
   @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-  /* Pagination failure state — a visible, keyboard-accessible retry. */
+  /* Pagination failure state — a visible, keyboard-accessible retry.
+     Danger red (errors only — the consistency pass removed the amber). */
   .load-error {
     display: inline-flex; align-items: center; flex-wrap: wrap;
     justify-content: center; gap: 10px;
     padding: 10px 16px;
-    border: 1px solid rgba(255,194,71,.25);
+    border: 1px solid rgba(255, 77, 109, .3);
     border-radius: var(--radius-sm);
-    background: rgba(255,194,71,.04);
-    color: var(--color-warning);
+    background: rgba(255, 77, 109, .05);
+    color: var(--color-danger);
     font-size: .72rem; font-weight: 600;
   }
   .load-error :global(svg) { flex: 0 0 auto; }
@@ -884,7 +1129,8 @@
     border: 0;
   }
 
-  /* Filter-change loading state: skeleton replaces the stale list. */
+  /* Filter-change loading state: a rail-shaped skeleton replaces the
+     stale list (day-head bar + a strip of poster cards). */
   .loading-state { display: grid; gap: 16px; padding: 8px 0 24px; }
   .loading-inline {
     display: inline-flex; align-items: center; gap: 8px;
@@ -892,13 +1138,22 @@
     justify-self: center;
   }
   .loading-inline :global(svg) { animation: spin 0.8s linear infinite; }
-  .skeleton-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 12px;
+  .skeleton-section { display: grid; gap: 10px; }
+  .skeleton-day-head {
+    width: 140px; height: 14px;
+    border-radius: 6px;
+    background: linear-gradient(100deg, var(--color-surface-elevated) 40%, var(--color-surface-raised) 50%, var(--color-surface-elevated) 60%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+  .skeleton-rail {
+    display: flex; gap: 8px;
+    overflow: hidden;
   }
   .skeleton-card {
-    height: 128px;
+    flex: 0 0 auto;
+    width: clamp(148px, 42vw, 200px);
+    height: 300px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--color-border);
     background: linear-gradient(100deg, var(--color-surface-elevated) 40%, var(--color-surface-raised) 50%, var(--color-surface-elevated) 60%);
@@ -906,140 +1161,15 @@
     animation: shimmer 1.4s ease-in-out infinite;
   }
   @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -80% 0; } }
-  @media (min-width: 900px) {
-    .skeleton-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-  }
-  .day-group { display: grid; gap: 12px; }
-  .day-label {
-    margin: 0;
-    color: var(--color-primary);
-    font-size: .68rem; font-weight: 800;
-    letter-spacing: .12em; text-transform: uppercase;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--color-border);
-    text-shadow: 0 0 10px rgba(255, 255, 255, .25);
-  }
 
-  .day-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 12px;
-  }
-
-  .release-card {
-    display: grid;
-    grid-template-columns: 80px 1fr auto;
-    gap: 12px;
-    align-items: start;
-    padding: 12px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
-    color: inherit;
-    text-decoration: none;
-    transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
-  }
-  .release-card:hover { border-color: var(--color-primary-border); background: var(--color-primary-soft); box-shadow: var(--glow-primary); }
-  .release-card:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-
-  .card-poster {
-    position: relative;
-    width: 80px; aspect-ratio: 2 / 3;
-    border-radius: var(--radius-sm); overflow: hidden;
-    background: var(--color-surface-elevated);
-    border: 1px solid var(--color-border);
-  }
-  .card-poster img { width: 100%; height: 100%; object-fit: cover; }
-  .poster-fallback { display: grid; place-items: center; width: 100%; height: 100%; color: var(--color-text-deep); }
-  .type-badge {
-    position: absolute; top: 4px; left: 4px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: rgba(5,7,8,.7); backdrop-filter: blur(6px);
-    color: var(--color-text);
-    font-size: .48rem; font-weight: 800;
-    letter-spacing: .04em; text-transform: uppercase;
-  }
-
-  .card-body { min-width: 0; }
-  .providers-row {
-    display: flex; align-items: center; gap: 4px;
-    margin-bottom: 6px;
-  }
-  .provider-logo {
-    width: 18px; height: 18px;
-    border-radius: 4px;
-    object-fit: contain;
-    border: 1px solid var(--color-border-strong);
-  }
-  .provider-more {
-    color: var(--color-text-deep);
-    font-size: .56rem; font-weight: 700;
-  }
-  .card-title {
-    margin: 0;
-    color: var(--color-text);
-    font-size: .84rem; font-weight: 700;
-    letter-spacing: -.005em;
-    line-height: 1.25;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-line-clamp: 2; line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .card-meta {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    margin-top: 6px;
-    color: var(--color-text-muted);
-    font-size: .64rem; font-weight: 600;
-  }
-  .ep-tag {
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: var(--color-primary-soft);
-    border: 1px solid var(--color-primary-border);
-    color: var(--color-primary);
-    font-size: .58rem; font-weight: 800;
-    letter-spacing: .03em;
-  }
-  /* Phase F — movie release channel tag (THEATRICAL / OTT). Shares the
-     ep-tag geometry; only the tint differs so the channel is scannable
-     without introducing a new component language. */
-  .kind-tag {
-    background: var(--color-secondary-soft);
-    border-color: var(--color-border-strong);
-    color: var(--color-secondary);
-  }
-  .date-tag { color: var(--color-text-muted); }
-  .rating-tag {
-    display: inline-flex; align-items: center; gap: 2px;
-    color: #ffc94d;
-    font-size: .58rem; font-weight: 700;
-  }
-  .episode-title {
-    margin-top: 5px;
-    color: var(--color-text-deep);
-    font-size: .68rem; font-weight: 500;
-    line-height: 1.35;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .genres-row {
-    margin-top: 4px;
-    color: var(--color-text-deep);
-    font-size: .58rem;
-    letter-spacing: .02em;
-  }
-  .release-card :global(.card-arrow) { color: var(--color-text-deep); align-self: center; flex: 0 0 auto; }
-
+  /* === Empty / error states === */
   .empty-state, .error-state {
     display: grid; place-items: center; gap: 8px;
     min-height: 280px;
-    padding: 48px 24px;
+    padding: 40px 24px;
     text-align: center;
   }
+  .empty-state-tight { min-height: 200px; }
   .empty-mark, .error-mark {
     display: grid; place-items: center;
     width: 60px; height: 60px;
@@ -1050,17 +1180,18 @@
     background: var(--color-primary-soft);
     box-shadow: var(--glow-primary);
   }
-  .error-mark { color: var(--color-warning); border-color: rgba(255,194,71,.3); background: rgba(255,194,71,.05); font-size: 1.4rem; font-weight: 800; }
+  /* Errors carry danger red — and ONLY errors (the consistency pass). */
+  .error-mark { color: var(--color-danger); border-color: rgba(255, 77, 109, .3); background: rgba(255, 77, 109, .05); font-size: 1.4rem; font-weight: 800; box-shadow: none; }
   .empty-state h2, .error-state h2 {
     margin: 4px 0;
     color: var(--color-text);
-    font-size: 1.3rem; font-weight: 800;
+    font-size: 1.25rem; font-weight: 800;
     letter-spacing: -.015em;
   }
   .empty-state p, .error-state p {
-    margin: 0; max-width: 360px;
+    margin: 0; max-width: 380px;
     color: var(--color-text-muted);
-    font-size: .82rem; line-height: 1.6;
+    font-size: .8rem; line-height: 1.6;
   }
   .empty-action, .retry-btn {
     margin-top: 12px;
@@ -1078,52 +1209,17 @@
   .empty-action:hover, .retry-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
   .empty-action:focus-visible, .retry-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-  /* F7-B UX fix: at <=640px the base styles already implement the
-     two-row mobile layout (Row 1 = Date+Language, Row 2 = chips).
-     We only need to tighten the heading + skeleton grid for small
-     screens here — the filter rows themselves are handled by the
-     base .filters-inner flex-direction: column rule. */
-  @media (max-width: 640px) {
-    .upcoming-header { padding-top: 22px; padding-bottom: 18px; }
-    .upcoming-header h1 { font-size: clamp(1.5rem, 6vw, 2rem); }
-    /* The concise date-window heading must stay one line. Allow it to
-       shrink slightly on the narrowest phones so "Sep 27 – Oct 26,
-       2026" never wraps. */
-    .month-heading { font-size: 1.02rem; }
-    .day-cards { grid-template-columns: 1fr; }
-    .release-card { grid-template-columns: 64px 1fr auto; gap: 10px; padding: 10px; }
-    .card-poster { width: 64px; }
-  }
-  /* F7-B UX fix: at >=768px (tablet + desktop) the two-row mobile
-     layout collapses into a single horizontal row — Date + Type chips
-     + Language all on one line. This matches the previous single-row
-     desktop behavior, just with startDate replacing month/year. */
-  @media (min-width: 768px) {
-    .filters-inner { flex-direction: row; flex-wrap: wrap; gap: 10px; }
-    .filter-row { width: auto; }
-    .filter-row-filters { gap: 10px; }
-    .filter-wrap-date { flex: 0 0 auto; }
-    .filter-wrap-language { flex: 0 0 220px; }
-    .filter-row-chips .type-chips { width: auto; }
-    .filter-row-chips .type-chip { flex: 0 0 auto; }
-  }
-  /* Tablet — 2-3 columns per row. */
-  @media (min-width: 641px) and (max-width: 1024px) {
-    .day-cards { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-  }
   @media (min-width: 900px) {
-    .upcoming-header { padding-top: 44px; padding-bottom: 26px; }
-    .upcoming-header h1 { font-size: clamp(2rem, 3.4vw, 2.8rem); }
-    .day-cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+    .upcoming-header { padding-top: 30px; padding-bottom: 20px; }
   }
-  /* Large desktop / TV — wider grid, more cards per row. */
+  /* Large desktop / TV — the rails scroll, so only the gutter widens. */
   @media (min-width: 1900px) {
     .header-inner { width: min(1700px, 100%); }
-    .upcoming-body { width: min(1700px, calc(100% - 2 * var(--u-gutter))); }
-    .day-cards { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+    .rail-groups { gap: 28px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .skeleton-card, .loading-more :global(svg), .loading-inline :global(svg) { animation: none; }
-    .release-card, .empty-action, .retry-btn { transition: none; }
+    .skeleton-card, .skeleton-day-head, .loading-more :global(svg), .loading-inline :global(svg) { animation: none; }
+    .empty-action, .retry-btn { transition: none; }
+    .when-strip { scroll-behavior: auto; }
   }
 </style>

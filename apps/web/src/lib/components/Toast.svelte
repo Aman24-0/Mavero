@@ -109,7 +109,14 @@
           <span class="toast-icon" aria-hidden="true">
             {#if toast.variant === 'success'}<CheckCircle2 size={16} />{:else}<Info size={16} />{/if}
           </span>
-          <span class="toast-message">{toast.message}</span>
+          {#if toast.href}
+            <!-- The message doubles as an in-app link (e.g. a reminder
+                 announcement deep-linking to the title); clicking also
+                 dismisses so the toast never lingers mid-navigation. -->
+            <a class="toast-message toast-message-link" href={toast.href} onclick={() => dismissToast(toast.id)}>{toast.message}</a>
+          {:else}
+            <span class="toast-message">{toast.message}</span>
+          {/if}
           <button class="toast-close" type="button" aria-label="Dismiss notification" onclick={() => dismissToast(toast.id)}>
             <X size={14} />
           </button>
@@ -174,6 +181,15 @@
     min-width: 0;
     word-break: break-word;
   }
+  /* The linked variant (reminder announcements): the message IS the
+     link — same color, underline on hover, inherits the toast font. */
+  .toast-message-link {
+    color: inherit;
+    text-decoration: none;
+    border-radius: 4px;
+  }
+  .toast-message-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .toast-message-link:focus-visible { outline: 2px solid var(--color-focus, #fff); outline-offset: 2px; }
   .toast-close {
     display: grid;
     place-items: center;

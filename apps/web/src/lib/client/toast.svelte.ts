@@ -28,6 +28,10 @@ export type ToastItem = {
   message: string;
   // Capture the timer so hover/focus can cancel auto-dismiss.
   timer: ReturnType<typeof setTimeout> | undefined;
+  // Optional in-app href — when present the Toast renders the message
+  // as a link (the "reminder is out today" announcement deep-links to
+  // the title). App-internal paths only; never external URLs.
+  href?: string;
 };
 
 let nextId = 1;
@@ -59,11 +63,11 @@ export function getToasts(): ToastItem[] {
 const DEFAULT_DURATION = 3200;
 const ERROR_DURATION = 5200;
 
-export function showToast(message: string, variant: ToastVariant = 'success', duration?: number): void {
+export function showToast(message: string, variant: ToastVariant = 'success', duration?: number, href?: string): void {
   if (typeof message !== 'string' || !message.trim()) return;
   const id = nextId++;
   const ttl = duration ?? (variant === 'error' ? ERROR_DURATION : DEFAULT_DURATION);
-  const item: ToastItem = { id, variant, message, timer: undefined };
+  const item: ToastItem = { id, variant, message, timer: undefined, ...(href ? { href } : {}) };
   // Auto-dismiss timer. Stored on the item so hover/focus can cancel it.
   item.timer = setTimeout(() => dismissToast(id), ttl);
   _toasts.push(item);
