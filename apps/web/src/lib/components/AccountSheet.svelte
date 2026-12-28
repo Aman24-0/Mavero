@@ -175,6 +175,23 @@
     }
   });
 
+  // LIVE sync status — the cloud module dispatches a 'mavero:sync-status'
+  // CustomEvent on EVERY status change (setSyncStatus in
+  // $lib/client/progress/cloud.ts). The sheet used to read getSyncStatus()
+  // ONCE when it opened, so a status change while it stayed open (a
+  // background sync finishing, an error settling) never showed. The open
+  // effect above reads the current value; this subscription keeps the dot
+  // live for as long as the sheet is open.
+  $effect(() => {
+    if (!open) return;
+    const handleSyncStatus = (event: Event) => {
+      const next = (event as CustomEvent<SyncStatus>).detail;
+      if (next) syncStatus = next;
+    };
+    window.addEventListener('mavero:sync-status', handleSyncStatus);
+    return () => window.removeEventListener('mavero:sync-status', handleSyncStatus);
+  });
+
   $effect(() => {
     return () => {
       // Cleanup on unmount: remove the scroll lock and restore focus.
@@ -256,7 +273,20 @@
           <p class="identity-email">{user.email}</p>
         {/if}
         <p class="identity-sync" class:online={isAuthenticated && syncStatus === 'synced'} aria-live="polite">
-          <span class="sync-dot" class:online={isAuthenticated && syncStatus === 'synced'} aria-hidden="true"></span>
+          <!-- Shared state → colour mapping (app.css --sync-* tokens), the
+               SAME mapping the Settings identity header and the Library
+               status chip use: synced → ok (green, glow) · syncing → busy
+               (yellow, pulse) · pending → busy (yellow, steady) · error →
+               red · offline → idle (grey) · guest → idle (grey). -->
+          <span
+            class="sync-dot"
+            class:ok={isAuthenticated && syncStatus === 'synced'}
+            class:syncing={isAuthenticated && syncStatus === 'syncing'}
+            class:pending={isAuthenticated && syncStatus === 'pending'}
+            class:error={isAuthenticated && syncStatus === 'error'}
+            class:offline={isAuthenticated && syncStatus === 'offline'}
+            aria-hidden="true"
+          ></span>
           {syncLabel}
         </p>
         {#if !isAuthenticated}
@@ -375,10 +405,17 @@
   }
   .sync-dot {
     width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%;
-    background: #6b6b73;
+    background: var(--sync-idle);
   }
-  .sync-dot.online, .identity-sync.online { color: var(--color-primary); }
-  .sync-dot.online { background: var(--color-primary); box-shadow: 0 0 8px rgba(255, 255, 255, .5); }
+  .identity-sync.online { color: var(--color-primary); }
+  /* State → colour mapping — identical to the Settings identity header
+     and the Library status chip (see --sync-* tokens in app.css). */
+  .sync-dot.ok { background: var(--sync-ok); box-shadow: 0 0 8px rgba(52, 211, 153, .5); }
+  .sync-dot.syncing { background: var(--sync-busy); animation: pulse 1.6s ease-in-out infinite; }
+  .sync-dot.pending { background: var(--sync-busy); }
+  .sync-dot.error { background: var(--sync-error); }
+  .sync-dot.offline { background: var(--sync-idle); }
+  @keyframes pulse { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
   .identity-signin {
     margin-top: 4px; justify-self: start;
     color: var(--color-primary); font-size: .64rem; font-weight: 700;
@@ -439,5 +476,6 @@
   @media (prefers-reduced-motion: reduce) {
     .account-sheet { animation: none; }
     .sheet-close, .menu-row { transition: none; }
+    .sync-dot.syncing { animation: none; }
   }
 </style>

@@ -51,6 +51,22 @@
   --color-danger: #ff4d6d;
   --color-success: #ffffff;
 
+  /* ---- sync status lights (shared by EVERY sync indicator) ---- */
+  /* Owner-specified palette. NOT --color-success (that token is white and
+     other surfaces depend on it). The same state → colour mapping applies
+     on all three indicators (Account sheet dot, Settings identity header,
+     Library status chip):
+       synced   → --sync-ok    (green, small glow)
+       syncing  → --sync-busy  (yellow, pulsing)
+       pending  → --sync-busy  (yellow, steady — waiting to sync)
+       error    → --sync-error (red)
+       offline  → --sync-idle  (grey — no connection, not an error)
+       guest    → --sync-idle  (grey — not authenticated) */
+  --sync-ok: #34d399;
+  --sync-busy: #ffc247;
+  --sync-error: var(--color-danger);
+  --sync-idle: #6b6b73;
+
   /* ---- borders / lines ---- */
   --color-border: rgba(255, 255, 255, .06);
   --color-border-strong: rgba(255, 255, 255, .14);

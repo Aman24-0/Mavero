@@ -513,7 +513,20 @@
       loaded = true;
     }
   }
-  onMount(() => { void loadList(); });
+  onMount(() => {
+    void loadList();
+    // LIVE sync status — the cloud module dispatches a 'mavero:sync-status'
+    // CustomEvent on every status change (setSyncStatus in cloud.ts). The
+    // page sets syncStatus from its own sync promise; this listener ALSO
+    // picks up background syncs it did not start (e.g. after a delete) so
+    // the dot updates without a reload. Guests stay idle grey.
+    const handleSyncStatus = (event: Event) => {
+      const next = (event as CustomEvent<SyncStatus>).detail;
+      if (next) syncStatus = next;
+    };
+    window.addEventListener('mavero:sync-status', handleSyncStatus);
+    return () => window.removeEventListener('mavero:sync-status', handleSyncStatus);
+  });
 </script>
 
 <svelte:head>
@@ -537,7 +550,16 @@
       </div>
       <div class="header-status-row">
         <div class="list-status" aria-live="polite">
-          <span class:online={syncStatus === 'synced'} class:syncing={syncStatus === 'syncing'}></span>
+          <!-- Shared state → colour mapping (app.css --sync-* tokens), the
+               SAME mapping the Account sheet dot and the Settings identity
+               header use. Guests stay idle grey. -->
+          <span
+            class:ok={data.user && syncStatus === 'synced'}
+            class:syncing={data.user && syncStatus === 'syncing'}
+            class:pending={data.user && syncStatus === 'pending'}
+            class:error={data.user && syncStatus === 'error'}
+            class:offline={data.user && syncStatus === 'offline'}
+          ></span>
           {syncStatusLabel(syncStatus)}
         </div>
         <button
@@ -849,10 +871,15 @@
   }
   .list-status span {
     width: 6px; height: 6px; border-radius: 50%;
-    background: var(--color-warning);
+    background: var(--sync-idle);
   }
-  .list-status span.online { background: var(--color-primary); box-shadow: 0 0 0 3px rgba(255, 255, 255,.18); }
-  .list-status span.syncing { background: var(--color-text-muted); animation: pulse 1.6s ease-in-out infinite; }
+  /* State → colour mapping — identical to the Account sheet dot and the
+     Settings identity header (see --sync-* tokens in app.css). */
+  .list-status span.ok { background: var(--sync-ok); box-shadow: 0 0 8px rgba(52, 211, 153, .5); }
+  .list-status span.syncing { background: var(--sync-busy); animation: pulse 1.6s ease-in-out infinite; }
+  .list-status span.pending { background: var(--sync-busy); }
+  .list-status span.error { background: var(--sync-error); }
+  .list-status span.offline { background: var(--sync-idle); }
   @keyframes pulse { 0%,100% { opacity: .4; } 50% { opacity: 1; } }
 
   .select-toggle {

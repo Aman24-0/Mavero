@@ -113,6 +113,12 @@
   // is a library-aware route — this call is what reconciles cloud state);
   // guests keep the static local-library label.
   let syncStatus = $state<SyncStatus>('pending');
+  // LIVE sync status — the cloud module dispatches a 'mavero:sync-status'
+  // CustomEvent on every status change (setSyncStatus in cloud.ts).
+  // loadSyncStatus() reads the value once; this listener keeps the
+  // identity dot live for background syncs (e.g. after a delete) without
+  // a reload. Registered in onMount, removed in onDestroy.
+  let syncStatusListener: ((event: Event) => void) | null = null;
 
   async function loadSyncStatus() {
     if (data.user) {
@@ -641,6 +647,12 @@
     // was removed (autoplay / autoResume / reducedMotion toggles were
     // never read by runtime code). Adult Mode loads via loadAdultMode below.
     void loadSyncStatus();
+    // LIVE sync-status subscription (see syncStatusListener above).
+    syncStatusListener = (event: Event) => {
+      const next = (event as CustomEvent<SyncStatus>).detail;
+      if (next) syncStatus = next;
+    };
+    window.addEventListener('mavero:sync-status', syncStatusListener);
     // Playback & data — load the persisted subtitle appearance once per
     // mount (the same store the player sheet reads; SSR renders defaults).
     subtitlePrefs = loadSubtitlePreferences();
@@ -683,6 +695,10 @@
       window.clearInterval(sessionRefreshTimer);
       sessionRefreshTimer = null;
     }
+    if (syncStatusListener) {
+      window.removeEventListener('mavero:sync-status', syncStatusListener);
+      syncStatusListener = null;
+    }
   });
 </script>
 
@@ -715,7 +731,16 @@
             {/if}
           {/if}
           <p class="identity-meta" aria-live="polite">
-            <span class:online={isAuthenticated && syncStatus === 'synced'} class:syncing={syncStatus === 'syncing'}></span>
+            <!-- Shared state → colour mapping (app.css --sync-* tokens),
+                 the SAME mapping the Account sheet dot and the Library
+                 status chip use. Guests stay idle grey. -->
+            <span
+              class:ok={isAuthenticated && syncStatus === 'synced'}
+              class:syncing={isAuthenticated && syncStatus === 'syncing'}
+              class:pending={isAuthenticated && syncStatus === 'pending'}
+              class:error={isAuthenticated && syncStatus === 'error'}
+              class:offline={isAuthenticated && syncStatus === 'offline'}
+            ></span>
             {isAuthenticated ? syncStatusLabel(syncStatus) : 'Guest profile · Local library'}
           </p>
         </div>
@@ -1355,11 +1380,16 @@
   }
   .identity-meta > span {
     width: 6px; height: 6px; border-radius: 50%;
-    background: var(--color-danger);
+    background: var(--sync-idle);
     flex: 0 0 auto;
   }
-  .identity-meta > span.online { background: var(--color-primary); box-shadow: 0 0 0 3px rgba(255, 255, 255,.18); }
-  .identity-meta > span.syncing { background: var(--color-text-muted); animation: pulse 1.6s ease-in-out infinite; }
+  /* State → colour mapping — identical to the Account sheet dot and the
+     Library status chip (see --sync-* tokens in app.css). */
+  .identity-meta > span.ok { background: var(--sync-ok); box-shadow: 0 0 8px rgba(52, 211, 153, .5); }
+  .identity-meta > span.syncing { background: var(--sync-busy); animation: pulse 1.6s ease-in-out infinite; }
+  .identity-meta > span.pending { background: var(--sync-busy); }
+  .identity-meta > span.error { background: var(--sync-error); }
+  .identity-meta > span.offline { background: var(--sync-idle); }
   @keyframes pulse { 0%,100% { opacity: .4; } 50% { opacity: 1; } }
   .sign-in-cta {
     grid-column: 1 / -1;
