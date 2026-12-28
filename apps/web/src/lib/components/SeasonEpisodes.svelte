@@ -237,6 +237,9 @@
     refreshEpisodeProgress();
     const handleSyncStatus = () => refreshEpisodeProgress();
     window.addEventListener('mavero:sync-status', handleSyncStatus);
+    // Watch/player fixes (topic 1c) — outside-tap close for the season
+    // dropdown (removed again in the cleanup below).
+    document.addEventListener('pointerdown', handleDocumentPointerDown);
     const initialSeason = (eligibleSeasonNumbers.length > 0)
       ? eligibleSeasonNumbers[eligibleSeasonNumbers.length - 1]
       : 1;
@@ -253,6 +256,7 @@
     });
     return () => {
       window.removeEventListener('mavero:sync-status', handleSyncStatus);
+      document.removeEventListener('pointerdown', handleDocumentPointerDown);
     };
   });
 
@@ -365,6 +369,22 @@
   let seasonDropdownOpen = false;
   let seasonDropdownEl: HTMLElement | undefined;
 
+  // Watch/player fixes (topic 1c) — OUTSIDE-TAP CLOSE. The dropdown only
+  // closed on select/Escape/Back until now; a tap anywhere else on the page
+  // left it hanging open. A single document-level `pointerdown` listener
+  // closes it when the event target is NOT inside the dropdown (the trigger
+  // button and the option list both live inside `.season-dropdown`, so taps
+  // there never close it here — the trigger's own onclick toggles). The
+  // listener is registered on mount and removed in the mount cleanup, and
+  // exits immediately while the dropdown is closed — a no-op for every
+  // pointer event of normal browsing.
+  function handleDocumentPointerDown(event: PointerEvent) {
+    if (!seasonDropdownOpen) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('.season-dropdown')) return;
+    seasonDropdownOpen = false;
+  }
+
   // Detail upgrade (fix 7) — the season dropdown carries the episode
   // count from seasonsData (season.episodeCount — the same fields the
   // component already reads; NO new fetch). Unknown count → the plain
@@ -392,7 +412,7 @@
 
 <section class="ep-section" aria-labelledby="ep-heading">
   <div class="ep-head">
-    <div>
+    <div class="ep-head-copy">
       <div class="ep-eyebrow">MAVERO / Series guide</div>
       <h2 class="ep-title" id="ep-heading">Episodes</h2>
       {#if season?.episodes?.length && seasonWatchedCount > 0}
@@ -532,12 +552,18 @@
      ancestor) keeps the exact previous look. No second color-extraction
      system — the MAV-22 palette engine remains the single source. */
   .ep-section { margin-top: clamp(28px, 4vw, 40px); }
+  /* Watch/player fixes (topic 1a) — ONE ROW at every breakpoint: the left
+     block (eyebrow + title + watched caption) sits against the season
+     dropdown on the right. The dropdown hugs its trigger and never wraps
+     onto its own line; the left block shrinks first (min-width: 0). */
   .ep-head {
-    display: flex; align-items: end; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: nowrap;
     gap: 16px;
     padding-bottom: 14px;
     border-bottom: 1px solid var(--color-border);
   }
+  .ep-head-copy { min-width: 0; }
   .ep-eyebrow {
     display: inline-flex; align-items: center; gap: 7px;
     color: var(--dp-accent, var(--color-primary));
@@ -590,7 +616,12 @@
 
   /* TV pass 7: season dropdown (replaced the tab row). A single
      "Season N ▾" button that opens a focusable list. */
-  .season-dropdown { position: relative; }
+  /* Watch/player fixes (topic 1a+1b) — the dropdown container hugs its
+     trigger (auto width, never stretches, never wraps), so the absolutely
+     positioned menu's `right: 0` now anchors it under the BUTTON instead
+     of the page's right edge (it was the page edge only while the mobile
+     override stretched the container to 100%). */
+  .season-dropdown { position: relative; flex: 0 0 auto; width: auto; }
   .season-dropdown-trigger {
     display: inline-flex; align-items: center; gap: 8px;
     min-height: 44px; padding: 8px 18px;
@@ -608,6 +639,9 @@
   .season-dropdown-trigger.open :global(svg) { transform: rotate(180deg); }
   .season-dropdown-list {
     position: absolute; top: calc(100% + 8px); right: 0; z-index: 10;
+    /* Watch/player fixes (topic 1b) — a long season list may never
+       overflow the viewport: hard cap with the standard 16px gutters. */
+    max-width: calc(100vw - 32px);
     display: flex; flex-direction: column; gap: 2px;
     min-width: 180px; padding: 6px;
     list-style: none; margin: 0;
@@ -816,8 +850,10 @@
      screen. The play affordance becomes a small overlay on the
      thumbnail so the row stays single-tap-target-friendly. */
   @media (max-width: 640px) {
-    .ep-head { flex-direction: column; align-items: start; gap: 12px; }
-    .season-dropdown { width: 100%; }
+    /* Watch/player fixes (topic 1a) — the two overrides that dropped the
+       dropdown BELOW the heading (column layout + 100% width) are REMOVED:
+       the header row stays one row at every breakpoint and the dropdown
+       hugs its trigger on phones exactly like on desktop. */
     .ep-list { padding-top: 4px; }
     .ep-row {
       grid-template-columns: 96px minmax(0, 1fr) auto;
