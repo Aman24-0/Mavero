@@ -125,6 +125,14 @@ const policySrc = await readFile(new URL('src/lib/shared/upcoming-policy.ts', ro
 // in prose; the CODE must be free of any title/name inspection machinery).
 const policyCode = policySrc.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 const upcomingPageSrc = await readFile(new URL('src/routes/upcoming/+page.svelte', root), 'utf8');
+// Upcoming upgrade — the compact rail-card / date-rail / filter-sheet
+// components the page now composes (the card-level contracts live in
+// the CARD source since the rails redesign moved the markup there).
+const upcomingCardSrc = await readFile(new URL('src/lib/components/UpcomingCard.svelte', root), 'utf8');
+const upcomingRailSrc = await readFile(new URL('src/lib/components/UpcomingRail.svelte', root), 'utf8');
+const upcomingSheetSrc = await readFile(new URL('src/lib/components/UpcomingFilterSheet.svelte', root), 'utf8');
+const upcomingViewSrc = await readFile(new URL('src/lib/shared/upcoming-view.ts', root), 'utf8');
+const upcomingRemindersSrc = await readFile(new URL('src/lib/client/upcoming-reminders.svelte.ts', root), 'utf8');
 const upcomingServerSrc = await readFile(new URL('src/routes/upcoming/+page.server.ts', root), 'utf8');
 const detailPageSrc = await readFile(new URL('src/lib/components/DetailPage.svelte', root), 'utf8');
 const mediaCardSrc = await readFile(new URL('src/lib/components/MediaCard.svelte', root), 'utf8');
@@ -809,45 +817,47 @@ assert.match(upcomingPageSrc, /import \{ appendReturnTo \} from '\$lib\/shared\/
 assert.match(upcomingPageSrc, /let currentReturnTo = \$derived\(`\$\{page\.url\.pathname\}\$\{page\.url\.search\}\$\{page\.url\.hash\}`\);/, 'return context captures pathname + search + hash (month/year/type/language + hash preserved)');
 assert.match(upcomingPageSrc, /const path = upcomingDetailPath\(item\.id\);\n\s*if \(!path\) return null;\n\s*return appendReturnTo\(path, currentReturnTo\);/, 'detailHref = appendReturnTo(strictPath, currentReturnTo) with malformed-ID fail-safe');
 assert.doesNotMatch(upcomingPageSrc, /item\.id\.replace\(/, 'blind prefix-strip replace is REMOVED from the page');
-assert.match(upcomingPageSrc, /aria-disabled/, 'malformed-ID cards render fail-safe (aria-disabled, no navigation)');
+assert.match(upcomingCardSrc, /aria-disabled/, 'malformed-ID cards render fail-safe (aria-disabled, no navigation) — the contract lives in the rail card now');
 assert.doesNotMatch(upcomingPageSrc, /goto\('\/upcoming'/, 'back-state is NOT replaced with a goto() to /upcoming (popstate + snapshot restoration preserved)');
 assert.doesNotMatch(upcomingPageSrc, /href="\/discover"/, 'no hardcoded /discover fallback on Upcoming');
 
-// --- 15b. THREE-FILTER UI CONTRACT (F7-B) ---
-// Exactly three filter controls: Date input | Type chips | Language dropdown.
-assert.match(upcomingPageSrc, /<input[^>]*id="upcoming-start-date"/, 'date filter uses a native <input type="date">');
-assert.match(upcomingPageSrc, /id="upcoming-start-date"[^>]*type="date"/, 'date input has type="date"');
-// F7: type filter changed from Dropdown to chips
-assert.match(upcomingPageSrc, /type-chips/, 'type filter uses chips (F7: was Dropdown)');
-assert.match(upcomingPageSrc, /<Dropdown id="upcoming-language" label="Language"/, 'language filter uses Dropdown');
-// F7: three dropdowns (Month, Year, Language) + type chips
-assert.equal((upcomingPageSrc.match(/<Dropdown id="upcoming-/g) ?? []).length, 1, 'exactly ONE filter dropdown (Language) + a native <input type="date"> for startDate + type chips (F7-B)');
-// All four filters live in the ONE filters-inner row.
+// --- 15b. FILTER UI CONTRACT (the compact-row + bottom-sheet upgrade) ---
+// The always-visible row: [Filters (N)] + type chips + My reminders +
+// the quick-date strip; the FULL filter set (dates/type/language/kind/
+// provider/genre/search) lives in the bottom sheet. Every value still
+// lives in the URL.
+assert.match(upcomingSheetSrc, /<input\s+type="date"/, 'the date filter is a native <input type="date"> (now inside the filter sheet)');
+assert.match(upcomingPageSrc, /type-chips/, 'type filter uses chips (F7: was Dropdown) — still on the compact row');
+assert.match(upcomingSheetSrc, /languageOptions/, 'the sheet receives the closed language list');
+assert.doesNotMatch(upcomingPageSrc, /import Dropdown from/, 'the language Dropdown is GONE — language is a sheet chip group now');
+assert.match(upcomingSheetSrc, /ufsheet-chip/, 'the sheet renders chip groups (language / kind / provider / genre)');
+// The compact row carries the Filters button, the type chips, the My
+// reminders toggle and the quick-date strip in ONE filters-inner.
 assert.equal((upcomingPageSrc.match(/class="filters-inner"/g) ?? []).length, 1, 'a single filters row container exists');
 {
-  const filtersBar = upcomingPageSrc.slice(upcomingPageSrc.indexOf('class="filters-inner"'), upcomingPageSrc.indexOf('</div>\n  </div>\n\n  <div class="upcoming-body"'));
-  // F7: type is now chips, not a dropdown with id="upcoming-type"
-  assert.ok(filtersBar.includes('upcoming-start-date') && filtersBar.includes('type-chip') && filtersBar.includes('upcoming-language'), 'Date input | Type(chips) | Language all render inside the one filters row');
+  const filtersBar = upcomingPageSrc.slice(upcomingPageSrc.indexOf('class="filters-inner"'), upcomingPageSrc.indexOf('<UpcomingFilterSheet'));
+  assert.ok(filtersBar.includes('filters-open') && filtersBar.includes('type-chip') && filtersBar.includes('remind-chip') && filtersBar.includes('when-chip'), 'Filters button | Type(chips) | My reminders | quick dates all render inside the one compact row');
 }
-// All four update the SAME URL query model.
-assert.match(upcomingPageSrc, /params\.set\('startDate', next\.startDate\)/, 'startDate written to URL');
-assert.match(upcomingPageSrc, /params\.set\('type', next\.type\)/, 'type written to URL');
-assert.match(upcomingPageSrc, /params\.set\('language', next\.language\)/, 'language written to URL');
-assert.match(upcomingPageSrc, /function setLanguage\(value: string\) \{ selectedLanguage = value; updateFilter\(\{ language: value \}\); \}/, 'language setter flows through the shared updateFilter model');
-// F7-B UX fix: page heading is now the CONCISE date-window
-// representation ("Sep 27 – Oct 26, 2026") instead of the verbose
-// "Next 30 days from..." copy. The page already says "Upcoming", so
-// the heading does not need to repeat that context.
+// All server-side filters still update the SAME URL query model (the
+// serializer lives in the shared upcoming-view module; the page routes
+// through it and resets pagination only when a SERVER filter changed).
+assert.match(upcomingViewSrc, /if \(state\.startDate && state\.startDate !== todayUtcDateString\(\)\) params\.set\('startDate', state\.startDate\);/, 'startDate written to URL (omitted when default)');
+assert.match(upcomingViewSrc, /if \(state\.type !== 'movie'\) params\.set\('type', state\.type\);/, 'type written to URL (omitted when default)');
+assert.match(upcomingViewSrc, /if \(state\.language !== 'all'\) params\.set\('language', state\.language\);/, 'language written to URL (omitted when default)');
+assert.match(upcomingPageSrc, /function navigateToState\(next: UpcomingSheetState\)/, 'every filter flows through the ONE navigateToState model (goto for server filters, replaceState for client filters)');
+assert.match(upcomingPageSrc, /serverFiltersChanged\(currentSheetState, next\)/, 'client-only filter changes skip the server round-trip (the cursor pagination keeps loading)');
+// F7-B UX fix carried into the upgrade: the month heading stays
+// concise + single-line.
 assert.match(upcomingPageSrc, /let startDateLabel = \$derived\.by\(/, 'page heading computes a startDateLabel');
 assert.match(upcomingPageSrc, /let windowEndLabel = \$derived\.by\(/, 'page heading computes a windowEndLabel');
 assert.match(upcomingPageSrc, /\{startDateLabel\} – \{windowEndLabel\}/, 'page heading uses the concise "{startDateLabel} – {windowEndLabel}" copy');
 assert.match(upcomingPageSrc, /\.month-heading \{[\s\S]*?white-space: nowrap;/, 'month-heading enforces single-line (no wrap) so the concise date-window heading stays one line on mobile');
-// F7-B UX fix: mobile uses a TWO-ROW filter layout
-// (Row 1 = Date + Language, Row 2 = Movies/Shows/Anime chips).
-// Tablet/desktop (>=768px) collapses back into a single horizontal row.
-assert.match(upcomingPageSrc, /\.filters-inner \{[\s\S]*?flex-direction: column;/, 'mobile filters stack vertically (two rows: Date+Language, then chips)');
-assert.match(upcomingPageSrc, /\.filter-row-filters|\.filter-row-chips/, 'filter rows are split into a filters row + a chips row');
-assert.match(upcomingPageSrc, /@media \(min-width: 768px\)[\s\S]*?\.filters-inner \{ flex-direction: row;/, 'tablet/desktop collapses the two rows back into a single horizontal row');
+// The compact row: vertical stack of (row → quick strip → chips) on
+// mobile via flex-direction column, and the quick-date strip scrolls
+// horizontally instead of overflowing 360px.
+assert.match(upcomingPageSrc, /\.filters-inner \{[\s\S]*?flex-direction: column;/, 'the compact filter row stacks vertically on mobile');
+assert.match(upcomingPageSrc, /\.when-strip \{[\s\S]*?overflow-x: auto;/, 'the quick-date strip scrolls horizontally (the page never scrolls sideways)');
+assert.match(upcomingPageSrc, /\.active-chips \{ display: flex; flex-wrap: wrap;/, 'active-filter chips wrap (never strand the Clear all control)');
 // Language label surfaces in the empty state.
 assert.match(upcomingPageSrc, /startDateLabel|windowEndLabel|languageLabel/, 'date + language labels participate in the empty-state copy');
 
@@ -880,16 +890,21 @@ assert.match(upcomingSrc, /mapWithConcurrency\((scopedC|c)andidates, [\s\S]*?LOO
 assert.match(upcomingSrc, /mapWithConcurrency\(seasonCandidates, [\s\S]*?LOOKUP_CONCURRENCY\)/, 'season candidate lookups use mapWithConcurrency');
 
 // --- 17. UI contracts ---
-// Dropdown components used for filters (not native select)
-assert.match(upcomingPageSrc, /import Dropdown from '\$components\/Dropdown\.svelte'/, 'page imports Dropdown component');
-// Provider logos rendered (series + movies) — max 3 + overflow marker
-assert.match(upcomingPageSrc, /provider-logo/, 'page renders provider logos');
-assert.match(upcomingPageSrc, /item\.providers\.slice\(0, 3\)/, 'page renders max 3 provider logos');
-assert.match(upcomingPageSrc, /provider-more/, 'page renders the +N provider overflow marker');
-// Phase F: movie release channel is clearly communicated
-assert.match(upcomingPageSrc, /function releaseKindLabel\(item: UpcomingItem\)/, 'release-kind label helper exists');
-assert.match(upcomingPageSrc, /'theatrical' \? 'Theatrical' : 'OTT'/, 'release channels render as Theatrical/OTT labels');
-assert.match(upcomingPageSrc, /class="ep-tag kind-tag">\{kindLabel\}/, 'kind tag rendered on movie cards');
+// The filter sheet replaces the dropdown era; the page composes it.
+assert.match(upcomingPageSrc, /import UpcomingFilterSheet from '\$components\/UpcomingFilterSheet\.svelte'/, 'page imports the filter sheet component');
+assert.match(upcomingPageSrc, /<UpcomingFilterSheet/, 'the filter sheet is mounted on the page');
+// Provider rendering moved into the rail card: the first 1-2 carry
+// their NAME next to the logo; the rest collapse into "+N" (§3).
+assert.match(upcomingCardSrc, /ucard-provider/, 'the rail card renders providers with logo + NAME (not logo-only)');
+assert.match(upcomingCardSrc, /item\.providers\.slice\(0, 2\)/, 'the rail card shows the first 1-2 providers by name');
+assert.match(upcomingCardSrc, /ucard-provider-more/, 'the rail card renders the +N provider overflow marker');
+// Phase F + §3: movie release channel is clearly communicated AND
+// visually distinct (Theatrical = solid white pill, OTT = outlined;
+// the cyan era is gone).
+assert.match(upcomingCardSrc, /ucard-kind/, 'the rail card renders release-kind badges');
+assert.match(upcomingCardSrc, /\{kind === 'theatrical' \? 'Theatrical' : 'OTT'\}/, 'release channels render as Theatrical/OTT labels');
+assert.match(upcomingCardSrc, /class:solid=\{kind === 'theatrical'\}/, 'Theatrical is the SOLID badge variant (white pill) and OTT the outlined one');
+assert.doesNotMatch(upcomingCardSrc, /--color-secondary/, 'the card carries NO cyan accents (the white-accent consistency contract)');
 // JustWatch attribution: the shared AppFooter (single attribution system) renders on Upcoming
 assert.match(upcomingPageSrc, /import AppFooter from '\$components\/AppFooter\.svelte'/, 'page imports the shared AppFooter');
 assert.match(upcomingPageSrc, /<AppFooter\b/, 'page renders the shared AppFooter (TMDB + social links)');
@@ -905,13 +920,20 @@ assert.match(upcomingPageSrc, /<div class="header-eyebrow"><Calendar size=\{13\}
 // Empty state
 assert.match(upcomingPageSrc, /No releases found/, 'page has empty state heading');
 assert.match(upcomingPageSrc, /Reset to today/, 'page has a Reset-to-today CTA in the empty state (F7-B)');
-// Items grouped by day
+// Items grouped by day, rendered as date-wise HORIZONTAL RAILS (the
+// layout upgrade): one section per date + a scroll-snap rail + a
+// desktop edge arrow that only appears while the rail can scroll.
 assert.match(upcomingPageSrc, /dayGroups/, 'page groups items by day');
-assert.match(upcomingPageSrc, /day-label/, 'page renders day labels');
-// Series card shows Sxx · Exx
-assert.match(upcomingPageSrc, /S\{String\(item\.season\)\.padStart\(2, '0'\)\} · E\{String\(item\.episode\)\.padStart\(2, '0'\)\}/, 'series card shows Sxx · Exx');
-// Anime card shows Episode N
-assert.match(upcomingPageSrc, /Episode \{item\.episode\}/, 'anime card shows Episode N');
+assert.match(upcomingPageSrc, /import UpcomingRail from '\$components\/UpcomingRail\.svelte'/, 'the page composes the date rails');
+assert.match(upcomingRailSrc, /urail-label/, 'the rail renders day labels');
+assert.match(upcomingRailSrc, /scroll-snap-type: x proximity/, 'the rail is a scroll-snap horizontal strip');
+assert.match(upcomingRailSrc, /canRight = el\.scrollLeft \+ el\.clientWidth < el\.scrollWidth - 4/, 'the desktop arrow renders ONLY while the rail can scroll (measured, never a dead button)');
+assert.match(upcomingRailSrc, /@media \(hover: none\)/, 'touch devices scroll natively — the arrows hide there');
+// Series card shows Sxx · Exx / Anime card shows Episode N (card-level
+// contracts — the markup moved into the rail card).
+assert.match(upcomingCardSrc, /S\{String\(item\.season\)\.padStart\(2, '0'\)\} · E\{String\(item\.episode\)\.padStart\(2, '0'\)\}/, 'series card shows Sxx · Exx');
+assert.match(upcomingCardSrc, /Episode \{item\.episode\}/, 'anime card shows Episode N');
+assert.match(upcomingCardSrc, /upcomingCountdownLabel/, 'the rail card renders the countdown label (Today / Tomorrow / In N days)');
 
 // --- Upcoming back link REMOVED (Phase F.3 — main navigation page) ---
 // The legacy /account back-pill was removed from the page markup, its
