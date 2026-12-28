@@ -91,6 +91,12 @@
   // release eligibility from the episode's airDate; missing/invalid dates
   // stay conservatively released (trusted-availability fallback).
   import { isEpisodeReleased } from '$lib/shared/episode-eligibility';
+  // Watch/player fixes (topic 4c) — the player's episode sheet mirrors the
+  // detail page's read-only watch state (completed tick + muted title,
+  // in-progress bar) from the SAME local progress store. Read-only consumer:
+  // no writes, no DB mutation, no server call from the shell.
+  import { getLocalProgressRecords } from '$lib/client/progress/service';
+  import type { WatchProgressRecord } from '$lib/client/progress/types';
   // TASK B — DevTools-level diagnostics collector: window errors,
   // failed player fetch/XHR and engine fatals are captured while the session
   // is open and attached to every playback failure report.
@@ -1980,6 +1986,13 @@
     window.addEventListener('orientationchange', handleViewportResize);
     window.visualViewport?.addEventListener('resize', handleViewportResize);
     document.addEventListener('fullscreenchange', handlePlayerFullscreenChange);
+    // Watch/player fixes (topic 4c) — read the episode-sheet watch state
+    // once on mount and again on every cloud sync (the same
+    // 'mavero:sync-status' window event the cloud module dispatches);
+    // removed in the cleanup below.
+    refreshEpisodeSheetProgress();
+    const handleSheetSyncStatus = () => refreshEpisodeSheetProgress();
+    window.addEventListener('mavero:sync-status', handleSheetSyncStatus);
     // Player UI V2 (Part 1, Phase 2): touch gestures over the player surface.
     // The controller is created ONCE per mount and destroyed in cleanup (no
     // duplicate listeners across mount cycles); per-touch gating below makes
@@ -2287,6 +2300,9 @@
       // the probe listener do not outlive the component).
       clearVidvaultSilentDiagnostic();
       window.removeEventListener('message', handleVidvaultProbeMessage);
+      // Watch/player fixes (topic 4c): the episode-sheet sync listener dies
+      // with the shell.
+      window.removeEventListener('mavero:sync-status', handleSheetSyncStatus);
       // Phase 2-I (PLR-02): remove the viewport MediaQueryList listener —
       // matches the addEventListener call above. Without this, each
       // mount cycle leaked a listener on the MediaQueryList.
@@ -4140,7 +4156,53 @@
   function selectSheetSeason(season: number): void {
     if (season === sheetDisplaySeason) return;
     sheetViewingSeason = season;
+    // Watch/player fixes (topic 4c) — a season switch re-reads the local
+    // progress records so the newly listed rows show current ticks/bars.
+    refreshEpisodeSheetProgress();
     onSeasonSelect(season);
+  }
+
+  // ─── Watch/player fixes (topic 4c) — EPISODE-SHEET WATCH STATE ────────
+  // The SAME read-only derivation the detail page's episode list uses
+  // (getLocalProgressRecords → filter contentType/contentId → per-episode
+  // lookup): completed → tick on the still + muted title; in progress → a
+  // thin bar on the still's bottom edge (currentTime/duration, clamped);
+  // no record → the row is byte-identical to before. Re-read on mount, on
+  // every in-sheet season switch (selectSheetSeason above) and on the
+  // 'mavero:sync-status' window event (listener removed on destroy).
+  let episodeSheetProgress: WatchProgressRecord[] = [];
+
+  function refreshEpisodeSheetProgress(): void {
+    void getLocalProgressRecords()
+      .then((records) => {
+        episodeSheetProgress = records.filter((record) => record.contentType === content.type && record.contentId === content.id);
+      })
+      .catch(() => { episodeSheetProgress = []; });
+  }
+
+  // Keyed "season:episode" lookup — records carry their own season, so the
+  // map works for ANY displayed season; when two records share a key, the
+  // most recently watched one wins.
+  $: episodeSheetProgressMap = (() => {
+    const map = new Map<string, WatchProgressRecord>();
+    for (const record of episodeSheetProgress) {
+      if (typeof record.season !== 'number' || typeof record.episode !== 'number') continue;
+      const key = `${record.season}:${record.episode}`;
+      const existing = map.get(key);
+      if (!existing || record.lastWatchedAt > existing.lastWatchedAt) map.set(key, record);
+    }
+    return map;
+  })();
+
+  function episodeSheetWatched(episode: PlayerEpisode): WatchProgressRecord | undefined {
+    return episodeSheetProgressMap.get(`${episode.season}:${episode.number}`);
+  }
+
+  // Clamped 0-100 fill percent — null when the duration is unknown (no
+  // denominator → no bar, exactly like the detail page's derivation).
+  function episodeSheetProgressPercent(record: WatchProgressRecord): number | null {
+    if (!(record.duration > 0)) return null;
+    return Math.min(100, Math.max(0, Math.round((record.currentTime / record.duration) * 100)));
   }
 
   function openEpisodeSheet(trigger: HTMLElement) {
@@ -4770,7 +4832,7 @@
               aria-label={`Season ${season.number}${season.episodeCount ? `, ${season.episodeCount} episodes` : ''}`}
               onclick={() => selectSheetSeason(season.number)}
             >
-              Season {season.number}
+              Season {season.number}{#if season.episodeCount} · {season.episodeCount}{/if}
             </button>
           {/each}
         </div>
@@ -4807,10 +4869,11 @@
                  the "Upcoming" badge in place of the now-playing dot. Released
                  rows are byte-identical to before. -->
             {@const released = episodeIsReleased(episode)}
+            {@const sheetWatched = episodeSheetWatched(episode)}
             <button class="sheet-option episode-row" class:active={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number} class:ep-upcoming={!released} aria-current={currentEpisode?.season === episode.season && currentEpisode?.episode === episode.number ? 'true' : undefined} type="button" disabled={!released} aria-label={released ? undefined : `${episode.title} — upcoming, not yet available`} onclick={() => { if (released) chooseEpisode({ season: episode.season, episode: episode.number, title: episode.title }); }}>
-              <span class="episode-still" aria-hidden="true">{#if episode.still}<img src={episode.still} alt="" loading="lazy" width="96" height="54" />{/if}</span>
+              <span class="episode-still" aria-hidden="true">{#if episode.still}<img src={episode.still} alt="" loading="lazy" width="96" height="54" />{/if}{#if sheetWatched?.completionState === 'completed'}<span class="ep-sheet-tick"><Check size={11} strokeWidth={2.6} /></span>{:else if sheetWatched && sheetWatched.currentTime > 0}{@const sheetPct = episodeSheetProgressPercent(sheetWatched)}{#if sheetPct !== null}<span class="ep-sheet-progress"><span style={`width: ${sheetPct}%`}></span></span>{/if}{/if}</span>
               <span class="episode-copy">
-                <strong>{String(episode.number).padStart(2, '0')}. {episode.title}</strong>
+                <strong class:muted={sheetWatched?.completionState === 'completed'}>{String(episode.number).padStart(2, '0')}. {episode.title}</strong>
                 <small>{episode.runtime ?? 'Episode'}{episode.airDate ? ` · ${formatAirDate(episode.airDate)}` : ''}</small>
                 {#if episode.overview}<span class="episode-overview">{episode.overview}</span>{/if}
               </span>
@@ -5501,6 +5564,15 @@
   .episode-sheet .sheet-option.episode-row:hover { opacity: 0.95; }
   .episode-still { flex: 0 0 96px; width: 96px; height: 54px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(12, 16, 24, 0.06); }
   .episode-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Watch/player fixes (topic 4c) — the sheet mirrors the detail page's
+     episode watch state: completed → tick on the still + muted title;
+     in-progress → a thin bar along the still's bottom edge (track + clamped
+     fill); no record → the row renders exactly as before (no extra chrome). */
+  .episode-still { position: relative; }
+  .ep-sheet-tick { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #050708; background: var(--sync-ok, #34d399); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+  .ep-sheet-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.18); }
+  .ep-sheet-progress span { position: absolute; inset: 0 auto 0 0; background: var(--pg-accent, #ff4d7d); box-shadow: 0 0 8px rgba(255, 77, 125, 0.5); }
+  .episode-copy strong.muted { color: var(--pg-ink-dim, #5b6573); }
   /* BUG 3 FIX: the overview is clamped to 2 lines with ellipsis so it can
      never push into the next row. */
   .episode-overview {

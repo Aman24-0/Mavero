@@ -100,11 +100,12 @@
   function sourceRowName(entry: PlayerServerOption): string {
     return entry.language ?? entry.label ?? 'Source';
   }
-  function sourceRowMeta(entry: PlayerServerOption): string {
-    // The small provider label rides on the right — keep the existing contract
-    // (the entry's server tag when it adds information beyond the row name).
-    return entry.server ?? '';
-  }
+  // Watch/player fixes (topic 4b) — the SOURCE row's right-side meta USED to
+  // render `entry.server` — the ADAPTER NAME the SERVER column already shows
+  // (and the very column the user picked to reveal these rows), so every
+  // SOURCE row repeated the same string. The redundant meta is DROPPED: the
+  // row now shows the health dot + the language/label name only, and no
+  // empty meta span is ever rendered.
 
   // Part C — selecting a server (adapter) ONLY updates the local selection
   // scope + repopulates the SOURCE column. It does NOT trigger onServer or
@@ -153,7 +154,6 @@
             <button class="row" class:row-red={healthFor(entry.url) === 'red'} class:row-green={healthFor(entry.url) === 'green'} role="option" aria-selected={entry.url === selectedServer} type="button" onclick={() => chooseSourceEntry(entry)}>
               <span class="dot" class:dot-green={healthFor(entry.url) === 'green'} class:dot-red={healthFor(entry.url) === 'red'} aria-hidden="true"></span>
               <span class="rn">{sourceRowName(entry)}</span>
-              {#if sourceRowMeta(entry)}<span class="rm">{sourceRowMeta(entry)}</span>{/if}
             </button>
           {/each}
         {/if}

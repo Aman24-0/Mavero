@@ -242,30 +242,6 @@ export async function getFavoritesByStatus(status?: WatchlistStatus) {
   return status ? records.filter((record) => normalizeWatchlistStatus(record.status) === status) : records;
 }
 
-export async function promoteProgressToWatching(progressRecords: WatchProgressRecord[]) {
-  const [favorites, deletions] = await Promise.all([listFavorites(), listFavoriteDeletions()]);
-  const deletedKeys = new Set(deletions.map((record) => record.key));
-  const byKey = new Map<string, FavoriteRecord>();
-  for (const record of favorites) byKey.set(record.key, { ...record, status: normalizeWatchlistStatus(record.status) });
-  const inProgress = progressRecords.filter((record) => record.completionState !== 'completed' && record.currentTime > 0);
-  for (const progress of inProgress) {
-    const key = favoriteKey(progress.contentType, progress.contentId);
-    if (deletedKeys.has(key)) continue;
-    const existing = byKey.get(key);
-    if (existing && normalizeWatchlistStatus(existing.status) === 'completed') {
-      // 2026-12-28 — a completed favorite is only kept while no NEW episode
-      // has been watched since: a series that was (wrongly) marked completed
-      // while an episode is in progress flips back to 'watching'. A title
-      // the user marked completed and has not re-watched stays completed.
-      if (!(progress.lastWatchedAt > existing.updatedAt)) continue;
-    }
-    if (existing && normalizeWatchlistStatus(existing.status) === 'watching') continue;
-    const saved = await saveFavorite(progress.contentType, progress.contentId, progress.snapshot, Date.now(), 'watching');
-    byKey.set(key, saved);
-  }
-  return [...byKey.values()].sort((a, b) => b.updatedAt - a.updatedAt);
-}
-
 export async function getLocalFavorites() {
   return listFavorites();
 }
