@@ -101,13 +101,13 @@ assert.match(searchPage, /function dropRecentSearch\(entry: string\)/, 'individu
 assert.match(searchPage, /function runRecentSearch\(entry: string\)/, 're-running a recent search is wired');
 assert.match(searchPage, /\.recent-scroll \{[\s\S]*overflow-x: auto/, 'the row scrolls horizontally (contained)');
 assert.match(searchPage, /\.recent-scroll::-webkit-scrollbar \{ display: none; \}/, 'the row hides its scrollbar');
-assert.match(searchPage, /\.recent-run:focus-visible, \.recent-remove:focus-visible \{ outline: 2px solid var\(--color-focus\)/, 'recent controls keep focus-visible states');
+assert.match(searchPage, /\.recent-run:focus-visible, \.recent-remove:focus-visible/, 'recent controls keep focus-visible states');
 // Recording happens on successful search execution.
 assert.match(searchPage, /recentSearches = recordRecentSearch\(normalized\);/, 'successful searches record the query');
 // SCOPE RESTRICTION — the existing search contracts are unchanged.
 assert.match(searchPage, /export const snapshot = \{/, 'the page snapshot mechanism is unchanged');
 assert.match(searchPage, /scheduleSearch\(\)\s*\{\s*\n?\s*if \(timer\) clearTimeout\(timer\);\s*\n?\s*timer = setTimeout\(runSearch, 340\)/, 'the 340ms debounce contract is unchanged');
-assert.match(searchPage, /\/api\/content\/search\?\$\{params\.toString\(\)\}/, 'the search API call is unchanged');
+assert.match(searchPage, /\/api\/content\/search\?\$\{searchParamsFor\(/, 'the search API call goes through the one query-string builder');
 assert.match(searchPage, /typeOptions: \{ value: TypeFilter; label: string \}\[\] = \[\s*\{ value: 'All', label: 'All' \},\s*\{ value: 'Movie', label: 'Movie' \},\s*\{ value: 'TV Show', label: 'TV Show' \}\s*\]/, 'the All/Movie/TV Show filter set is unchanged');
 assert.match(searchPage, /placeholder="Search movies, shows, or anime"/, 'the search input is unchanged');
 // Scope restriction: no Explorer filter architecture (chips/feed/taxonomy)

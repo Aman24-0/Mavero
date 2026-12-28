@@ -146,8 +146,10 @@ await assert.rejects(
   assert.match(searchSource, /\{ value: 'TV Show', label: 'TV Show' \}/);
   assert.doesNotMatch(searchSource, /\{ value: 'Anime'/,
     'Search page must NOT have an Anime filter chip');
-  assert.doesNotMatch(searchSource, /All services|All genres|Release date|Clear all/,
-    'Search page must NOT have service/genre/sort/Clear-all filters');
+  assert.doesNotMatch(searchSource, /All services|All genres|Release date/,
+    'Search page must NOT have service/genre/sort filters');
+  assert.doesNotMatch(searchSource, /SearchFilterSheet|appliedFilters|Filters \(/,
+    'Search page must NOT have a filter sheet (the filters live on /discover)');
 }
 
 // ============================================================================

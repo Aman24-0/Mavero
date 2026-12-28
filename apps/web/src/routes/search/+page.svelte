@@ -9,21 +9,17 @@
     Compass,
     History,
     XCircle,
-    SlidersHorizontal,
     AlertCircle,
     TrendingUp
   } from 'lucide-svelte';
   import ScrollToTop from '$components/ScrollToTop.svelte';
   import AppFooter from '$components/AppFooter.svelte';
-  import SearchFilterSheet from '$components/SearchFilterSheet.svelte';
   import SkeletonCard from '$components/SkeletonCard.svelte';
   import { getRecentSearches, recordRecentSearch, removeRecentSearch, clearRecentSearches } from '$lib/client/recent-searches';
   import { track } from '$lib/client/analytics/track';
   import type { PageData } from './$types';
   import { PRODUCTION_ORIGIN } from '$lib/shared/seo';
   import { IS_WGT_BUILD } from '$lib/shared/build-mode';
-  import { DISCOVER_GENRES } from '$lib/shared/discover-taxonomy';
-  import { ottProviders } from '$lib/shared/ott';
   import type { MediaItem } from '$data/content';
 
   // BUG 3 FIX: MediaCard is lazily imported only when results exist.
@@ -50,13 +46,10 @@
   // mis-route.
   type TypeFilter = 'All' | 'Movie' | 'TV Show';
 
-  // Filter-sheet state — three closed-set filters the API already
-  // supports, living in the URL next to q / type (shareable, back-safe):
-  //   genre — a TMDB numeric id from the ONE shared taxonomy
-  //   ott   — a provider key from the shared ottProviders list
-  //   sort  — 'release-desc' | 'release-asc' ('' = relevance default)
-  // '' is always the "no filter" state; every change re-runs page 1.
-  type FilterState = { genre: string; ott: string; sort: string };
+  // Search is for a title you ALREADY know — no genre / provider / sort
+  // filters here (those live on /discover, where the user does not know
+  // what to look for). The page exposes only the query + the three
+  // content types.
 
   // svelte-ignore state_referenced_locally -- intentional initial-value capture; the search effect re-syncs on every navigation
   // `typeof` guards: on the static-SPA build (BUILD_TARGET=wgt) the server
@@ -68,12 +61,6 @@
   );
   // svelte-ignore state_referenced_locally -- intentional initial-value capture; the search effect re-syncs on every navigation
   let results = $state<MediaItem[]>(Array.isArray(data.items) ? data.items : []);
-  // svelte-ignore state_referenced_locally -- intentional initial-value capture; the search effect re-syncs on every navigation
-  let appliedFilters = $state<FilterState>({
-    genre: typeof data.filters?.genre === 'string' ? data.filters.genre : '',
-    ott: typeof data.filters?.ott === 'string' ? data.filters.ott : '',
-    sort: typeof data.filters?.sort === 'string' ? data.filters.sort : ''
-  });
   // Pagination state (page 1 comes from SSR; pages 2+ append via the
   // sentinel below — the same discipline as the Discover grid / Upcoming).
   // svelte-ignore state_referenced_locally -- intentional initial-value capture; the search effect re-syncs on every navigation
@@ -102,9 +89,9 @@
   // presses Back (browser Back OR DetailPage back-arrow icon, which now
   // uses `history.back()`), SvelteKit captures this snapshot before
   // navigating away and restores it when the user returns — so the
-  // search query, selected type, filters, complete (multi-page) result
-  // list, pagination position, and any error message are all preserved
-  // without re-typing.
+  // search query, selected type, complete (multi-page) result list,
+  // pagination position, and any error message are all preserved without
+  // re-typing.
   //
   // Only JSON-serializable, user-visible state is snapshotted. The
   // request/race-protection primitives (requestController, requestSequence,
@@ -120,7 +107,6 @@
   type SearchSnapshot = {
     query: string;
     type: TypeFilter;
-    filters: FilterState;
     results: MediaItem[];
     currentPage: number;
     hasNextPage: boolean;
@@ -131,7 +117,6 @@
     capture: (): SearchSnapshot => ({
       query,
       type,
-      filters: { ...appliedFilters },
       results,
       currentPage,
       hasNextPage,
@@ -142,11 +127,6 @@
       if (!value || typeof value !== 'object') return;
       query = typeof value.query === 'string' ? value.query : '';
       type = value.type === 'Movie' || value.type === 'TV Show' ? value.type : 'All';
-      appliedFilters = {
-        genre: typeof value.filters?.genre === 'string' ? value.filters.genre : '',
-        ott: typeof value.filters?.ott === 'string' ? value.filters.ott : '',
-        sort: typeof value.filters?.sort === 'string' ? value.filters.sort : ''
-      };
       results = Array.isArray(value.results) ? value.results : [];
       currentPage = typeof value.currentPage === 'number' && value.currentPage >= 1 ? value.currentPage : 1;
       hasNextPage = value.hasNextPage === true;
@@ -164,21 +144,6 @@
 
   function typeParam(value: TypeFilter): 'movie' | 'series' | undefined {
     return value === 'Movie' ? 'movie' : value === 'TV Show' ? 'series' : undefined;
-  }
-
-  // A genre id is only valid while the ACTIVE type can actually carry it:
-  // TMDB's movie and TV genre taxonomies only overlap on the shared ids
-  // (`kind: 'both'`), so sending a movie-only id (e.g. Horror) under a TV
-  // Show / All filter would silently empty the half that lacks it. The
-  // type switch re-validates the applied genre and clears it when it
-  // stops matching (the sheet's list narrows the same way).
-  function genreValidForType(id: string, value: TypeFilter): boolean {
-    if (!id) return true;
-    const genre = DISCOVER_GENRES.find((entry) => String(entry.id) === id);
-    if (!genre) return false;
-    if (value === 'Movie') return genre.kind !== 'tv';
-    if (value === 'TV Show') return genre.kind !== 'movie';
-    return genre.kind === 'both';
   }
 
   function isSearchRouteActive() {
@@ -201,11 +166,6 @@
     if (normalized) urlParams.set('q', normalized); else urlParams.delete('q');
     const selectedType = typeParam(type);
     if (selectedType) urlParams.set('type', selectedType); else urlParams.delete('type');
-    // Filter upgrade: genre / ott / sort live in the URL next to q / type —
-    // shareable, back-safe, and the SSR loader parses the same params.
-    if (appliedFilters.genre) urlParams.set('genre', appliedFilters.genre); else urlParams.delete('genre');
-    if (appliedFilters.ott) urlParams.set('ott', appliedFilters.ott); else urlParams.delete('ott');
-    if (appliedFilters.sort) urlParams.set('sort', appliedFilters.sort); else urlParams.delete('sort');
     replaceState(`${page.url.pathname}${urlParams.toString() ? `?${urlParams.toString()}` : ''}`, {});
   }
 
@@ -215,15 +175,12 @@
   }
 
   // Build the search endpoint's query string — the ONE place that knows
-  // the full param set (page 1 and pages 2+ use the same filters, so an
-  // appended page always matches the SSR/deep-link page 1).
+  // the full param set (page 1 and pages 2+ use the same query + type, so
+  // an appended page always matches the SSR/deep-link page 1).
   function searchParamsFor(normalized: string, targetPage: number): string {
     const params = new URLSearchParams({ q: normalized, page: String(targetPage) });
     const selectedType = typeParam(type);
     if (selectedType) params.set('type', selectedType);
-    if (appliedFilters.genre) params.set('genre', appliedFilters.genre);
-    if (appliedFilters.ott) params.set('ott', appliedFilters.ott);
-    if (appliedFilters.sort) params.set('sort', appliedFilters.sort);
     return params.toString();
   }
 
@@ -242,8 +199,8 @@
       return;
     }
 
-    // A NEW query / type / filter combination always restarts at page 1
-    // and REPLACES the list — the in-flight request is aborted as before.
+    // A NEW query / type combination always restarts at page 1 and
+    // REPLACES the list — the in-flight request is aborted as before.
     const requestId = ++requestSequence;
     requestController?.abort();
     const controller = new AbortController();
@@ -370,77 +327,11 @@
 
   function selectType(value: TypeFilter) {
     type = value;
-    // The applied genre must survive the type switch only if the new
-    // type can carry it (see genreValidForType) — otherwise the chip
-    // would filter with an id the other half of the catalog never has.
-    if (!genreValidForType(appliedFilters.genre, type)) appliedFilters = { ...appliedFilters, genre: '' };
     syncUrl();
     if (query.trim()) void runSearch(); else results = [];
   }
 
-  // ============================================================
-  // FILTER SHEET — draft-in / applied-out (the Upcoming sheet
-  // contract). Apply hands the draft over; every change re-runs
-  // page 1 through the SAME abort/race guard, and every value is
-  // written to the URL (shareable + back-safe).
-  // ============================================================
-  let sheetOpen = $state(false);
-
-  const activeFilterCount = $derived(
-    (appliedFilters.genre ? 1 : 0) + (appliedFilters.ott ? 1 : 0) + (appliedFilters.sort ? 1 : 0)
-  );
-
-  // Chip labels resolve from the SAME closed lists the sheet offers —
-  // an unknown id/key degrades to its raw value instead of inventing one.
-  const activeChips = $derived.by(() => {
-    const chips: { key: 'genre' | 'ott' | 'sort'; label: string; clear: () => void }[] = [];
-    if (appliedFilters.genre) {
-      const genre = DISCOVER_GENRES.find((entry) => String(entry.id) === appliedFilters.genre);
-      chips.push({
-        key: 'genre',
-        label: `Genre: ${genre?.name ?? appliedFilters.genre}`,
-        clear: () => applyFilters({ ...appliedFilters, genre: '' })
-      });
-    }
-    if (appliedFilters.ott) {
-      const provider = ottProviders.find((entry) => entry.key === appliedFilters.ott);
-      chips.push({
-        key: 'ott',
-        label: provider?.label ?? appliedFilters.ott,
-        clear: () => applyFilters({ ...appliedFilters, ott: '' })
-      });
-    }
-    if (appliedFilters.sort) {
-      chips.push({
-        key: 'sort',
-        label: appliedFilters.sort === 'release-desc' ? 'Newest first' : 'Oldest first',
-        clear: () => applyFilters({ ...appliedFilters, sort: '' })
-      });
-    }
-    return chips;
-  });
-
-  function applyFilters(next: FilterState) {
-    // The sheet's Apply hands the draft over and closes (the Upcoming
-    // contract) — the chips call this same entry point while it is
-    // already closed, so closing here is always safe.
-    sheetOpen = false;
-    const changed = next.genre !== appliedFilters.genre || next.ott !== appliedFilters.ott || next.sort !== appliedFilters.sort;
-    appliedFilters = { ...next };
-    syncUrl();
-    // A filter change re-runs page 1 (the abort/race guard inside covers
-    // an in-flight append or search). No query → nothing to re-run; the
-    // filters simply wait in the URL for the next search.
-    if (changed && query.trim()) void runSearch();
-  }
-
-  function clearAllFilters() {
-    applyFilters({ genre: '', ott: '', sort: '' });
-  }
-
-  // X button inside the search input — clears the query and the results
-  // (the filters stay: they describe the NEXT search too, and each chip
-  // above the list still removes them individually).
+  // X button inside the search input — clears the query and the results.
   function clearQuery() {
     query = '';
     results = [];
@@ -564,7 +455,7 @@
 <div class="search-page">
   <!-- Search hero — the compact header scale (the redesigned Discover /
        Upcoming pages): eyebrow + one-line title, the search field as the
-       primary element, then the filter row and recent searches. -->
+       primary element, then the type segmented row and recent searches. -->
   <section class="search-hero" aria-label="Search MAVERO">
     <div class="search-hero-inner">
       <div class="header-eyebrow"><Search size={13} aria-hidden="true" /> MAVERO / Search</div>
@@ -591,16 +482,11 @@
         {/if}
       </div>
 
-      <!-- The compact filter row (the Discover / Upcoming pattern): ONE
-           row — [Filters (N)] + the type segmented. Anime is intentionally
-           NOT a separate filter — anime movies appear under Movie, anime
-           series under TV Show. -->
+      <!-- The type segmented control — the ONLY filter on Search (a title
+           you already know). Anime is intentionally NOT a separate filter —
+           anime movies appear under Movie, anime series under TV Show.
+           Genre / provider / sort filters live on /discover only. -->
       <div class="filter-row">
-        <button class="filters-open" type="button" onclick={() => (sheetOpen = true)} aria-haspopup="dialog">
-          <SlidersHorizontal size={14} aria-hidden="true" />
-          <span>Filters</span>
-          {#if activeFilterCount > 0}<span class="filters-count">{activeFilterCount}</span>{/if}
-        </button>
         <div class="type-segmented" role="tablist" aria-label="Filter search by type">
           {#each typeOptions as option}
             <button
@@ -614,21 +500,6 @@
           {/each}
         </div>
       </div>
-
-      <!-- Active filter chips + Clear all (the Discover bar contract):
-           each chip removes ONE filter; Clear all returns to the plain
-           query search. -->
-      {#if activeChips.length > 0}
-        <div class="active-chips" aria-label="Active filters">
-          {#each activeChips as chip (chip.key)}
-            <button class="active-chip" type="button" aria-label={`Remove filter ${chip.label}`} onclick={chip.clear}>
-              <span>{chip.label}</span>
-              <X size={11} aria-hidden="true" />
-            </button>
-          {/each}
-          <button class="clear-all" type="button" onclick={clearAllFilters}>Clear all</button>
-        </div>
-      {/if}
 
       <!-- Recent searches: horizontal row below the search controls;
            hidden entirely when empty; each entry re-runs the search,
@@ -665,14 +536,6 @@
       {/if}
     </div>
   </section>
-
-  <SearchFilterSheet
-    open={sheetOpen}
-    applied={appliedFilters}
-    typeFilter={type}
-    onApply={applyFilters}
-    onClose={() => (sheetOpen = false)}
-  />
 
   <!-- Status / messages -->
   {#if errorMessage}
@@ -733,7 +596,7 @@
       <section class="empty-search" aria-live="polite">
         <div class="empty-mark" aria-hidden="true"><Search size={22} /></div>
         <h2>No matching stories.</h2>
-        <p>Try another title, switch the type filter, or loosen the active filters.</p>
+        <p>Try another title or switch the type filter.</p>
         <div class="empty-actions">
           <button class="empty-action" type="button" onclick={clearQuery}>Clear search</button>
           <a class="empty-action empty-action-ghost" href="/discover">Browse Discover</a>
@@ -871,31 +734,12 @@
   .clear-btn:active { transform: scale(.94); }
   .clear-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-  /* === Compact filter row: [Filters (N)] + the type segmented === */
+  /* === Type segmented control (the only filter on Search) === */
   .filter-row {
     display: flex; align-items: center; gap: 8px;
     margin-top: 14px;
     min-width: 0;
   }
-  .filters-open {
-    flex: none;
-    display: inline-flex; align-items: center; gap: 7px;
-    height: 36px; padding: 0 13px; border-radius: var(--radius-sm);
-    border: 1px solid var(--color-border-strong);
-    background: var(--color-surface-raised);
-    color: var(--color-text);
-    font: inherit;
-    font-size: .74rem; font-weight: 700;
-    cursor: pointer;
-  }
-  .filters-open :global(svg) { color: var(--color-text-muted); }
-  .filters-count {
-    min-width: 18px; text-align: center;
-    font-size: .6rem; font-weight: 800;
-    background: var(--color-primary); color: #050708;
-    border-radius: 999px; padding: 2px 6px;
-  }
-  .filters-open:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
   .type-segmented {
     display: inline-flex; gap: 4px;
@@ -924,46 +768,6 @@
   .type-seg:hover { color: var(--color-text); }
   .type-seg:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
   .type-seg.active { color: #050708; background: var(--color-primary); box-shadow: var(--glow-primary); }
-
-  /* Active-filter chips + Clear all (the Discover bar contract). */
-  .active-chips {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    margin-top: 10px;
-    min-width: 0;
-    padding-bottom: 2px;
-  }
-  .active-chip {
-    display: inline-flex; align-items: center; gap: 5px;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid var(--color-primary-border);
-    background: var(--color-primary-soft);
-    color: var(--color-text);
-    font: inherit;
-    font-size: .62rem;
-    cursor: pointer;
-    min-width: 0;
-    max-width: 100%;
-  }
-  .active-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .clear-all {
-    flex: 0 0 auto;
-    height: 28px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--color-text-muted);
-    font: inherit;
-    font-size: .62rem; font-weight: 800;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .clear-all:hover { color: var(--color-text); }
-  .active-chip:focus-visible, .clear-all:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
   /* Recent searches — compact horizontal row, contained scroll (never
      page-level horizontal overflow), hidden entirely when empty, with
@@ -1237,16 +1041,14 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  /* Mobile — full-width search input, 2-column results, the filter row
-     keeps [Filters] + segmented on one line (the segmented shrinks). */
+  /* Mobile — full-width search input, 2-column results, the type
+     segmented fills the row (the chips shrink to fit). */
   @media (max-width: 640px) {
     .search-hero { padding-top: 16px; padding-bottom: 14px; }
     .search-heading { margin-bottom: 12px; font-size: clamp(1.25rem, 5.4vw, 1.6rem); }
     .search-field { height: 52px; }
     .search-field input { font-size: .88rem; }
     .filter-row { flex-wrap: nowrap; }
-    .filters-open { padding: 0 11px; }
-    .filters-open span:not(.filters-count) { display: none; }
     .type-segmented { display: flex; flex: 1 1 auto; width: auto; }
     .type-seg { flex: 1 1 0; min-width: 0; padding: 0 8px; justify-content: center; }
     .results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 11px; }
