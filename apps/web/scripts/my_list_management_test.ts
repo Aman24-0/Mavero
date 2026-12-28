@@ -413,8 +413,11 @@ async function resetLocal() {
   assert.match(myListSource, /value: 'watching'/);
   assert.match(myListSource, /value: 'planned'/);
   assert.match(myListSource, /value: 'completed'/);
-  // No Anime filter chip (My List does not surface Anime as a separate status).
-  assert.doesNotMatch(myListSource, /value: 'anime'/);
+  // The STATUS chips stay watching / planned / completed — Anime is a TYPE
+  // filter (typeFilterOptions) now, never a status.
+  const statusOptionsBlock = myListSource.match(/const statusOptions[\s\S]*?\];/)?.[0] ?? '';
+  assert.match(statusOptionsBlock, /value: 'watching'/, 'status chips carry watching');
+  assert.doesNotMatch(statusOptionsBlock, /anime/, 'status chips stay watching/planned/completed (Anime is a type filter)');
   // Selection state keyed by stable identity (Set<string> of `${type}:${id}`).
   assert.match(myListSource, /let selectedKeys = \$state<Set<string>>\(/, 'selection is a Set<string>');
   assert.match(myListSource, /selectedKeys\.has\(`\$\{item\.type\}:\$\{item\.id\}`\)/, 'membership checked by stable identity');

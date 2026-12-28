@@ -1,12 +1,13 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { ArrowRight, Bookmark, CheckCircle2, Clock3, Eye, ListVideo, LoaderCircle, CheckSquare, Square, Trash2, X } from 'lucide-svelte';
+  import { ArrowRight, Bookmark, CheckCircle2, Clock3, Eye, ListVideo, LoaderCircle, CheckSquare, Square, Trash2, X, Search } from 'lucide-svelte';
   import type { PageData } from './$types';
   import type { MediaItem } from '$data/content';
-  import MediaCard from '$components/MediaCard.svelte';
   import ScrollToTop from '$components/ScrollToTop.svelte';
+  import AppFooter from '$components/AppFooter.svelte';
+  import DiscoverDropdown from '$components/DiscoverDropdown.svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import SelectionSheet from '$components/SelectionSheet.svelte';
   import { batchRemoveFromMyList, batchSetFavoriteStatus, getLocalFavorites, getLocalPersistenceState, getLocalProgressRecords, type FavoriteIdentity } from '$lib/client/progress/service';
@@ -19,6 +20,17 @@
   import { showSuccessToast, showErrorToast } from '$lib/client/toast.svelte';
 
   let { data }: { data: PageData } = $props();
+
+  // MediaCard is lazy-imported (the Search page pattern): the first paint
+  // only needs the lightweight page chrome — the card's dependency tree
+  // loads once the list actually has items.
+  let MediaCardComponent = $state<any>(null);
+  async function loadMediaCard() {
+    if (MediaCardComponent) return;
+    const mod = await import('$components/MediaCard.svelte');
+    MediaCardComponent = mod.default;
+  }
+
   let records = $state<FavoriteRecord[]>([]);
   let progressRecords = $state<import('$lib/client/progress/types').WatchProgressRecord[]>([]);
   let loaded = $state(false);
@@ -44,7 +56,108 @@
   ];
   function statusFromUrl(): WatchlistStatus | null { const value = page.url.searchParams.get('status'); return value === 'watching' || value === 'planned' || value === 'completed' ? value : null; }
   let selectedStatus = $derived(statusFromUrl());
-  let visibleRecords = $derived(records.filter((record) => !selectedStatus || normalizeWatchlistStatus(record.status) === selectedStatus));
+
+  // ============================================================
+  // Search / type / sort — CLIENT-side over the local records and
+  // URL-backed (?q=&type=&sort=) next to ?status=, so the state is
+  // shareable and Back restores it. The status chips copy the current
+  // search params (chipHref), so switching a tab keeps them.
+  // ============================================================
+  type LibraryTypeFilter = 'all' | 'movie' | 'series' | 'anime';
+  type LibrarySort = 'recent' | 'added' | 'az' | 'rating';
+  const typeFilterOptions: { value: LibraryTypeFilter; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'movie', label: 'Movies' },
+    { value: 'series', label: 'Shows' },
+    { value: 'anime', label: 'Anime' }
+  ];
+  const sortOptions: { value: LibrarySort; label: string }[] = [
+    { value: 'recent', label: 'Recently watched' },
+    { value: 'added', label: 'Recently added' },
+    { value: 'az', label: 'A–Z' },
+    { value: 'rating', label: 'Rating' }
+  ];
+  function typeFromUrl(): LibraryTypeFilter {
+    const value = page.url.searchParams.get('type');
+    return value === 'movie' || value === 'series' || value === 'anime' ? value : 'all';
+  }
+  function sortFromUrl(): LibrarySort {
+    const value = page.url.searchParams.get('sort');
+    return value === 'added' || value === 'az' || value === 'rating' ? value : 'recent';
+  }
+  function queryFromUrl(): string { return (page.url.searchParams.get('q') ?? '').trim(); }
+  let activeType = $derived(typeFromUrl());
+  let activeSort = $derived(sortFromUrl());
+  let activeQuery = $derived(queryFromUrl());
+  // svelte-ignore state_referenced_locally -- intentional initial-value capture; afterNavigate re-syncs it on every navigation
+  let searchInput = $state(queryFromUrl());
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  afterNavigate(() => { searchInput = queryFromUrl(); });
+
+  function updateLibraryUrl(patch: Record<string, string>) {
+    const params = new URLSearchParams(page.url.searchParams);
+    Object.entries(patch).forEach(([key, value]) => {
+      if (value) params.set(key, value); else params.delete(key);
+    });
+    const query = params.toString();
+    replaceState(query ? `/library?${query}` : '/library', {});
+  }
+  function setTypeFilter(value: string) {
+    renderedCount = LIBRARY_BATCH_SIZE;
+    updateLibraryUrl({ type: value === 'all' ? '' : value });
+    haptic('light');
+  }
+  function setSort(value: string) {
+    renderedCount = LIBRARY_BATCH_SIZE;
+    updateLibraryUrl({ sort: value === 'recent' ? '' : value });
+  }
+  function onSearchInput() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      renderedCount = LIBRARY_BATCH_SIZE;
+      updateLibraryUrl({ q: searchInput.trim() });
+    }, 200);
+  }
+  function clearLibraryFilters() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchInput = '';
+    renderedCount = LIBRARY_BATCH_SIZE;
+    updateLibraryUrl({ q: '', type: '', sort: '' });
+  }
+  let hasActiveLibraryFilters = $derived(Boolean(activeQuery) || activeType !== 'all');
+
+  // Anime is the snapshot flag (isAnime) or the legacy 'anime' contentType —
+  // the same classification the card badge uses.
+  function recordMatchesType(record: FavoriteRecord, type: LibraryTypeFilter): boolean {
+    if (type === 'all') return true;
+    const isAnime = record.snapshot?.isAnime === true || record.contentType === 'anime';
+    if (type === 'anime') return isAnime;
+    if (type === 'movie') return !isAnime && record.contentType === 'movie';
+    return !isAnime && record.contentType === 'series';
+  }
+  function recordMatchesQuery(record: FavoriteRecord, query: string): boolean {
+    if (!query) return true;
+    return (record.snapshot?.title ?? '').toLowerCase().includes(query);
+  }
+  function sortRecords(list: FavoriteRecord[], sort: LibrarySort): FavoriteRecord[] {
+    const copy = [...list];
+    if (sort === 'added') return copy.sort((a, b) => b.createdAt - a.createdAt);
+    if (sort === 'az') return copy.sort((a, b) => (a.snapshot?.title ?? '').localeCompare(b.snapshot?.title ?? '', undefined, { sensitivity: 'base' }));
+    if (sort === 'rating') return copy.sort((a, b) => (b.snapshot?.rating ?? 0) - (a.snapshot?.rating ?? 0));
+    return copy.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  // The FULL filtered + sorted record list — selection, counts and
+  // "Select all" operate on this list, not on the rendered batch.
+  let visibleRecords = $derived.by(() => {
+    const query = activeQuery.toLowerCase();
+    const list = records.filter((record) =>
+      (!selectedStatus || normalizeWatchlistStatus(record.status) === selectedStatus) &&
+      recordMatchesType(record, activeType) &&
+      recordMatchesQuery(record, query)
+    );
+    return sortRecords(list, activeSort);
+  });
   let visibleItems = $derived(visibleRecords.map((record) => favoriteToMedia({ ...record, status: normalizeWatchlistStatus(record.status) }, progressRecords)));
   let totalCount = $derived(records.length);
   let watchingCount = $derived(records.filter((r) => normalizeWatchlistStatus(r.status) === 'watching').length);
@@ -54,8 +167,60 @@
   let selectedCount = $derived(selectedKeys.size);
   let allVisibleSelected = $derived(visibleRecords.length > 0 && visibleRecords.every((record) => selectedKeys.has(record.key)));
 
-  function chipHref(status: WatchlistStatus) { const params = new URLSearchParams(page.url.searchParams); if (selectedStatus === status) params.delete('status'); else params.set('status', status); const query = params.toString(); return query ? `/library?${query}` : '/library'; }
-  async function selectStatus(status: WatchlistStatus) { await goto(chipHref(status), { replaceState: true, keepFocus: true, noScroll: true }); }
+  // ============================================================
+  // BATCH PAGINATION — big libraries stay smooth: the grid renders
+  // LIBRARY_BATCH_SIZE items, an IntersectionObserver sentinel + a
+  // visible "Load more" button append the next batch. Resets whenever
+  // the filter / search / sort / status changes.
+  // ============================================================
+  const LIBRARY_BATCH_SIZE = 24;
+  let renderedCount = $state(LIBRARY_BATCH_SIZE);
+  let renderedItems = $derived(visibleItems.slice(0, renderedCount));
+  let hasMoreItems = $derived(renderedItems.length < visibleItems.length);
+  function loadMoreItems() {
+    renderedCount = Math.min(visibleItems.length, renderedCount + LIBRARY_BATCH_SIZE);
+  }
+  let sentinelEl = $state<HTMLDivElement | undefined>(undefined);
+  $effect(() => {
+    const el = sentinelEl;
+    const more = hasMoreItems;
+    // Re-arm after every batch: the sentinel can still be inside the
+    // observer's rootMargin, so a fresh observer is what keeps the
+    // loading going while the user stays at the bottom.
+    void renderedItems.length;
+    if (!el || !more || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMoreItems();
+    }, { rootMargin: '600px 0px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+
+  // Lazy MediaCard import fires as soon as there is something to render.
+  $effect(() => {
+    if (visibleItems.length > 0) void loadMediaCard();
+  });
+
+  // ============================================================
+  // CONTINUE WATCHING — the default view only (All titles, no type
+  // filter, no search): in-progress records with real playback data,
+  // newest first, max 10. Hidden when nothing is in progress.
+  // ============================================================
+  let continueWatching = $derived.by(() => {
+    if (selectedStatus || activeType !== 'all' || activeQuery) return [] as MediaItem[];
+    return records
+      .filter((record) => normalizeWatchlistStatus(record.status) === 'watching')
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((record) => favoriteToMedia({ ...record, status: normalizeWatchlistStatus(record.status) }, progressRecords))
+      .filter((item) => typeof item.progress === 'number' && item.progress > 0)
+      .slice(0, 10);
+  });
+
+  // The status chip links COPY the current search params (q / type / sort),
+  // so switching tabs keeps the search + type filter; status=null is the
+  // "All titles" chip.
+  function chipHref(status: WatchlistStatus | null) { const params = new URLSearchParams(page.url.searchParams); if (status === null || selectedStatus === status) params.delete('status'); else params.set('status', status); const query = params.toString(); return query ? `/library?${query}` : '/library'; }
+  async function selectStatus(status: WatchlistStatus | null) { renderedCount = LIBRARY_BATCH_SIZE; await goto(chipHref(status), { replaceState: true, keepFocus: true, noScroll: true }); }
   function syncStatusLabel(status: SyncStatus) { return ({ synced: 'Synced across devices', syncing: 'Syncing your library…', pending: 'Local-first library', offline: 'Offline · Local cache active', error: 'Cloud sync will retry later' } satisfies Record<SyncStatus, string>)[status]; }
 
   // ============================================================
@@ -338,7 +503,13 @@
   {/if}
 
   <nav class="status-nav" aria-label="Filter Library by status">
-    <a class:active={!selectedStatus} class="status-chip all-chip" href="/library" aria-current={!selectedStatus ? 'page' : undefined}>
+    <a
+      class:active={!selectedStatus}
+      class="status-chip all-chip"
+      href={chipHref(null)}
+      aria-current={!selectedStatus ? 'page' : undefined}
+      onclick={(event) => { event.preventDefault(); void selectStatus(null); }}
+    >
       <ListVideo size={15} /><span>All titles</span><b>{totalCount}</b>
     </a>
     {#each statusOptions as option}
@@ -356,6 +527,53 @@
     {/each}
   </nav>
 
+  <!-- Search + type + sort — CLIENT-side over the local records, every
+       control URL-backed (?q=&type=&sort=) next to ?status= so the view is
+       shareable and Back restores it. The status chips copy these params. -->
+  <div class="library-controls">
+    <div class="lib-search" role="search">
+      <Search size={15} aria-hidden="true" />
+      <label class="sr-only" for="library-search">Search your library</label>
+      <input
+        id="library-search"
+        type="search"
+        placeholder="Search your library"
+        autocomplete="off"
+        spellcheck="false"
+        bind:value={searchInput}
+        oninput={onSearchInput}
+      />
+      {#if searchInput}
+        <button
+          class="lib-search-clear"
+          type="button"
+          aria-label="Clear library search"
+          onclick={() => { searchInput = ''; onSearchInput(); }}
+        ><X size={14} /></button>
+      {/if}
+    </div>
+    <div class="lib-type-chips" role="group" aria-label="Filter library by type">
+      {#each typeFilterOptions as option (option.value)}
+        <button
+          type="button"
+          class="lib-type-chip"
+          class:active={activeType === option.value}
+          aria-pressed={activeType === option.value}
+          onclick={() => setTypeFilter(option.value)}
+        >{option.label}</button>
+      {/each}
+    </div>
+    <div class="lib-sort">
+      <DiscoverDropdown
+        label="Sort"
+        ariaLabel="Sort your library"
+        value={activeSort}
+        options={sortOptions}
+        onChange={setSort}
+      />
+    </div>
+  </div>
+
   <div class="list-body">
     {#if !loaded}
       <section class="loading-state" aria-live="polite">
@@ -370,12 +588,27 @@
         <button class="retry-btn" type="button" onclick={loadList}>Try again</button>
       </section>
     {:else if visibleItems.length}
+      {#if continueWatching.length && !selectionMode}
+        <section class="continue-rail" aria-labelledby="continue-rail-title">
+          <div class="section-heading">
+            <h2 id="continue-rail-title">
+              <span class="section-eyebrow">Pick up where you left off</span>
+              <span class="section-count">Continue watching</span>
+            </h2>
+          </div>
+          <div class="cw-rail">
+            {#each continueWatching as item (item.type + ':' + item.id)}
+              {#if MediaCardComponent}<MediaCardComponent {item} compact />{/if}
+            {/each}
+          </div>
+        </section>
+      {/if}
       <section class="list-section" aria-labelledby="list-section-title">
         <div class="section-heading">
-          <div>
-            <div class="section-eyebrow">{visibleLabel}</div>
-            <h2 id="list-section-title">{visibleItems.length} {visibleItems.length === 1 ? 'title' : 'titles'} in view</h2>
-          </div>
+          <h2 id="list-section-title">
+            <span class="section-eyebrow">{visibleLabel}</span>
+            <span class="section-count">{visibleItems.length} {visibleItems.length === 1 ? 'title' : 'titles'}</span>
+          </h2>
           <div class="section-actions">
             {#if selectionMode}
               <button
@@ -390,21 +623,38 @@
               </button>
             {/if}
             {#if selectedStatus && !selectionMode}
-              <a class="quiet-link" href="/library">Show all <ArrowRight size={14} /></a>
+              <a class="quiet-link" href={chipHref(null)}>Show all <ArrowRight size={14} /></a>
             {/if}
           </div>
         </div>
         <div class="media-grid">
-          {#each visibleItems as item (item.type + ':' + item.id)}
-            <MediaCard
-              {item}
-              editorial
-              selectable={selectionMode}
-              selected={selectedKeys.has(`${item.type}:${item.id}`)}
-              onSelect={toggleSelectItem}
-            />
+          {#each renderedItems as item (item.type + ':' + item.id)}
+            {#if MediaCardComponent}
+              <MediaCardComponent
+                {item}
+                editorial
+                selectable={selectionMode}
+                selected={selectedKeys.has(`${item.type}:${item.id}`)}
+                onSelect={toggleSelectItem}
+              />
+            {/if}
           {/each}
         </div>
+        {#if hasMoreItems}
+          <div class="list-more" bind:this={sentinelEl}>
+            <button class="load-more-btn" type="button" onclick={loadMoreItems}>
+              Load more · {visibleItems.length - renderedItems.length} left
+            </button>
+          </div>
+        {/if}
+      </section>
+    {:else if hasActiveLibraryFilters}
+      <section class="empty-state" aria-live="polite">
+        <div class="empty-mark" aria-hidden="true"><Search size={22} /></div>
+        <div class="empty-eyebrow">MAVERO / Library</div>
+        <h2>No titles match.</h2>
+        <p>Try a different title, or clear the search and type filters.</p>
+        <button class="empty-action" type="button" onclick={clearLibraryFilters}>Clear filters</button>
       </section>
     {:else if selectedStatus}
       {@const current = statusOptions.find((option) => option.value === selectedStatus)}
@@ -425,6 +675,11 @@
       </section>
     {/if}
   </div>
+
+  <!-- Shared footer INSIDE the page wrapper so the bottom clearance sits
+       below it (the Discover / Upcoming / Search structure). appConfig
+       comes from the root layout load — no extra loader roundtrip. -->
+  <AppFooter telegramUrl={data.appConfig?.telegramUrl ?? null} discordUrl={data.appConfig?.discordUrl ?? null} />
 </div>
 
 <!-- Floating action bar — appears when ≥1 titles are selected. ONE shared
@@ -642,6 +897,101 @@
     grid-template-columns: repeat(auto-fill, minmax(150px, 182px));
     justify-content: start;
     gap: 28px 16px;
+  }
+
+  /* === Search / type / sort controls (client-side, URL-backed) === */
+  .library-controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 0 var(--l-gutter);
+    margin-top: -6px;
+  }
+  .lib-search {
+    display: flex; align-items: center; gap: 8px;
+    flex: 1 1 200px; min-width: 0;
+    height: 36px; padding: 0 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+  }
+  .lib-search:focus-within { border-color: var(--color-primary-border); }
+  .lib-search input {
+    flex: 1 1 auto; min-width: 0;
+    border: 0; background: transparent; outline: none;
+    color: var(--color-text);
+    font: inherit; font-size: .78rem;
+  }
+  .lib-search input::placeholder { color: var(--color-text-deep); }
+  .lib-search-clear {
+    flex: none; display: grid; place-items: center;
+    width: 24px; height: 24px;
+    border: 0; border-radius: 50%;
+    background: transparent; color: var(--color-text-muted);
+    cursor: pointer;
+  }
+  .lib-search-clear:hover { color: var(--color-text); background: var(--color-primary-soft); }
+  .lib-search-clear:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+  .lib-type-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .lib-type-chips::-webkit-scrollbar { display: none; }
+  .lib-type-chip {
+    height: 32px; padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    font: inherit; font-size: .7rem; font-weight: 700;
+    white-space: nowrap; cursor: pointer;
+    transition: color var(--motion-fast) var(--ease-out),
+                border-color var(--motion-fast) var(--ease-out),
+                background var(--motion-fast) var(--ease-out);
+  }
+  .lib-type-chip:hover { color: var(--color-text); border-color: var(--color-primary-border); }
+  .lib-type-chip.active { color: #050708; border-color: var(--color-primary); background: var(--color-primary); }
+  .lib-type-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+  .lib-sort { margin-left: auto; }
+
+  /* === Continue watching rail === */
+  .continue-rail { padding-top: 14px; }
+  .cw-rail {
+    display: grid; grid-auto-flow: column;
+    grid-auto-columns: clamp(140px, 38vw, 200px);
+    gap: 12px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+  }
+  .cw-rail::-webkit-scrollbar { display: none; }
+  .cw-rail > * { scroll-snap-align: start; min-width: 0; }
+
+  /* === Merged section heading (eyebrow + count on one block) === */
+  .section-heading h2 .section-eyebrow { display: block; margin-bottom: 5px; }
+  .section-count { display: block; }
+
+  /* === Batch pagination === */
+  .list-more { display: flex; justify-content: center; padding: 22px 0 6px; }
+  .load-more-btn {
+    height: 40px; padding: 0 18px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 999px;
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font: inherit; font-size: .74rem; font-weight: 700;
+    cursor: pointer;
+    transition: border-color var(--motion-fast) var(--ease-out),
+                background var(--motion-fast) var(--ease-out);
+  }
+  .load-more-btn:hover { border-color: var(--color-primary-border); background: var(--color-primary-soft); }
+  .load-more-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+  /* The filter-empty "Clear filters" is a <button> — strip the link-only
+     defaults the shared .empty-action rule does not cover. */
+  button.empty-action { border: 0; font: inherit; cursor: pointer; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
   }
 
   .loading-state {
