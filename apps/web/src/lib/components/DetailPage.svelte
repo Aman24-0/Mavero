@@ -111,6 +111,10 @@
   let resumeEpisode = $state<{ season: number; episode: number } | undefined>(undefined);
   let hasActiveProgress = $state(false);
   let overviewExpanded = $state(false);
+  // Detail upgrade (fix 1) — the hero genre expander. The hero keeps the
+  // compact 4-chip default; "+N more" is now a real button that expands
+  // the FULL genre list inline and collapses back.
+  let genresExpanded = $state(false);
   // MAV-23 Fix 4 — INLINE trailer playback inside the cinematic backdrop.
   // The trailer plays in the hero artwork area using the SAME YouTube
   // embed source contract as the former modal (no new provider, no new
@@ -371,8 +375,10 @@
   });
 
   // Compact genre presentation for the first viewport: at most 4 genre
-  // chips on bounded rows; the FULL list lives in the Overview facts
-  // (never let a long genre list dominate the hero).
+  // chips on bounded rows. The FULL list is reachable in TWO ways (fix 1):
+  // the "+N more" button expands it inline in the hero, and the complete
+  // comma-joined list renders in the More Details "Genres" row — no genre
+  // is ever unreachable.
   const MAX_HERO_GENRES = 4;
   const heroGenres = $derived(item.genres.slice(0, MAX_HERO_GENRES));
   const heroGenreOverflow = $derived(Math.max(0, item.genres.length - MAX_HERO_GENRES));
@@ -431,6 +437,11 @@
     if (isSeriesLike && item.creators?.length) rows.push({ label: 'Creators', value: item.creators.join(', ') });
     const language = languageName(item.originalLanguage);
     if (language) rows.push({ label: 'Original language', value: language });
+    // Detail upgrade (fix 1) — the FULL genre list, comma-joined and
+    // presence-gated. Owner-approved addition to the grid: the hero
+    // dedup contract stays for every OTHER fact, but genres past the
+    // first 4 chips were previously unreachable anywhere on the page.
+    if (item.genres.length > 0) rows.push({ label: 'Genres', value: item.genres.join(', ') });
     // Series counts: the hero shows "N seasons" when seasons exist
     // (else episodes) — More Details completes the OTHER count only.
     if (isSeriesLike && item.seasons && item.episodes) rows.push({ label: 'Episodes', value: String(item.episodes) });
@@ -1425,8 +1436,24 @@
       <div class="hero-lower">
         {#if heroGenres.length}
           <div class="genre-chips">
-            {#each heroGenres as genre (genre)}<span class="genre-chip">{genre}</span>{/each}
-            {#if heroGenreOverflow > 0} <span class="genre-more">+{heroGenreOverflow} more</span>{/if}
+            {#if genresExpanded}
+              {#each item.genres as genre (genre)}<span class="genre-chip">{genre}</span>{/each}
+            {:else}
+              {#each heroGenres as genre (genre)}<span class="genre-chip">{genre}</span>{/each}
+            {/if}
+            {#if heroGenreOverflow > 0}
+              <!-- Detail upgrade (fix 1) — "+N more" is a real toggle:
+                   expands the full genre list inline (same chip styling)
+                   and collapses back. The 4-chip default keeps the first
+                   viewport compact; the same data is always reachable in
+                   the More Details Genres row too. -->
+              <button
+                class="genre-more"
+                type="button"
+                onclick={() => (genresExpanded = !genresExpanded)}
+                aria-expanded={genresExpanded}
+              >{genresExpanded ? `-${heroGenreOverflow} less` : `+${heroGenreOverflow} more`}</button>
+            {/if}
           </div>
         {/if}
 
@@ -2085,7 +2112,18 @@
     font-size: .62rem; font-weight: 700; letter-spacing: .02em;
     white-space: nowrap;
   }
-  .genre-more { color: var(--color-text-deep); font-size: .62rem; font-weight: 600; }
+  /* Detail upgrade (fix 1) — the expander is a real button now: same
+     size vocabulary as the chips, underlined accent text. */
+  .genre-more {
+    border: 0; background: transparent; cursor: pointer;
+    padding: 3px 4px;
+    color: var(--dp-accent);
+    font: inherit; font-size: .62rem; font-weight: 700;
+    text-decoration: underline; text-underline-offset: 3px;
+    transition: color var(--motion-fast) var(--ease-out);
+  }
+  .genre-more:hover { color: var(--color-text); }
+  .genre-more:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 2px; border-radius: 4px; }
 
   /* MAV-24 Issue 1 — the hero synopsis preview CSS is REMOVED with the
      markup: the Overview section below the hero owns the synopsis. */
