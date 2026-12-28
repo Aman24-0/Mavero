@@ -379,6 +379,12 @@
   let seasonDropdownOpen = false;
   let seasonDropdownEl: HTMLElement | undefined;
 
+  // Detail upgrade (fix 7) — the season dropdown carries the episode
+  // count from seasonsData (season.episodeCount — the same fields the
+  // component already reads; NO new fetch). Unknown count → the plain
+  // "Season N" label (never "· undefined").
+  $: selectedSeasonEpisodeCount = seasonsData?.find((entry) => entry.number === selectedSeason)?.episodeCount;
+
   function toggleSeasonDropdown() {
     seasonDropdownOpen = !seasonDropdownOpen;
   }
@@ -438,13 +444,14 @@
           onclick={toggleSeasonDropdown}
           onkeydown={handleSeasonDropdownKeydown}
         >
-          <span>Season {selectedSeason}</span>
+          <span>Season {selectedSeason}{#if selectedSeasonEpisodeCount} · {selectedSeasonEpisodeCount} episode{selectedSeasonEpisodeCount === 1 ? '' : 's'}{/if}</span>
           <ChevronDown size={16} aria-hidden="true" />
         </button>
         {#if seasonDropdownOpen}
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions a11y_no_noninteractive_tabindex -->
           <ul class="season-dropdown-list" role="listbox" tabindex="0" onkeydown={handleSeasonDropdownKeydown}>
             {#each eligibleSeasonNumbers as seasonNumber (seasonNumber)}
+              {@const optionCount = seasonsData?.find((entry) => entry.number === seasonNumber)?.episodeCount}
               <li>
                 <button
                   type="button"
@@ -453,7 +460,7 @@
                   role="option"
                   aria-selected={selectedSeason === seasonNumber}
                   onclick={() => selectSeason(seasonNumber)}
-                >Season {seasonNumber}</button>
+                >Season {seasonNumber}{#if optionCount} · {optionCount} episode{optionCount === 1 ? '' : 's'}{/if}</button>
               </li>
             {/each}
           </ul>
