@@ -10,7 +10,7 @@
   // REMOVED — playback must open in the device's existing orientation; the
   // manual Landscape control in the player remains the only orientation
   // entry point (no automatic rotation from any playback path).
-  import { ArrowLeft, Heart, Play, Share2, Star, ListPlus, Film, Download, AlertCircle, LoaderCircle, AlertTriangle, Maximize, Minimize, Clock, X, ExternalLink } from 'lucide-svelte';
+  import { ArrowLeft, Heart, Play, Share2, Star, ListPlus, Film, Download, AlertCircle, LoaderCircle, AlertTriangle, Maximize, Minimize, Clock, X, ExternalLink, Bell } from 'lucide-svelte';
   import SelectionSheet from '$components/SelectionSheet.svelte';
   import InterstitialAd from '$lib/components/ads/InterstitialAd.svelte';
   // Performance pass (A2): DownloadSheet is lazy-loaded — it's a heavy
@@ -37,6 +37,10 @@
   // GSC JSON-LD fix (2026-10): safe serialization for the ld+json head block.
   import { escapeJsonForScript, jsonLdScriptElement } from '$lib/shared/json-ld';
   import { haptic } from '$lib/client/haptics';
+  // Detail upgrade (fix 2) — device-local "Remind me" for upcoming
+  // titles. The SAME store the Upcoming page's bell uses: no new
+  // storage key, no DB, no server call.
+  import { isUpcomingReminded, toggleUpcomingReminder, upcomingReminderVersion } from '$lib/client/upcoming-reminders.svelte';
   import { showSuccessToast, showErrorToast } from '$lib/client/toast.svelte';
   import { track } from '$lib/client/analytics/track';
   import type { PublicDownloadProvider, DownloadMediaType } from '$lib/shared/downloader';
@@ -366,13 +370,47 @@
   );
   const playSubLabel = $derived(isSeriesLike && resumeEpisode ? `S${resumeEpisode.season} · E${resumeEpisode.episode}` : '');
 
-  // Upcoming MOVIES (release date in the future): no Play/Download — a
-  // disabled "Upcoming" state with the release date instead.
+  // Upcoming titles (release / first-air date in the future): no
+  // Play/Download — a disabled "Upcoming" state with the release date
+  // + the Remind me control (fix 2). 2026-12 audit (8b): the check now
+  // covers SERIES-LIKE titles too — a series whose first air date is in
+  // the future renders the same disabled state instead of a live Play
+  // button. A series that has already aired renders exactly as before.
   const isUpcoming = $derived.by(() => {
-    if (isSeriesLike || !item.releaseDate) return false;
+    if (!item.releaseDate) return false;
     const d = new Date(item.releaseDate + 'T00:00:00Z');
     return !isNaN(d.getTime()) && d.getTime() > Date.now();
   });
+
+  // Detail upgrade (fix 2) — the reminder identity MUST match the
+  // Upcoming page's event id for the same title (upcoming.ts): movies
+  // carry `movie-<tmdbId>`, anime movies `anime-movie-<tmdbId>` (the
+  // provider pipeline IS the movie pipeline; only the detail route is
+  // canonical anime-movie). Series upcoming EVENTS on the Upcoming page
+  // are episode-level (`series-<id>-s<season>e<episode>`); the detail
+  // page has no episode context, so a series reminder carries the
+  // deterministic series-level id (`series-<id>` / `anime-<id>`) — it
+  // still feeds the same store, the Upcoming page's reminders mode and
+  // the Settings "clear local data" row.
+  const reminderId = $derived.by(() => {
+    if (isSeriesLike) return `${type === 'anime' ? 'anime' : 'series'}-${item.id}`;
+    return item.isAnime && item.animeFormat === 'movie' ? `anime-movie-${item.id}` : `movie-${item.id}`;
+  });
+  // The same 'movie' | 'series' | 'anime' value the Upcoming page passes.
+  const reminderType = $derived<'movie' | 'series' | 'anime'>(isSeriesLike ? (type === 'anime' ? 'anime' : 'series') : 'movie');
+  // Reactive: ANY toggle anywhere bumps upcomingReminderVersion — the
+  // label re-derives instantly (the same version-tracked pattern the
+  // Upcoming page uses).
+  const isReminded = $derived.by(() => {
+    void upcomingReminderVersion.version;
+    try { return isUpcomingReminded(reminderId); } catch { return false; }
+  });
+
+  function toggleDetailReminder() {
+    if (!item.releaseDate) return;
+    haptic('light');
+    toggleUpcomingReminder({ id: reminderId, title: item.title, date: item.releaseDate, poster: item.poster || '', type: reminderType });
+  }
 
   // Compact genre presentation for the first viewport: at most 4 genre
   // chips on bounded rows. The FULL list is reachable in TWO ways (fix 1):
@@ -1474,6 +1512,19 @@
                   <span class="play-sub">Releases {formatDate(item.releaseDate)}</span>
                 </span>
               </span>
+              <!-- Detail upgrade (fix 2) — the disabled Upcoming state is
+                   untouched; the Remind me button is an ADDITION beside
+                   it (same row, same 52px height). Device-local only. -->
+              <button
+                class="reminder-btn"
+                type="button"
+                onclick={toggleDetailReminder}
+                aria-pressed={isReminded}
+                aria-label={isReminded ? `Reminder set for ${item.title}` : `Remind me when ${item.title} releases`}
+              >
+                <Bell size={16} aria-hidden="true" strokeWidth={isReminded ? 2.4 : 1.9} />
+                <span>{isReminded ? 'Reminder set' : 'Remind me'}</span>
+              </button>
             {:else}
             <a class="play-btn" href={watchHrefVal} aria-label={playSubLabel ? `${playLabel} — season ${resumeEpisode?.season}, episode ${resumeEpisode?.episode}` : `${playLabel} ${item.title}`} onclick={handlePlayClick}>
               <Play size={17} fill="currentColor" strokeWidth={0} />
@@ -2421,6 +2472,23 @@
   }
   .trailer-inline-close:hover { background: rgba(0,0,0,.85); }
   .upcoming-btn { cursor: default; opacity: .85; }
+  /* Detail upgrade (fix 2) — Remind me: locked to the SAME 52px height
+     as Play so the primary row reads as one aligned bar; the engaged
+     state carries the title palette accent. */
+  .reminder-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    flex: 0 0 auto; min-height: 52px;
+    padding: 0 18px; border-radius: 999px;
+    color: var(--color-text); font-size: .84rem; font-weight: 800;
+    border: 1px solid rgba(255, 255, 255, .16);
+    background: rgba(255, 255, 255, .05); backdrop-filter: blur(6px);
+    font-family: inherit; cursor: pointer;
+    transition: transform var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+  }
+  .reminder-btn:hover { transform: translateY(-1px); background: var(--dp-accent-soft); border-color: var(--dp-accent-border); }
+  .reminder-btn:active { transform: scale(.98); }
+  .reminder-btn:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 3px; }
+  .reminder-btn[aria-pressed="true"] { color: var(--dp-accent); border-color: var(--dp-accent-border); background: var(--dp-accent-soft); }
   .trailer-inline iframe {
     position: absolute; inset: 0;
     width: 100%; height: 100%;
