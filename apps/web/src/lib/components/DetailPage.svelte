@@ -1670,13 +1670,6 @@
        edge under the hero.
        ============================================================ -->
   <div class="detail-body">
-    <!-- P3 — Content depth paragraph (SEO thin-content fix). A short,
-         unique, human-readable intro generated from the title's own data.
-         Server-rendered HTML, visible, not hidden. Never invents facts —
-         missing fields are dropped from the clause. -->
-    {#if contentDepthParagraph}
-      <p class="content-depth-intro">{contentDepthParagraph}</p>
-    {/if}
     <!-- Overview: the expandable FULL synopsis. The hero carries only a
          short CSS-clamped preview — never a duplicate truncated copy of
          the same text in a second section. -->
@@ -1690,6 +1683,19 @@
           </button>
         {/if}
       </section>
+    {/if}
+
+    <!-- P3 — Content depth paragraph (SEO thin-content fix). A short,
+         unique, human-readable intro generated from the title's own data.
+         Server-rendered HTML, visible, not hidden. Never invents facts —
+         missing fields are dropped from the clause.
+         Detail upgrade (fix 5): moved BELOW the Overview synopsis (after
+         it, before More Details) and restyled as secondary copy — it now
+         reads as an "about this title" note instead of a headline block
+         wedged between the actions and the synopsis. The TEXT itself is
+         unchanged, and it stays visible + server-rendered. -->
+    {#if contentDepthParagraph}
+      <p class="content-depth-intro">{contentDepthParagraph}</p>
     {/if}
 
     <!-- MAV-22 — More Details: the responsive information grid
@@ -2388,12 +2394,15 @@
   }
 
   /* P3 — Content depth intro paragraph (SEO thin-content fix). Visible,
-     server-rendered, app typography — never hidden, never keyword-stuffed. */
+     server-rendered, app typography — never hidden, never keyword-stuffed.
+     Detail upgrade (fix 5): it now sits AFTER the Overview synopsis, so
+     it is styled as secondary "about this title" copy — a touch smaller
+     and tighter than the former hero-adjacent block (same muted colour). */
   .content-depth-intro {
-    font-size: clamp(13px, 1.4vw, 15px);
-    line-height: 1.65;
+    font-size: clamp(12px, 1.15vw, 13.5px);
+    line-height: 1.5;
     color: var(--dp-text-2, rgba(242, 255, 248, 0.72));
-    margin: 0 0 clamp(20px, 3vw, 32px);
+    margin: clamp(14px, 2vw, 20px) 0 0;
     max-width: 720px;
   }
 
