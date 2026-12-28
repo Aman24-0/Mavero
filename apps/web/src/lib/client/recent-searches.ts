@@ -60,3 +60,12 @@ export function removeRecentSearch(query: string): string[] {
   }
   return next;
 }
+
+export function clearRecentSearches(): string[] {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Best-effort — the in-memory list still clears for this session.
+  }
+  return [];
+}
