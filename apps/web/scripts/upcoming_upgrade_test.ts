@@ -212,7 +212,8 @@ ok(() => {
   assert.match(pageSrc, /--u-gutter: clamp\(16px, 5vw, 48px\)/, 'the SAME gutter as the Discover rails');
   assert.match(pageSrc, /height: 34px/, 'the 34px primary-control scale (Discover parity)');
   assert.match(pageSrc, /height: 28px/, 'the 28px secondary-chip scale (Discover parity)');
-  assert.match(pageSrc, /padding-bottom: calc\(150px \+ env\(safe-area-inset-bottom, 0px\)\)/, 'body clearance so the ScrollToTop FAB never overlaps the rail cards');
+  assert.match(pageSrc, /padding-bottom: calc\(110px \+ env\(safe-area-inset-bottom, 0px\)\)/, 'bottom clearance now sits BELOW the footer (Settings parity)');
+  assert.match(pageSrc, /<AppFooter\b[\s\S]{0,400}?<\/div>\s*<ScrollToTop/, 'the footer is INSIDE the page wrapper — the bottom nav cannot cover it');
   assert.doesNotMatch(pageSrc, /--color-secondary/, 'NO cyan accents on the page (white accent + danger-red-errors only)');
 }, 'the consistency pass: compact header, Discover scale, white accent, FAB clearance');
 

@@ -863,9 +863,13 @@
 
   <!-- Pagination status for assistive technology. -->
   <div class="sr-only" aria-live="polite">{liveMessage}</div>
-</div>
 
-<AppFooter telegramUrl={data.appConfig?.telegramUrl ?? null} discordUrl={data.appConfig?.discordUrl ?? null} />
+  <!-- The footer lives INSIDE the page wrapper so the wrapper's
+       bottom clearance sits BELOW it — the floating bottom nav can no
+       longer cover the disclaimer / copyright (the same structure
+       Settings and Discover use). -->
+  <AppFooter telegramUrl={data.appConfig?.telegramUrl ?? null} discordUrl={data.appConfig?.discordUrl ?? null} />
+</div>
 
 <ScrollToTop />
 
@@ -875,11 +879,13 @@
     --u-gutter: clamp(16px, 5vw, 48px);
     min-height: calc(100dvh - 76px);
     /* Clearance for the floating bottom nav AND the ScrollToTop FAB —
-       the last rail's cards must never sit under the button. */
-    padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+       it now sits BELOW the footer (the footer is inside this wrapper),
+       so the disclaimer and the copyright stay fully visible. Same
+       value as the Settings page. */
+    padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
   }
   @media (min-width: 1025px) {
-    .upcoming-page { padding-bottom: 120px; }
+    .upcoming-page { padding-bottom: 104px; }
   }
 
   /* === Compact header (the redesigned Discover's scale) === */
