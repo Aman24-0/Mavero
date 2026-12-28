@@ -269,8 +269,14 @@
   // ---- compact-row controls ----
   function setType(value: string) {
     const next = value as 'all' | UpcomingType;
-    selectedType = next;
+    // navigateToState() compares currentSheetState (a $derived of
+    // selectedType) with `next` — mutating selectedType FIRST made both
+    // sides identical, so the change was treated as client-only and the
+    // server never refetched (the top chips did nothing). Pass the state
+    // while it still holds the OLD value, then set the optimistic chip.
+    if (next === selectedType) return;
     navigateToState({ ...currentSheetState, type: next });
+    selectedType = next;
   }
 
   function setQuickDate(when: UpcomingWhenKey) {
@@ -417,8 +423,10 @@
         key: 'language',
         label: UPCOMING_LANGUAGE_OPTIONS.find((option) => option.code === selectedLanguage)?.label ?? selectedLanguage,
         clear: () => {
-          selectedLanguage = 'all';
+          // Same ordering rule as setType(): the change must be compared
+          // while currentSheetState still carries the old language.
           navigateToState({ ...currentSheetState, language: 'all' });
+          selectedLanguage = 'all';
         }
       });
     }
