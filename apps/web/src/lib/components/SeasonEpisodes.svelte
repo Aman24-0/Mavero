@@ -6,10 +6,11 @@
   // REMOVED — episode playback opens in the device's existing orientation;
   // the manual Landscape control in the player remains the only rotation
   // entry point.
-  import { AlertTriangle, ChevronDown, Download, LoaderCircle, Play } from 'lucide-svelte';
+  import { AlertTriangle, Check, ChevronDown, Download, LoaderCircle, Play } from 'lucide-svelte';
   import { appendReturnTo } from '$lib/shared/navigation';
   import { watchHref as watchPath } from '$lib/shared/routes';
-  import { markEpisodeAsResumeTarget } from '$lib/client/progress/service';
+  import { markEpisodeAsResumeTarget, getLocalProgressRecords } from '$lib/client/progress/service';
+  import type { WatchProgressRecord } from '$lib/client/progress/types';
   // MAV-FOCUSED Issue 4 (2026-10): pure eligibility helpers — hide
   // Play/Download for unreleased episodes and hide season tabs for
   // announced / unstarted seasons. The helpers are pure functions of
@@ -154,6 +155,9 @@
     // season 1 (the contracted "never throw, show season 1" behavior).
     const safeNumber = (typeof number === 'number' && Number.isInteger(number) && number > 0) ? number : 1;
     selectedSeason = safeNumber;
+    // Detail upgrade (fix 3): every season (re)render re-reads the local
+    // progress records (fire-and-forget — the UI never waits for it).
+    refreshEpisodeProgress();
     // Cache hit — render synchronously: no spinner flash, no HTTP
     // roundtrip, no race window at all.
     const cached = readCachedSeason(id, safeNumber);
@@ -227,6 +231,12 @@
   // episode list loads on first open without a manual "Try again".
   let firstLoadRetried = false;
   onMount(() => {
+    // Detail upgrade (fix 3) — the live watch state: read once on mount
+    // and again on every cloud sync (the same 'mavero:sync-status'
+    // window event the cloud module dispatches on setSyncStatus).
+    refreshEpisodeProgress();
+    const handleSyncStatus = () => refreshEpisodeProgress();
+    window.addEventListener('mavero:sync-status', handleSyncStatus);
     const initialSeason = (eligibleSeasonNumbers.length > 0)
       ? eligibleSeasonNumbers[eligibleSeasonNumbers.length - 1]
       : 1;
@@ -241,6 +251,9 @@
         }, 600);
       }
     });
+    return () => {
+      window.removeEventListener('mavero:sync-status', handleSyncStatus);
+    };
   });
 
   // MAV-FOCUSED Issue 4 (2026-10): episode release-eligibility check.
@@ -261,6 +274,104 @@
   // must target.
   function handleEpisodeDownload(episode: Episode) {
     onDownload?.(selectedSeason, episode.number);
+  }
+
+  // ============================================================
+  // Detail upgrade (fix 3) — EPISODE WATCH STATE. A READ-ONLY consumer
+  // of the local progress store: NO writes, NO DB mutation, NO server
+  // call from this component. Each WatchProgressRecord carries
+  // contentType ('series' | 'anime' — exactly the watchType prop),
+  // contentId (this series id), season, episode, currentTime, duration,
+  // completionState ('in_progress' | 'completed') and lastWatchedAt.
+  // Records are read on mount, on EVERY season (re)load (loadSeason
+  // calls refreshEpisodeProgress — the season list re-render trigger)
+  // and on the 'mavero:sync-status' window event the cloud module
+  // dispatches on every sync — so a background sync updates the ticks
+  // without a reload.
+  //
+  // Derivation per episode row:
+  //   completed   → watched tick on the thumbnail + muted title
+  //   in progress → thin progress bar on the thumbnail bottom edge
+  //                 (currentTime/duration, clamped 0-100%) + a
+  //                 "Resume · mm:ss / % left" hint
+  //   no record   → exactly the plain row (no extra chrome)
+  // ============================================================
+  let episodeProgress: WatchProgressRecord[] = [];
+
+  function refreshEpisodeProgress(): void {
+    void getLocalProgressRecords()
+      .then((records) => {
+        episodeProgress = records.filter((record) => record.contentType === watchType && record.contentId === id);
+      })
+      .catch(() => { episodeProgress = []; });
+  }
+
+  // Per-episode lookup for the SELECTED season. When two records
+  // somehow share an episode key, the most recently watched one wins.
+  // (season/episode are optional on the record contract — only records
+  // carrying BOTH for this season participate.)
+  $: episodeProgressMap = (() => {
+    const map = new Map<number, WatchProgressRecord>();
+    for (const record of episodeProgress) {
+      const episodeNumber = record.episode;
+      if (record.season !== selectedSeason || typeof episodeNumber !== 'number' || episodeNumber <= 0) continue;
+      const existing = map.get(episodeNumber);
+      if (!existing || record.lastWatchedAt > existing.lastWatchedAt) map.set(episodeNumber, record);
+    }
+    return map;
+  })();
+
+  // Season header summary — records ordered by the season's episode list
+  // (records for episodes absent from the list are ignored).
+  $: selectedSeasonRecords = season?.episodes?.length
+    ? season.episodes
+        .map((episode) => episodeProgressMap.get(episode.number))
+        .filter((record): record is WatchProgressRecord => Boolean(record))
+    : [];
+  // "N of M watched" — watched means COMPLETED (the same predicate the
+  // row tick uses).
+  $: seasonWatchedCount = selectedSeasonRecords.filter((record) => record.completionState === 'completed').length;
+  // Continue target — the most recently watched episode OF THE SELECTED
+  // season (the same "latest record" semantics as the page-level resume
+  // target selector). Narrowed to a concrete season/episode pair —
+  // records with a missing episode number cannot be a resume target.
+  $: seasonContinue = (() => {
+    let latest: { episode: number; lastWatchedAt: number } | undefined;
+    for (const record of selectedSeasonRecords) {
+      const episodeNumber = record.episode;
+      if (typeof episodeNumber !== 'number' || episodeNumber <= 0) continue;
+      if (!latest || record.lastWatchedAt > latest.lastWatchedAt) latest = { episode: episodeNumber, lastWatchedAt: record.lastWatchedAt };
+    }
+    return latest;
+  })();
+
+  // Shared play handler — the EXACT contract the row play button had
+  // (markEpisodeAsResumeTarget before navigation when a snapshot
+  // exists, then the episode watch href with the returnTo context).
+  // The season header "Continue S·E" button reuses it unchanged.
+  async function playEpisode(episodeNumber: number) {
+    if (contentSnapshot) {
+      try {
+        await markEpisodeAsResumeTarget(
+          { contentType: watchType, contentId: id, season: selectedSeason, episode: episodeNumber },
+          contentSnapshot,
+        );
+      } catch { /* local persistence failure is non-fatal — navigation still proceeds */ }
+    }
+    void goto(appendReturnTo(watchPath(id, watchType, watchType === 'anime', watchType === 'anime' ? 'series' : undefined, selectedSeason, episodeNumber), returnTo));
+  }
+
+  // "Resume · <mm:ss or % left>" — the in-progress hint. Duration known →
+  // remaining percent; otherwise the position as m:ss.
+  function episodeResumeHint(record: WatchProgressRecord): string {
+    if (record.duration > 0) {
+      const pct = Math.min(100, Math.max(0, Math.round((record.currentTime / record.duration) * 100)));
+      return `${Math.max(0, 100 - pct)}% left`;
+    }
+    const total = Math.max(0, Math.floor(record.currentTime));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return `${minutes}:${String(seconds).padStart(2, '0')}`;
   }
 
   // Season dropdown state (TV pass 7: replaced the tab row with a single
@@ -292,6 +403,24 @@
     <div>
       <div class="ep-eyebrow">MAVERO / Series guide</div>
       <h2 class="ep-title" id="ep-heading">Episodes</h2>
+      {#if seasonContinue || seasonWatchedCount > 0}
+        <!-- Detail upgrade (fix 3) — the selected season's watch summary:
+             a "Continue S·E" button (the SAME episode href contract +
+             markEpisodeAsResumeTarget the row play button uses) targeting
+             the most recently watched episode of THIS season, plus a
+             compact "N of M watched" caption (watched = completed). -->
+        <div class="ep-season-progress">
+          {#if seasonContinue}
+            <button type="button" class="ep-continue" onclick={() => void playEpisode(seasonContinue.episode)}>
+              <Play size={12} fill="currentColor" strokeWidth={0} aria-hidden="true" />
+              <span>Continue S{selectedSeason} · E{seasonContinue.episode}</span>
+            </button>
+          {/if}
+          {#if season?.episodes?.length && seasonWatchedCount > 0}
+            <span class="ep-watched-count">{seasonWatchedCount} of {season.episodes.length} watched</span>
+          {/if}
+        </div>
+      {/if}
     </div>
     {#if eligibleSeasonNumbers.length > 1}
       <!-- TV pass 7: replaced the season-tabs row with a single dropdown
@@ -340,6 +469,11 @@
   {:else if season?.episodes?.length}
     <div class="ep-list">
       {#each season.episodes as episode}
+        <!-- Detail upgrade (fix 3) — the episode's LOCAL progress record
+             (read-only): completed → tick + muted title, in-progress →
+             thumbnail progress bar + resume hint, no record → exactly
+             the plain row. -->
+        {@const watched = episodeProgressMap.get(episode.number)}
         <article class="ep-row">
           <!-- Thumbnail is the primary visual anchor on every
                breakpoint. The episode number overlays the top-left
@@ -352,10 +486,18 @@
               <div class="ep-still" aria-hidden="true"></div>
             {/if}
             <span class="ep-num" aria-hidden="true">{String(episode.number).padStart(2, '0')}</span>
+            {#if watched?.completionState === 'completed'}
+              <span class="ep-watched-tick" aria-hidden="true"><Check size={12} strokeWidth={2.6} /></span>
+            {:else if watched && watched.currentTime > 0}
+              {@const pct = watched.duration > 0 ? Math.min(100, Math.max(0, Math.round((watched.currentTime / watched.duration) * 100))) : null}
+              <div class="ep-progress" aria-hidden="true">
+                {#if pct !== null}<span style={`width: ${pct}%`}></span>{/if}
+              </div>
+            {/if}
           </div>
           <div class="ep-copy">
-            <h3>{episode.title}</h3>
-            <div class="ep-meta">{episode.runtime ?? 'Episode'}{#if episode.airDate}<span>·</span>{episode.airDate}{/if}</div>
+            <h3 class:muted={watched?.completionState === 'completed'}>{episode.title}</h3>
+            <div class="ep-meta">{episode.runtime ?? 'Episode'}{#if episode.airDate}<span>·</span>{episode.airDate}{/if}{#if watched && watched.completionState !== 'completed' && watched.currentTime > 0}<span>·</span><span class="ep-resume-hint">Resume · {episodeResumeHint(watched)}</span>{/if}</div>
             <p>{episode.overview || 'Episode details are not available yet.'}</p>
           </div>
           <div class="ep-actions">
@@ -364,24 +506,7 @@
                 type="button"
                 class="ep-play"
                 aria-label={`Watch ${episode.title}`}
-                onclick={async (e) => {
-                  // P3+P4: persist the episode as the latest resume target
-                  // BEFORE navigation. This prevents the episode selection
-                  // from being lost if the component is destroyed during
-                  // navigation. Local IndexedDB write first; cloud sync
-                  // happens asynchronously after.
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (contentSnapshot) {
-                    try {
-                      await markEpisodeAsResumeTarget(
-                        { contentType: watchType, contentId: id, season: selectedSeason, episode: episode.number },
-                        contentSnapshot,
-                      );
-                    } catch { /* local persistence failure is non-fatal — navigation still proceeds */ }
-                  }
-                  void goto(appendReturnTo(watchPath(id, watchType, watchType === 'anime', watchType === 'anime' ? 'series' : undefined, selectedSeason, episode.number), returnTo));
-                }}
+                onclick={() => void playEpisode(episode.number)}
               >
                 <Play size={13} fill="currentColor" strokeWidth={0} />
               </button>
@@ -442,6 +567,55 @@
     font-weight: 800; letter-spacing: -.02em;
     margin: 4px 0 0;
   }
+
+  /* Detail upgrade (fix 3) — the selected season's watch summary row. */
+  .ep-season-progress {
+    display: flex; align-items: center; flex-wrap: wrap;
+    gap: 10px; margin-top: 8px;
+  }
+  .ep-continue {
+    display: inline-flex; align-items: center; gap: 7px;
+    min-height: 34px; padding: 6px 14px;
+    border: 1px solid var(--dp-accent-border, var(--color-primary-border));
+    border-radius: 999px;
+    color: var(--color-text);
+    background: var(--dp-accent-soft, var(--color-primary-soft));
+    font: inherit; font-size: .7rem; font-weight: 800;
+    cursor: pointer;
+    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+  }
+  .ep-continue:hover { background: rgba(255, 255, 255, .12); border-color: var(--dp-accent, var(--color-primary)); }
+  .ep-continue:focus-visible { outline: 2px solid var(--dp-accent, var(--color-primary)); outline-offset: 2px; }
+  .ep-watched-count {
+    color: var(--color-text-deep);
+    font-size: .6rem; font-weight: 700;
+    letter-spacing: .05em; text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  /* Detail upgrade (fix 3) — per-episode watch state. */
+  /* Completed: a watched tick pinned to the thumbnail's top-right
+     corner — the SAME green family as the app's sync-ok lights. */
+  .ep-watched-tick {
+    position: absolute; top: 6px; right: 6px;
+    display: grid; place-items: center;
+    width: 20px; height: 20px; border-radius: 50%;
+    color: #050708;
+    background: var(--sync-ok, var(--dp-accent, var(--color-primary)));
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+  }
+  .ep-copy h3.muted { color: var(--color-text-muted); }
+  /* In progress: a thin bar along the thumbnail's bottom edge. */
+  .ep-progress {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    background: rgba(255, 255, 255, .18);
+  }
+  .ep-progress span {
+    position: absolute; inset: 0 auto 0 0;
+    background: var(--dp-accent, var(--color-primary));
+    box-shadow: 0 0 8px var(--dp-glow, rgba(255, 255, 255, .3));
+  }
+  .ep-resume-hint { color: var(--dp-accent, var(--color-primary)); }
 
   /* TV pass 7: season dropdown (replaced the tab row). A single
      "Season N ▾" button that opens a focusable list. */
@@ -696,7 +870,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ep-row, .ep-play, .ep-download, .season-dropdown-trigger, .season-dropdown-option, .ep-thumb-wrap img { transition: none; }
+    .ep-row, .ep-play, .ep-download, .ep-continue, .season-dropdown-trigger, .season-dropdown-option, .ep-thumb-wrap img { transition: none; }
     .ep-row:hover .ep-thumb-wrap img { transform: none; }
   }
 </style>
