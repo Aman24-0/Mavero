@@ -29,22 +29,26 @@ import { PostMessageAdapterBase, extractNumber, safeParseMessage } from './post-
  *       object (not nested under `data`); this adapter ALSO tolerates the
  *       `{ type, data: {…} }` shape so a future docs tweak or a
  *       nested variant cannot silently break progress sync.
- *     SYNC_HISTORY — acknowledged, DROPPED. Mavero's own ProgressWriter is
- *       authoritative (it applies the COMPLETION_TAIL_SECONDS rule, the
- *       next-episode seeding and the finale drop). The documented
- *       `watched`/`media_id` fields are not tied to a Mavero playback
- *       position and guessing their unit would risk writing a wrong position.
+ *     SYNC_HISTORY — the docs' continue-watching progress message. The
+ *       documented example only shows `data.media_type` / `data.media_id`
+ *       (the progress field names are NOT documented), so the payload is
+ *       read with the SAME strict names the PLAYER_EVENT uses —
+ *       `currentTime` (or `time`) + `duration` (or `total`/`runtime`). When
+ *       both are finite and sane (0 < currentTime <= duration) it is
+ *       normalized into a `timeupdate` (Mavero's ProgressWriter stays the
+ *       single authority for completion / next-episode rules). No guessed
+ *       units: a payload without those explicit fields is ignored.
  *     VIDVAULT_EXIT — acknowledged, DROPPED. The viewer clicked the
  *       provider's back/exit arrow; Mavero's own Back FAB owns navigation
  *       (exit=0 already suppresses the provider's exit UI; this is the
  *       defensive path).
  *
- *   Parent → player messages: none documented (the docs describe no
- *     parent-to-player command protocol). Resume is therefore NOT available
- *     for VidVault — `startAtParam()` returns null and the capabilities
- *     carry `startAt: false`. Re-opening an episode starts from the
- *     beginning; progress SAVE (player → Mavero) works exactly like the
- *     native player via the normalized event stream.
+ *   Parent → player messages: no command protocol is documented. RESUME is
+ *     available through the documented URL parameter `t` (start position in
+ *     seconds, e.g. ?t=120): `startAtParam()` returns 't' and the
+ *     capabilities carry `startAt: true`, so PlaybackManager appends `t=`
+ *     to the embed URL when a saved position exists (same mechanism as
+ *     VidApiQzz's `startAt`).
  *
  * Defensive parsing:
  *   - Messages are accepted ONLY from origin 'https://vidvault.tech' (the
@@ -103,9 +107,13 @@ export class VidVaultPlayerAdapter extends PostMessageAdapterBase implements Pla
     return VIDVAULT_CAPABILITIES;
   }
 
-  /** No documented resume parameter — VidVault has no parent→player protocol. */
+  /**
+   * Documented resume parameter: `t` — start playback position in seconds
+   * (https://vidvault.tech/documentation, Query Parameters, 2026-12-28).
+   * PlaybackManager appends it only when a saved position exists.
+   */
   startAtParam(): string | null {
-    return null;
+    return 't';
   }
 
   /** No documented dynamic theming — the DB template carries all params. */
@@ -134,8 +142,21 @@ export class VidVaultPlayerAdapter extends PostMessageAdapterBase implements Pla
       return;
     }
 
-    // SYNC_HISTORY and VIDVAULT_EXIT are documented but not normalized —
-    // Mavero's own writer/navigation is authoritative (see class doc).
+    // SYNC_HISTORY — the docs' continue-watching progress message. Only
+    // the documented PLAYER_EVENT time field names are accepted (no guessed
+    // units): currentTime (or time) + a positive duration.
+    if (message.type === 'SYNC_HISTORY') {
+      const historyPayload = payloadOf(message);
+      const historyTime = extractNumber(historyPayload, 'currentTime') ?? extractNumber(historyPayload, 'time');
+      const historyDuration = extractNumber(historyPayload, 'duration') ?? extractNumber(historyPayload, 'total') ?? extractNumber(historyPayload, 'runtime');
+      if (historyTime !== null && historyDuration !== null && historyDuration > 0 && historyTime > 0 && historyTime <= historyDuration) {
+        this.emit({ type: 'timeupdate', currentTime: historyTime, duration: historyDuration });
+      }
+      return;
+    }
+
+    // VIDVAULT_EXIT is documented but not normalized — Mavero's own
+    // navigation is authoritative (see class doc).
     if (message.type !== 'VIDVAULT_PLAYER_EVENT') return;
 
     const payload = payloadOf(message);

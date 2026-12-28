@@ -358,20 +358,23 @@ export const TGVID_CAPABILITIES: ProviderPlaybackCapabilities = {
   nextEpisode: false,
 };
 
-// VidVault ("Vibranium", 2026-12-09 integration): documented
-// VIDVAULT_PLAYER_EVENT stream (play/pause/timeupdate/ended) from origin
-// https://vidvault.tech. No parent→player command protocol is documented, so
-// startAt/seek/play/pause commands are all false — progress SAVE works
-// exactly like the native player via the normalized event stream (the
-// COMPLETION_TAIL_SECONDS rule, next-episode seeding and finale drop all
-// apply). fullscreen is true (the iframe allow carries fullscreen; VidVault's
-// docs forbid sandbox, so the provider is configured unrestricted).
+// VidVault ("Vibranium", 2026-12-09 integration; docs re-read 2026-12-28):
+// documented VIDVAULT_PLAYER_EVENT stream (play/pause/timeupdate/ended) and
+// SYNC_HISTORY from origin https://vidvault.tech. RESUME is documented as a
+// URL parameter — `t` = start position in seconds (e.g. ?t=120) — so
+// startAt is true and the adapter's startAtParam() returns 't' (no
+// parent→player command protocol exists: seek/play/pause stay false).
+// Progress SAVE works exactly like the native player via the normalized
+// event stream (the COMPLETION_TAIL_SECONDS rule, next-episode seeding and
+// finale drop all apply). fullscreen is true (the iframe allow carries
+// fullscreen; VidVault's docs forbid sandbox, so the provider is configured
+// unrestricted).
 export const VIDVAULT_CAPABILITIES: ProviderPlaybackCapabilities = {
   progressEvents: true,
   currentTime: true,
   duration: true,
   seek: false,
-  startAt: false,
+  startAt: true,
   play: false,
   pause: false,
   volume: false,
@@ -380,12 +383,13 @@ export const VIDVAULT_CAPABILITIES: ProviderPlaybackCapabilities = {
   fullscreen: true,
   pictureInPicture: false,
   postMessage: true,
-  // The ONLY provider with a documented always-on event stream contract
-  // (VIDVAULT_PLAYER_EVENT fires as soon as the player boots; the integration
-  // loads with autoplay=1). Total silence after iframe load is therefore
-  // evidence of a crashed provider SPA — the embed silence watchdog may arm
-  // for VidVault and ONLY VidVault.
-  expects_postmessage: true,
+  // NOT an always-on contract: the docs promise progress events while
+  // playing, they do NOT promise events the moment the player boots. The
+  // earlier "fires as soon as the player boots" assumption produced false
+  // 'no-events' verdicts (owner report 2026-12-28: VidVault loaded, the
+  // stream played, yet the watchdog fired at 45s/142s and marked the source
+  // RED). Silence is not evidence of failure — see providerExpectsPostMessage.
+  expects_postmessage: false,
   nextEpisode: false,
 };
 
@@ -438,10 +442,15 @@ export function lookupProviderCapabilities(adapterId: string | null | undefined)
 /**
  * 2026-12-21 (embed auto-fallback fix): the DOCUMENTED embed origins of the
  * providers whose capabilities carry `expects_postmessage: true` — i.e. the
- * only providers for which post-load silence is evidence of a crash. Keep in
- * sync with the capability constants above (currently: VidVault only).
+ * only providers for which post-load silence is evidence of a crash.
+ *
+ * 2026-12-28 — EMPTY: the VidVault docs (re-read 2026-12-28) promise progress
+ * events while PLAYING, not events at boot, so VidVault no longer qualifies
+ * (its false 'no-events' verdicts are the owner-reported 45s/142s alarms).
+ * With no documented always-on contract, the embed silence watchdog arms for
+ * no provider — a silent cross-origin iframe is never treated as a failure.
  */
-const POSTMESSAGE_CONTRACT_HOSTS: ReadonlyArray<string> = ['vidvault.tech'];
+const POSTMESSAGE_CONTRACT_HOSTS: ReadonlyArray<string> = [];
 
 /**
  * Whether the provider behind this embed URL has a DOCUMENTED always-on

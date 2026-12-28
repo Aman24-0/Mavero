@@ -474,7 +474,7 @@ ok(true, 'E11c. flat base inputs removed (redesign v2)');
 section_ok('§F protected behavior');
 
 ok(/resolveSandboxRuntime\(provider\?\.capabilities, source\.capabilities\)/.test(watchPage), 'F1. server-resolved sandbox pipeline untouched');
-ok(/sandbox=\{sandboxAttribute\}/.test(viewport) && /allow="autoplay; fullscreen; encrypted-media; picture-in-picture; cross-origin-isolated"/.test(viewport), 'F2. iframe sandbox + allow list (2026-12-26 pin update: VidVault docs added cross-origin-isolated)');
+ok(/sandbox=\{sandboxAttribute\}/.test(viewport) && /allow="autoplay; fullscreen; encrypted-media; picture-in-picture; compute-pressure; cross-origin-isolated"/.test(viewport), 'F2. iframe sandbox + allow list (2026-12-28 pin update: VidVault docs allow list adds compute-pressure)');
 ok(/markPlayerMilestone\('mavero:resolver-request'\)/.test(manager) && /markPlayerMilestone\('mavero:resolver-response'\)/.test(manager), 'F3. resolver instrumentation preserved');
 ok(/sessionWidthGuard|sessionId/.test(manager), 'F4. resolver session guards preserved');
 ok(/document\.pictureInPictureElement === videoElement[\s\S]*?exitPipQuietly\(\)/.test(shell), 'F5. PiP cleanup on source switch preserved');
