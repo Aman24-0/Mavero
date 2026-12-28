@@ -470,9 +470,10 @@
     <main>{@render children()}</main>
   </div>
 
-  <!-- Compact Account sheet (Phase 3 + LT-1): identity + Upcoming + My
-       List + Settings. Anchored above the Account control that opened it
-       (2026-11 pass-4 fix — bug 9). -->
+  <!-- Compact Account sheet (Phase 3 + LT-1, 2026-12 pass): identity +
+       Library + Settings (+ admin-only Admin panel, Join social block,
+       authenticated-only Sign out). Anchored above the Account control
+       that opened it (2026-11 pass-4 fix — bug 9). -->
   <AccountSheet open={accountSheetOpen} onClose={closeAccountSheet} {user} {isAuthenticated} {isAdmin} telegramUrl={telegramUrl} discordUrl={discordUrl} anchorEl={accountAnchorEl} />
 
   <!-- Mobile + tablet bottom nav (touch composition, ≤1024px).
