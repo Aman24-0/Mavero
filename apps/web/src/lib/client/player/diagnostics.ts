@@ -64,6 +64,25 @@ export type PlayerDiagnosticsPayload = {
   console: ConsoleDiagnostic[];
   network: NetworkDiagnostic[];
   engine: EngineDiagnostic[];
+  /** Watch/player fixes (topic 3.2) — the embed message probe (VidVault
+   *  silent-embed diagnostic). Present only while a probe has data. */
+  embed?: EmbedMessageProbe;
+};
+
+/**
+ * Watch/player fixes (topic 3.2) — EMBED MESSAGE PROBE. The counters the
+ * player shell's diagnostic window-'message' listener keeps for the ACTIVE
+ * VidVault embed session: how many message events arrived from a vidvault
+ * origin at all, how many from the EXACT documented origin, how many whose
+ * event.source matched the active embed iframe, and the FIRST payload's
+ * top-level KEYS when it was not a documented VidVault shape (keys only —
+ * no values, no PII). Attached to the 'vidvault-silent' failure report.
+ */
+export type EmbedMessageProbe = {
+  seenFromOrigin: number;
+  exactOrigin: number;
+  sourceMatched: number;
+  firstUnknownKeys: string[] | null;
 };
 
 const MAX_ENTRIES_PER_CATEGORY = 10;
@@ -80,6 +99,9 @@ let engineEntries: EngineDiagnostic[] = [];
 const consoleKeys = new Set<string>();
 const networkKeys = new Set<string>();
 const engineKeys = new Set<string>();
+
+/** The shell-owned embed message probe (latest snapshot wins). */
+let embedProbe: EmbedMessageProbe | null = null;
 
 let active = false;
 let installed = false;
@@ -243,6 +265,7 @@ export function startPlayerDiagnostics(): void {
   consoleKeys.clear(); networkKeys.clear(); engineKeys.clear();
   if (active) return;
   active = true;
+  embedProbe = null;
   if (!installed) {
     installed = true;
     window.addEventListener('error', onWindowError);
@@ -288,13 +311,28 @@ export function stopPlayerDiagnostics(): void {
   originalXhrSend = null;
 }
 
+/**
+ * Watch/player fixes (topic 3.2) — the shell publishes its embed message
+ * probe counters here (on every counted message and before reporting) so
+ * `collectPlayerDiagnostics()` carries the same evidence the one-shot
+ * 'vidvault-silent' Telegram report shows. Null clears the probe.
+ */
+export function recordEmbedMessageProbe(probe: EmbedMessageProbe | null): void {
+  try {
+    embedProbe = probe
+      ? { seenFromOrigin: probe.seenFromOrigin, exactOrigin: probe.exactOrigin, sourceMatched: probe.sourceMatched, firstUnknownKeys: probe.firstUnknownKeys ? [...probe.firstUnknownKeys] : null }
+      : null;
+  } catch { /* never throws */ }
+}
+
 /** The captured payload (a fresh snapshot; safe to mutate on the caller side). */
 export function collectPlayerDiagnostics(): PlayerDiagnosticsPayload {
-  if (consoleEntries.length === 0 && networkEntries.length === 0 && engineEntries.length === 0) return EMPTY_PAYLOAD;
+  if (consoleEntries.length === 0 && networkEntries.length === 0 && engineEntries.length === 0 && !embedProbe) return EMPTY_PAYLOAD;
   return {
     console: [...consoleEntries],
     network: [...networkEntries],
     engine: [...engineEntries],
+    ...(embedProbe ? { embed: { ...embedProbe, firstUnknownKeys: embedProbe.firstUnknownKeys ? [...embedProbe.firstUnknownKeys] : null } } : {}),
   };
 }
 
@@ -302,4 +340,5 @@ export function collectPlayerDiagnostics(): PlayerDiagnosticsPayload {
 export function __resetPlayerDiagnosticsForTests(): void {
   consoleEntries = []; networkEntries = []; engineEntries = [];
   consoleKeys.clear(); networkKeys.clear(); engineKeys.clear();
+  embedProbe = null;
 }

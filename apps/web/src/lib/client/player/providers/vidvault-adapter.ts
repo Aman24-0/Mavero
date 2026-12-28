@@ -55,13 +55,51 @@ import { PostMessageAdapterBase, extractNumber, safeParseMessage } from './post-
  *     base class enforces this; never '*').
  *   - The payload is read defensively: documented fields (event, currentTime,
  *     duration) are extracted; `currentTime` is also accepted as `time`
- *     (common alternate naming). Anything unknown is IGNORED, never thrown on.
+ *     (common alternate naming), and BOTH may be numeric strings (topic 3.1
+ *     — the owner-reported zero-progress case). Anything unknown is IGNORED,
+ *     never thrown on.
  *   - The FIRST payload from the documented origin that does NOT match the
  *     expected shape is logged ONCE with its top-level keys (no values, no
  *     PII) so the owner can send the real shape if the docs drift.
+ *
+ * Origin/source gate relaxation (topic 3.3) — DELIBERATELY NOT APPLIED:
+ * the shell's one-shot 'vidvault-silent' diagnostic now carries the exact
+ * evidence needed to decide (messages seen from the origin, whether the
+ * origin matched exactly or via subdomain, whether event.source matched the
+ * active iframe). The gate is relaxed ONLY if that evidence shows the gate
+ * itself is the blocker — until such a report exists, the documented
+ * strict gate stays (no '*', no blanket source skip).
  */
 
 const VIDVAULT_ORIGIN = 'https://vidvault.tech';
+
+/**
+ * Watch/player fixes (topic 3.1) — NUMERIC-STRING TOLERANCE.
+ *
+ * Owner report (2026-12-28): playing an episode in VidVault saved NOTHING —
+ * the documented fields arrived but the whole event was silently dropped.
+ * The strict shared `extractNumber` only accepts a real JS number, so a
+ * provider payload that carries its times as numeric STRINGS ("2251") —
+ * a common postMessage mistake — fails every gate and the event is lost
+ * before the PlaybackManager ever sees it.
+ *
+ * This LOCAL helper accepts a finite numeric string (after trim) in
+ * addition to the strict number, and preserves the shared non-negative
+ * rule. It changes NOTHING for any other adapter: `extractNumber` keeps
+ * its strict behaviour for every provider that sends real numbers.
+ */
+function extractNumberLoose(record: Record<string, unknown>, field: string, allowNegative = false): number | null {
+  const strict = extractNumber(record, field, allowNegative);
+  if (strict !== null) return strict;
+  const raw = record[field];
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return null;
+  if (!allowNegative && parsed < 0) return null;
+  return parsed;
+}
 
 /**
  * Shape guard: a message whose `type` is one of the documented VidVault
@@ -147,8 +185,11 @@ export class VidVaultPlayerAdapter extends PostMessageAdapterBase implements Pla
     // units): currentTime (or time) + a positive duration.
     if (message.type === 'SYNC_HISTORY') {
       const historyPayload = payloadOf(message);
-      const historyTime = extractNumber(historyPayload, 'currentTime') ?? extractNumber(historyPayload, 'time');
-      const historyDuration = extractNumber(historyPayload, 'duration') ?? extractNumber(historyPayload, 'total') ?? extractNumber(historyPayload, 'runtime');
+      // Numeric-string tolerance (topic 3.1) — the time fields may arrive as
+      // strings; a finite numeric string now passes instead of dropping the
+      // whole SYNC_HISTORY payload.
+      const historyTime = extractNumberLoose(historyPayload, 'currentTime') ?? extractNumberLoose(historyPayload, 'time');
+      const historyDuration = extractNumberLoose(historyPayload, 'duration') ?? extractNumberLoose(historyPayload, 'total') ?? extractNumberLoose(historyPayload, 'runtime');
       if (historyTime !== null && historyDuration !== null && historyDuration > 0 && historyTime > 0 && historyTime <= historyDuration) {
         this.emit({ type: 'timeupdate', currentTime: historyTime, duration: historyDuration });
       }
@@ -164,7 +205,9 @@ export class VidVaultPlayerAdapter extends PostMessageAdapterBase implements Pla
     if (kind === null) return;
 
     // Tolerant time extraction: accept `currentTime` or the common `time`.
-    const duration = extractNumber(payload, 'duration');
+    // Both duration and currentTime go through the numeric-string-tolerant
+    // reader (topic 3.1) — a stringified time no longer voids the event.
+    const duration = extractNumberLoose(payload, 'duration');
 
     switch (kind) {
       case 'play':
@@ -177,7 +220,7 @@ export class VidVaultPlayerAdapter extends PostMessageAdapterBase implements Pla
         this.emit({ type: 'ended' });
         return;
       case 'timeupdate': {
-        const currentTime = extractNumber(payload, 'currentTime') ?? extractNumber(payload, 'time');
+        const currentTime = extractNumberLoose(payload, 'currentTime') ?? extractNumberLoose(payload, 'time');
         if (currentTime === null) return;
         this.emit({ type: 'timeupdate', currentTime, duration: duration ?? undefined });
         return;

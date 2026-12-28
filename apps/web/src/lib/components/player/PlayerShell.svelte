@@ -1,3 +1,11 @@
+<script lang="ts" context="module">
+  // Watch/player fixes (topic 3.2) — the VidVault silent-embed diagnostic
+  // fires ONCE PER APP SESSION: this module-scope flag survives PlayerShell
+  // remounts (watch → detail → watch) and resets only on a full page load,
+  // so one session can never spam more than one 'vidvault-silent' report.
+  let vidvaultSilentReportedThisSession = false;
+</script>
+
 <script lang="ts">
   /**
    * Part E — PLAYER STATE MACHINE
@@ -86,7 +94,7 @@
   // TASK B — DevTools-level diagnostics collector: window errors,
   // failed player fetch/XHR and engine fatals are captured while the session
   // is open and attached to every playback failure report.
-  import { startPlayerDiagnostics, stopPlayerDiagnostics, collectPlayerDiagnostics } from '$lib/client/player/diagnostics';
+  import { startPlayerDiagnostics, stopPlayerDiagnostics, collectPlayerDiagnostics, recordEmbedMessageProbe } from '$lib/client/player/diagnostics';
   // Embed message defense-in-depth: postMessage provider adapters drop any
   // message whose event.source is not the ACTIVE embed iframe's window while
   // this shell has one bound (origin validation stays the primary gate).
@@ -1162,6 +1170,10 @@
     // one must never fire against the new source.
     disarmEmbedSilenceWatchdog();
     embedSurfacePresenting = false;
+    // Watch/player fixes (topic 3.2): a new embed session starts the silent-
+    // embed diagnostic from zero (fresh counters, no armed timer).
+    clearVidvaultSilentDiagnostic();
+    resetVidvaultDiagnosticState();
     embedSurfaceIdentity = source.type === 'embed' ? `${source.sourceId}:${source.url ?? ''}` : '';
     if (source.type === 'embed') startEmbedLoadTimeout(source.sourceId);
     // Phase 6 audit fix 2: reset embed playback state on source switch. The
@@ -1228,6 +1240,10 @@
       clearEmbedPresentFailOpen();
       // Item 6: the remounted iframe arms a fresh silence watchdog.
       disarmEmbedSilenceWatchdog();
+      // Watch/player fixes (topic 3.2): same for the silent-embed diagnostic
+      // — a remounted VidVault surface restarts from zero.
+      clearVidvaultSilentDiagnostic();
+      resetVidvaultDiagnosticState();
       embedSurfacePresenting = false;
       startEmbedLoadTimeout(source.sourceId);
     }
@@ -1260,6 +1276,10 @@
     clearEmbedLoadTimeout();
     // Item 6: the new episode's embed arms a fresh silence watchdog.
     disarmEmbedSilenceWatchdog();
+    // Watch/player fixes (topic 3.2): the new episode's embed session also
+    // restarts the silent-embed diagnostic from zero.
+    clearVidvaultSilentDiagnostic();
+    resetVidvaultDiagnosticState();
     // MAVP-4 Issue 1: a pending presentation fail-open belongs to the
     // previous embed surface — it must never fire across an episode switch.
     clearEmbedPresentFailOpen();
@@ -1901,6 +1921,39 @@
     // no iframe bound (direct sources, teardown) → the check is skipped and
     // event.origin remains the authoritative gate. Cleared on destroy.
     setActiveIframeWindowResolver(() => iframeElement?.contentWindow ?? null);
+    // Watch/player fixes (topic 3.2) — the diagnostic message PROBE. The
+    // adapter's own gates drop a mismatched origin/source SILENTLY (by
+    // design), so the shell keeps its own read-only counter: every window
+    // message from a vidvault origin is counted, checked against the live
+    // iframe binding and shape-matched against the three documented type
+    // names — the 'vidvault-silent' report reads these counters. Strings are
+    // JSON-probed before the shape check so a stringified documented payload
+    // is never miscounted as unknown. Removed in the cleanup below.
+    const handleVidvaultProbeMessage = (event: MessageEvent) => {
+      try {
+        const host = new URL(event.origin).hostname.toLowerCase();
+        if (host !== 'vidvault.tech' && !host.endsWith('.vidvault.tech')) return;
+        vidvaultProbe.seen += 1;
+        if (host === 'vidvault.tech') vidvaultProbe.exact += 1;
+        if (iframeElement && event.source === iframeElement.contentWindow) vidvaultProbe.sourceMatched += 1;
+        if (vidvaultProbe.unknownKeys === null) {
+          let payload: unknown = event.data;
+          if (typeof payload === 'string') {
+            try { payload = JSON.parse(payload); } catch { /* keep the raw string */ }
+          }
+          const type = payload && typeof payload === 'object' && !Array.isArray(payload)
+            ? (payload as Record<string, unknown>).type
+            : undefined;
+          if (type !== 'VIDVAULT_PLAYER_EVENT' && type !== 'SYNC_HISTORY' && type !== 'VIDVAULT_EXIT') {
+            vidvaultProbe.unknownKeys = payload && typeof payload === 'object' && !Array.isArray(payload)
+              ? Object.keys(payload as Record<string, unknown>).slice(0, 10)
+              : [`<${typeof event.data}>`];
+          }
+        }
+        recordEmbedMessageProbe({ seenFromOrigin: vidvaultProbe.seen, exactOrigin: vidvaultProbe.exact, sourceMatched: vidvaultProbe.sourceMatched, firstUnknownKeys: vidvaultProbe.unknownKeys ? [...vidvaultProbe.unknownKeys] : null });
+      } catch { /* the probe must never throw */ }
+    };
+    window.addEventListener('message', handleVidvaultProbeMessage);
     // Focused fixes (Issues 1+2): load the saved subtitle preferences once
     // (safe defaults on SSR/private mode/corrupt payloads — never throws).
     subtitlePrefs = loadSubtitlePreferences();
@@ -2229,6 +2282,11 @@
       clearServerFallbackNotice();
       // MAVP-4 Issue 1: clear the presentation fail-open timer on destroy.
       clearEmbedPresentFailOpen();
+      // Watch/player fixes (topic 3.2): the silent-embed diagnostic dies with
+      // the shell (a session flag keeps the one-report rule; the timer and
+      // the probe listener do not outlive the component).
+      clearVidvaultSilentDiagnostic();
+      window.removeEventListener('message', handleVidvaultProbeMessage);
       // Phase 2-I (PLR-02): remove the viewport MediaQueryList listener —
       // matches the addEventListener call above. Without this, each
       // mount cycle leaked a listener on the MediaQueryList.
@@ -2765,6 +2823,14 @@
     // Media Session sync moved here from the old load-time transition: it
     // now reflects the embed surface being presented, not merely loaded.
     syncMediaSessionPlaybackState('playing');
+    // Watch/player fixes (topic 3.2) — stamp the presentation moment and arm
+    // the VidVault silent-embed diagnostic (≥60s presented + zero adapter
+    // events → one report). Bookkeeping only: the gate behaviour above is
+    // untouched, and non-VidVault embeds never arm anything.
+    if (isVidVaultEmbedSource(source)) {
+      vidvaultPresentedAt = Date.now();
+      armVidvaultSilentDiagnostic();
+    }
   }
 
   function startEmbedPresentFailOpen() {
@@ -2780,6 +2846,91 @@
       clearTimeout(embedPresentFailOpenTimer);
       embedPresentFailOpenTimer = undefined;
     }
+  }
+
+  // ─── Watch/player fixes (topic 3.2) — VIDVAULT SILENT-EMBED DIAGNOSTIC ────
+  //
+  // Owner report: a VidVault episode played for 37 minutes and saved ZERO
+  // progress — while direct sources save fine, so the progress WRITER is not
+  // the problem. Every drop point in the embed→adapter→manager chain is
+  // SILENT (origin gate, event.source gate, shape gate, numeric-string
+  // fields), invisible on a phone. This diagnostic makes the silence
+  // observable: when the ACTIVE source is a VidVault embed, the surface has
+  // been PRESENTED for ≥60s and the adapter has emitted ZERO events, ONE
+  // report goes out through the EXISTING reportPlayerFailure →
+  // trackPlaybackFailure → Telegram path carrying (no PII, no token URLs):
+  //   * how many window messages arrived from a vidvault origin (or zero),
+  //   * whether event.origin matched (exact documented origin vs subdomain),
+  //   * how many of those matched the ACTIVE embed iframe (event.source),
+  //   * the FIRST unknown payload's top-level KEYS only,
+  //   * the measured presented seconds.
+  // SAFETY: it fires once per session, is stale-guarded to the armed
+  // (sourceId), NEVER marks the source red (no markServerRed) and NEVER
+  // switches away (no tryEmbedFallback) — diagnostics only. The same
+  // counters ride collectPlayerDiagnostics() via recordEmbedMessageProbe.
+  // NOTE: the origin/source gate relaxation (topic 3.3) is deliberately
+  // DEFERRED until such a report shows the gate itself is the blocker.
+  const VIDVAULT_DIAGNOSTIC_MS = 60_000;
+  let vidvaultAdapterEventCount = 0;
+  let vidvaultPresentedAt = 0;
+  let vidvaultSilentTimer: ReturnType<typeof setTimeout> | undefined;
+  let vidvaultSilentArmedFor = '';
+  let vidvaultProbe = { seen: 0, exact: 0, sourceMatched: 0, unknownKeys: null as string[] | null };
+
+  /** Type predicate — narrows the checked source to a non-null PlayerSource. */
+  function isVidVaultEmbedSource(candidate: PlayerSource | null | undefined): candidate is PlayerSource {
+    if (!candidate || candidate.type !== 'embed' || typeof candidate.url !== 'string' || !candidate.url) return false;
+    try {
+      const host = new URL(candidate.url).hostname.toLowerCase();
+      return host === 'vidvault.tech' || host.endsWith('.vidvault.tech');
+    } catch {
+      return false;
+    }
+  }
+
+  function resetVidvaultDiagnosticState(): void {
+    vidvaultAdapterEventCount = 0;
+    vidvaultPresentedAt = 0;
+    vidvaultProbe = { seen: 0, exact: 0, sourceMatched: 0, unknownKeys: null };
+    recordEmbedMessageProbe(null);
+  }
+
+  function clearVidvaultSilentDiagnostic(): void {
+    if (vidvaultSilentTimer) {
+      clearTimeout(vidvaultSilentTimer);
+      vidvaultSilentTimer = undefined;
+    }
+    vidvaultSilentArmedFor = '';
+  }
+
+  function armVidvaultSilentDiagnostic(): void {
+    clearVidvaultSilentDiagnostic();
+    if (vidvaultSilentReportedThisSession) return;
+    if (!isVidVaultEmbedSource(source)) return;
+    vidvaultSilentArmedFor = source.sourceId;
+    vidvaultSilentTimer = setTimeout(() => {
+      vidvaultSilentTimer = undefined;
+      // Stale guard: only the embed this was armed for may report.
+      if (!isVidVaultEmbedSource(source) || source.sourceId !== vidvaultSilentArmedFor) return;
+      // Any adapter event proves the bridge works — healthy, never report.
+      if (vidvaultAdapterEventCount > 0) return;
+      if (vidvaultSilentReportedThisSession) return;
+      vidvaultSilentReportedThisSession = true;
+      const presentedMs = vidvaultPresentedAt ? Math.max(VIDVAULT_DIAGNOSTIC_MS, Date.now() - vidvaultPresentedAt) : VIDVAULT_DIAGNOSTIC_MS;
+      const probe = vidvaultProbe;
+      const originGate = probe.seen === 0
+        ? 'no messages reached the vidvault origin gate'
+        : probe.exact === probe.seen
+          ? `origin matched exact (${probe.seen} msg)`
+          : `origin matched via subdomain (${probe.exact}/${probe.seen} exact)`;
+      const sourceGate = probe.seen === 0 ? 'source gate untested' : `${probe.sourceMatched}/${probe.seen} matched the active iframe`;
+      const keys = probe.unknownKeys ? `first unknown payload keys [${probe.unknownKeys.join(', ')}]` : 'no unknown payload captured';
+      const message = `vidvault-silent: VidVault embed presented ${(presentedMs / 1000).toFixed(0)}s with ZERO adapter events — ${originGate}, ${sourceGate}, ${keys}`;
+      // eslint-disable-next-line no-console
+      console.warn(`[PlayerShell] ${message} — diagnostics ONLY: the source is never marked red and never switched`);
+      recordEmbedMessageProbe({ seenFromOrigin: probe.seen, exactOrigin: probe.exact, sourceMatched: probe.sourceMatched, firstUnknownKeys: probe.unknownKeys });
+      reportPlayerFailure('embed-load', message, source.sourceId, { kind: 'vidvault-silent', elapsedMs: presentedMs });
+    }, VIDVAULT_DIAGNOSTIC_MS);
   }
 
   // ─── Item 6 / 2026-12-21 — EMBED SILENCE WATCHDOG (per-provider gated) ────
@@ -2960,6 +3111,10 @@
     // is presenting — reveal it (no-op once presenting). Runs for 'play' AND
     // for the timeupdate/ready-only adapters.
     if (event.type === 'play' || event.type === 'timeupdate' || event.type === 'ready') revealEmbedSurface();
+    // Watch/player fixes (topic 3.2) — every non-stale normalized provider
+    // event counts as an adapter life signal (the VidVault silent-embed
+    // diagnostic fires only when this count stays at zero).
+    vidvaultAdapterEventCount += 1;
     if (event.type === 'play') {
       embedPlaying = true;
       embedEverPlayed = true;
@@ -3633,7 +3788,7 @@
   // The kind travels as errorCode (the report-failure endpoint maps it to a
   // reason) and the message always carries the measured seconds + whether
   // the stream eventually ran.
-  type EmbedFailureKind = 'slow-load' | 'never-loaded' | 'provider-error' | 'no-events';
+  type EmbedFailureKind = 'slow-load' | 'never-loaded' | 'provider-error' | 'no-events' | 'vidvault-silent';
   function reportPlayerFailure(stage: 'resolve' | 'embed-load' | 'media-error' | 'timeout' | 'stall-recovery', message: string, failureSourceId?: string, evidence?: { kind?: EmbedFailureKind; elapsedMs?: number }) {
     // FIX 4 — ALERTS ONLY FOR THE ACTIVE SOURCE. A failure whose sourceId is
     // not the CURRENTLY ACTIVE source is a stale event (a timer armed for a
