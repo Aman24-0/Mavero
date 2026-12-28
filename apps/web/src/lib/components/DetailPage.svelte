@@ -585,7 +585,21 @@
       seriesResumeRecord = null;
       resumeEpisode = undefined;
     }
-    const effectiveStatus = status ?? (hasActiveProgress ? 'watching' : null);
+    let effectiveStatus = status ?? (hasActiveProgress ? 'watching' : null);
+    // 2026-12-28 — a series marked 'completed' while an episode is still in
+    // progress is a stale status (the old rule marked the whole series on
+    // any single episode). Show the corrected 'watching' and persist it
+    // once; after the write the next load reads 'watching' and skips this.
+    if (isSeriesLike && effectiveStatus === 'completed') {
+      const inProgressEpisode = progress.some((record) => record.contentType === type && record.contentId === item.id && record.completionState !== 'completed' && record.currentTime > 0);
+      if (inProgressEpisode) {
+        effectiveStatus = 'watching';
+        const snapshot = { title: item.title, poster: item.poster, backdrop: item.backdrop, year: item.year, runtime: item.runtime, rating: item.rating, genres: item.genres, description: item.description };
+        void setFavoriteStatus(type, item.id, snapshot, 'watching')
+          .then(() => { if (page.data.user) void syncAuthenticatedState(); })
+          .catch(() => { /* display correction still holds for this view */ });
+      }
+    }
     watchlistStatus = effectiveStatus;
   }
 
