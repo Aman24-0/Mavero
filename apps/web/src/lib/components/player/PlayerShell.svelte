@@ -2269,7 +2269,12 @@
     }
     if (!sourceReady || source?.type !== 'direct' || !videoElement) {
       sourceError = source?.type === 'embed' ? 'This source uses its own provider controls.' : 'Choose an available source to begin playback.';
-      state = source?.type === 'embed' ? 'embed-loading' : 'source-unavailable';
+      // 2026-12-28 — an embed has its own provider controls: tapping the
+      // shell's play/pause must NOT push the state back to 'embed-loading'.
+      // That flip made the 10s safety net see a healthy, already-presented
+      // embed as "stuck in loading state" (the owner-reported false timeout
+      // alerts). Only a non-embed source falls back to the unavailable state.
+      if (source?.type !== 'embed') state = 'source-unavailable';
       return;
     }
     // Phase 4: while casting, play/pause targets the RECEIVER (RemotePlayer
@@ -3671,6 +3676,22 @@
       if ((selectedServer || source?.url || '') !== armedServer) return;
       if (state === 'playing' || state === 'paused' || state === 'error' || state === 'completed') return;
       if (state === 'switching-source') return; // a walk/fallback already owns the switch
+      if (source?.type === 'embed') {
+        // B) 2026-12-26 — the embed branch of the 10s safety net NO LONGER
+        // ACTS. The old pairing (fixed 8s load timeout + this 10s net both
+        // treating "no iframe load yet" as failure) marked healthy-but-slow
+        // providers RED and switched away from a source that was about to
+        // work. The progress-aware load window owns never-loaded evidence
+        // now (28s giveup — startEmbedLoadTimeout). This net is a pure
+        // backstop for embeds: it never marks RED and never switches.
+        //
+        // 2026-12-28 — and it no longer REPORTS either: the report sat above
+        // this branch, so every embed that was still in a loading state at
+        // the 10s mark (e.g. after a tap on the shell's play control) sent a
+        // false "stuck in loading state" timeout alert to Telegram. Embeds
+        // are judged by their own load window only.
+        return;
+      }
       console.warn('[PlayerShell] 10s safety net: stuck in loading state — forcing fallback');
       reportPlayerFailure('timeout', '10s safety net: stuck in loading state', armedSourceId);
       if (source?.type === 'direct') {
@@ -3678,17 +3699,6 @@
         if (tryServerFallbackWalk()) return;
         // Every direct server red (or none exposed) — real evidence.
         if (tryEmbedFallback('direct-exhausted')) return;
-      }
-      if (source?.type === 'embed') {
-        // B) 2026-12-26 — the embed branch of the 10s safety net NO LONGER
-        // ACTS. The old pairing (fixed 8s load timeout + this 10s net both
-        // treating "no iframe load yet" as failure) marked healthy-but-slow
-        // providers RED and switched away from a source that was about to
-        // work. The progress-aware load window owns never-loaded evidence
-        // now (28s giveup — startEmbedLoadTimeout), and the gated VidVault
-        // contract watchdog owns the 15s/45s silence stages. This net is a
-        // pure backstop for embeds: it never marks RED and never switches.
-        return;
       }
       state = 'error';
       fatalError = 'The video is taking too long to load. Try again or choose another source.'; errorMessage = fatalError;
