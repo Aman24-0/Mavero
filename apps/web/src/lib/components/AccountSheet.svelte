@@ -1,19 +1,23 @@
 <script lang="ts">
-  import { Bookmark, Settings, X } from 'lucide-svelte';
+  import { Bookmark, LogOut, Settings, Shield, X } from 'lucide-svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getSyncStatus, type SyncStatus } from '$lib/client/progress/cloud';
   import { haptic } from '$lib/client/haptics';
+  import { track } from '$lib/client/analytics/track';
+  import ConfirmDialog from '$components/ConfirmDialog.svelte';
 
   // Navigation & Settings Redesign, Phase 3 — the compact Account sheet.
   //
   // A WhatsApp-overflow-style sheet opened from the header account
-  // control. Per the plan (Phase 3, extended by the Live TV IA change)
-  // it contains ONLY:
+  // control. Per the plan (Phase 3, extended by the Live TV IA change
+  // and the 2026-12 account-sheet pass) it contains:
   //   1. A compact identity block (display name, email, cloud sync status)
-  //   2. Upcoming (moved here from the primary nav — LT-1)
-  //   3. My List
-  //   4. Settings
+  //   2. Library
+  //   3. Settings
+  //   4. (admins only) Admin panel
+  //   5. A "Join" social block (Telegram / Discord — outside the <nav>)
+  //   6. (authenticated only) Sign out
   //
   // Contracts:
   //   COMPACT     — much smaller than the Settings page; no sections,
@@ -58,6 +62,7 @@
     onClose,
     user = null,
     isAuthenticated = false,
+    isAdmin = false,
     telegramUrl = null,
     discordUrl = null,
     anchorEl = null
@@ -66,6 +71,10 @@
     onClose: () => void;
     user?: { id: string; email?: string | null; displayName?: string | null } | null;
     isAuthenticated?: boolean;
+    /** Server-derived admin capability (+layout.server.ts → AppShell).
+     *  Gates ONLY the "Admin panel" menu row; the /admin route keeps its
+     *  own server-side requireAdmin guard as the real boundary. */
+    isAdmin?: boolean;
     telegramUrl?: string | null;
     discordUrl?: string | null;
     /** The control that opened the sheet (sidebar chip / bottom-pill
@@ -248,6 +257,67 @@
     // Otherwise the anchor's default push navigation is used — normal
     // SvelteKit client-side navigation, no history manipulation.
   }
+
+  // ── Quick Sign out (authenticated users only) ────────────────────
+  // The SAME flow as the Settings page: ConfirmDialog (same copy), then
+  // track('logout') → POST /auth/sign-out (accept json, redirect follow)
+  // → on success the sheet closes and the followed 303 lands the user on
+  // /discover via a clean full-page replacement. Failures render inline
+  // inside the dialog (same pattern as Settings' .dialog-error). The
+  // guest state keeps the identity block's "Sign in to sync" link.
+  let signoutOpen = $state(false);
+  let signoutBusy = $state(false);
+  let signoutError = $state('');
+
+  function openSignout() {
+    haptic('light');
+    signoutError = '';
+    signoutOpen = true;
+  }
+
+  function closeSignout() {
+    if (!signoutBusy) signoutOpen = false;
+  }
+
+  async function confirmSignout() {
+    if (signoutBusy) return;
+    signoutBusy = true;
+    signoutError = '';
+    track('logout');
+    try {
+      const response = await fetch('/auth/sign-out', {
+        method: 'POST',
+        headers: { accept: 'application/json' },
+        redirect: 'follow'
+      });
+      // A successful sign-out ends with a 303 redirect to /discover.
+      // fetch follows it automatically; close the sheet, then navigate
+      // via full page replacement so auth cookies are re-read in a
+      // clean context.
+      if (response.ok || response.redirected || (response.status >= 300 && response.status < 400)) {
+        const target = response.redirected && response.url ? response.url : '/discover';
+        signoutOpen = false;
+        close();
+        window.location.replace(target);
+        return;
+      }
+      let message = 'Unable to sign out right now. Please try again.';
+      try {
+        const contentType = response.headers.get('content-type') ?? '';
+        if (contentType.includes('application/json')) {
+          const payload = await response.json();
+          if (payload && typeof payload.message === 'string') message = payload.message;
+        }
+      } catch {
+        // ignore — use the default message
+      }
+      signoutBusy = false;
+      signoutError = message;
+    } catch {
+      signoutBusy = false;
+      signoutError = 'Unable to sign out right now. Please check your connection and try again.';
+    }
+  }
 </script>
 
 {#if open}
@@ -316,6 +386,19 @@
           <small>Profile, security and devices</small>
         </span>
       </a>
+      {#if isAdmin}
+        <!-- Admin panel — rendered ONLY for server-derived admins
+             (isAdminUser via +layout.server.ts → AppShell → this prop).
+             Guests and non-admin accounts see nothing. This row is UI
+             only; /admin keeps its own requireAdmin guard. -->
+        <a class="menu-row" href="/admin" onclick={(event) => menuNavigate(event, '/admin')}>
+          <span class="menu-icon"><Shield size={17} /></span>
+          <span class="menu-copy">
+            <strong>Admin panel</strong>
+            <small>Integrations and platform overview</small>
+          </span>
+        </a>
+      {/if}
     </nav>
 
     {#if telegramUrl || discordUrl}
@@ -343,7 +426,40 @@
         </div>
       </div>
     {/if}
+
+    {#if isAuthenticated}
+      <!-- Quick Sign out — an ACTION row (not navigation), so it sits
+           outside the <nav> but reads as the bottom entry of the menu,
+           styled with the same menu-row language. -->
+      <div class="signout-block">
+        <button class="menu-row signout-row" type="button" onclick={openSignout}>
+          <span class="menu-icon"><LogOut size={17} /></span>
+          <span class="menu-copy">
+            <strong>Sign out</strong>
+            <small>End your session on this device</small>
+          </span>
+        </button>
+      </div>
+    {/if}
   </div>
+
+  <!-- Sign out confirm — the same ConfirmDialog component and copy the
+       Settings page uses. Rendered OUTSIDE .account-sheet so the sheet's
+       Tab trap never sees the dialog's buttons (the dialog traps its own
+       focus); failures render inline below the description. -->
+  <ConfirmDialog
+    open={signoutOpen}
+    eyebrow="MAVERO / Sign out"
+    title="Sign out?"
+    description="Are you sure you want to sign out of Mavero?"
+    primaryLabel={signoutBusy ? 'Signing out…' : 'Sign out'}
+    primaryDisabled={signoutBusy}
+    cancelDisabled={signoutBusy}
+    onCancel={closeSignout}
+    onPrimary={confirmSignout}
+  >
+    {#if signoutError}<p class="sheet-dialog-error" role="alert">{signoutError}</p>{/if}
+  </ConfirmDialog>
 {/if}
 
 <style>
@@ -464,6 +580,19 @@
   .social-row-links { display: inline-flex; align-items: center; gap: 6px; }
   .social-btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md, 10px); color: var(--color-text-muted); font-size: .72rem; font-weight: 600; text-decoration: none; background: var(--color-surface); transition: border-color 160ms ease, color 160ms ease; }
   .social-btn:hover { color: var(--color-text); border-color: var(--color-border-strong); }
+
+  /* ── Sign out block — an action row outside the <nav>, styled with the
+     menu-row language (the button reset mirrors the anchor defaults). ── */
+  .signout-block { padding: 0 8px 6px; }
+  .signout-row {
+    width: 100%; text-align: left;
+    font: inherit; color: inherit;
+    background: transparent; cursor: pointer;
+  }
+
+  /* Inline error inside the sign-out ConfirmDialog (same pattern as the
+     Settings page's .dialog-error). */
+  .sheet-dialog-error { margin: 12px 0 0; color: var(--color-danger); font-size: .72rem; line-height: 1.45; }
   .menu-icon {
     display: grid; place-items: center;
     width: 34px; height: 34px; flex-shrink: 0;
@@ -492,6 +621,7 @@
     .sheet-identity { padding: 4px 18px 14px; }
     .sheet-menu { padding: 6px 10px 4px; }
     .social-block { margin: 2px 10px 4px; min-height: 56px; }
+    .signout-block { padding: 0 10px 6px; }
     /* Comfortable targets above the floating pill. */
     .menu-row { min-height: 56px; }
   }

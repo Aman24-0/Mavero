@@ -473,7 +473,7 @@
   <!-- Compact Account sheet (Phase 3 + LT-1): identity + Upcoming + My
        List + Settings. Anchored above the Account control that opened it
        (2026-11 pass-4 fix — bug 9). -->
-  <AccountSheet open={accountSheetOpen} onClose={closeAccountSheet} {user} {isAuthenticated} telegramUrl={telegramUrl} discordUrl={discordUrl} anchorEl={accountAnchorEl} />
+  <AccountSheet open={accountSheetOpen} onClose={closeAccountSheet} {user} {isAuthenticated} {isAdmin} telegramUrl={telegramUrl} discordUrl={discordUrl} anchorEl={accountAnchorEl} />
 
   <!-- Mobile + tablet bottom nav (touch composition, ≤1024px).
        MAV-21 Workstream D — rendered UNCONDITIONALLY on every shell
