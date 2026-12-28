@@ -94,7 +94,15 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies }) => {
     hasActiveAdFree(locals.supabase, user.id)
   ]);
   return {
-    user: { id: user.id, email: user.email, displayName },
+    user: {
+      id: user.id,
+      email: user.email,
+      displayName,
+      // Settings email-verified hint — a plain boolean projection (no
+      // timestamps leave the server). `email_confirmed_at` is null until
+      // Supabase confirms the address, so Boolean() is the honest flag.
+      emailVerified: Boolean(user.email_confirmed_at)
+    },
     isAuthenticated: true,
     deviceType,
     devtoolExempt,

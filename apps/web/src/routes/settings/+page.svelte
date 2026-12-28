@@ -2,8 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { enhance, applyAction } from '$app/forms';
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
-  import { Check, LockKeyhole, LogIn, LogOut, Mail, Monitor, ShieldCheck, Smartphone, Sparkles, Trash2, Tv, UserRound, Laptop, LoaderCircle, QrCode, Ban } from 'lucide-svelte';
+  import { Ban, Captions, Check, Eraser, Info, Laptop, LoaderCircle, LockKeyhole, LogIn, LogOut, Mail, Monitor, QrCode, RotateCcw, ShieldCheck, Smartphone, Sparkles, Trash2, Tv, UserRound } from 'lucide-svelte';
   import type { ActionData, PageData } from './$types';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import AppFooter from '$components/AppFooter.svelte';
@@ -17,6 +16,28 @@
   import { showSuccessToast, showErrorToast } from '$lib/client/toast.svelte';
   import { track } from '$lib/client/analytics/track';
   import { getAdSlotsCache } from '$lib/client/ads/ad-slots-cache';
+  // Settings upgrade — device-local preference stores (NO DB, NO server):
+  // the subtitle-appearance controls reuse the EXISTING subtitle store the
+  // player's own sheet reads/writes, and the clear rows wipe the three
+  // device-local stores (recent searches, upcoming reminders, discover
+  // feedback) through their existing module APIs.
+  import {
+    DEFAULT_SUBTITLE_PREFERENCES,
+    SUBTITLE_COLOR_PRESETS,
+    SUBTITLE_OFFSET,
+    SUBTITLE_POSITION,
+    SUBTITLE_SIZE_SCALE,
+    formatSubtitleOffset,
+    loadSubtitlePreferences,
+    saveSubtitlePreferences,
+    stepSubtitleOffset,
+    stepSubtitleSize,
+    type SubtitleBorderStyle,
+    type SubtitlePreferences,
+  } from '$lib/client/player/subtitles/subtitle-preferences';
+  import { clearRecentSearches, getRecentSearches } from '$lib/client/recent-searches';
+  import { clearUpcomingReminders, getUpcomingReminders, upcomingReminderVersion } from '$lib/client/upcoming-reminders.svelte';
+  import { clearLiked, clearNotInterested, discoverFeedbackVersion, getLiked, notInterestedCount } from '$lib/shared/discover-feedback.svelte';
   // FIX 4 (2026-12-26) — the ads MASTER switch (app_config ads_enabled, read
   // client-side through the shared ad-slots cache). When ads are OFF the
   // "Remove ads" section below is NOT RENDERED AT ALL (exactly like the
@@ -151,6 +172,109 @@
       }
     } catch { /* ignore */ }
     adultLoading = false;
+  }
+
+  // ── Playback & data (device-local preferences — no DB, no server) ──
+  // Settings upgrade round. A REAL section backed by the SAME
+  // subtitle-preferences store the player's own sheet reads and writes
+  // (both surfaces stay in sync through localStorage), plus three
+  // device-local "clear" rows. Nothing here is synced or authenticated —
+  // guests get the section too, exactly like the player does.
+
+  // Subtitle appearance — one state object; EVERY change is persisted
+  // through saveSubtitlePreferences() so the player sheet and these
+  // controls always agree. Bounds/steps come from the shared constants
+  // (identical to the player sheet — never new limits).
+  let subtitlePrefs = $state<SubtitlePreferences>({ ...DEFAULT_SUBTITLE_PREFERENCES });
+
+  const BORDER_OPTIONS: ReadonlyArray<{ key: SubtitleBorderStyle; label: string }> = [
+    { key: 'none', label: 'None' },
+    { key: 'outline', label: 'Outline' },
+    { key: 'shadow', label: 'Shadow' },
+    { key: 'box', label: 'Box' },
+  ];
+
+  function positionValueText(value: number): string {
+    if (value <= 0) return 'Bottom';
+    if (value >= 100) return 'Top';
+    return `${Math.round(value)}% from bottom`;
+  }
+
+  function updateSubtitlePrefs(next: SubtitlePreferences): void {
+    subtitlePrefs = next;
+    saveSubtitlePreferences(next);
+  }
+
+  function resetSubtitlePrefs(): void {
+    haptic('light');
+    updateSubtitlePrefs({ ...DEFAULT_SUBTITLE_PREFERENCES });
+    showSuccessToast('Subtitle appearance reset to defaults.');
+  }
+
+  // Clear local data — counts re-derive from the SAME reactive version
+  // counters the stores bump (a bell toggle on Upcoming instantly updates
+  // the reminder count here). Recent searches has no version counter, so
+  // a local tick bumps after each clear.
+  type ClearTarget = 'searches' | 'reminders' | 'feedback';
+  let clearTarget = $state<ClearTarget | null>(null);
+  let recentSearchTick = $state(0);
+
+  const recentSearchCount = $derived.by(() => {
+    void recentSearchTick;
+    return getRecentSearches().length;
+  });
+  const upcomingReminderCount = $derived.by(() => {
+    void upcomingReminderVersion.version;
+    return getUpcomingReminders().length;
+  });
+  const discoverFeedbackCount = $derived.by(() => {
+    void discoverFeedbackVersion.version;
+    return notInterestedCount() + getLiked().length;
+  });
+
+  const CLEAR_COPY: Record<ClearTarget, { title: string; description: string; done: string }> = {
+    searches: {
+      title: 'Clear recent searches?',
+      description: 'The search suggestions stored on this device will be removed.',
+      done: 'Recent searches cleared.',
+    },
+    reminders: {
+      title: 'Clear upcoming reminders?',
+      description: 'Every reminder you set on Upcoming titles will be removed from this device.',
+      done: 'Upcoming reminders cleared.',
+    },
+    feedback: {
+      title: 'Clear Discover feedback?',
+      description: 'Your "Not interested" and liked signals will be removed from this device. Discover suggestions start fresh.',
+      done: 'Discover feedback cleared.',
+    },
+  };
+
+  function openClear(target: ClearTarget): void {
+    haptic('light');
+    clearTarget = target;
+  }
+
+  function closeClear(): void {
+    clearTarget = null;
+  }
+
+  function confirmClear(): void {
+    if (!clearTarget) return;
+    const target = clearTarget;
+    if (target === 'searches') {
+      clearRecentSearches();
+      recentSearchTick += 1;
+    } else if (target === 'reminders') {
+      clearUpcomingReminders();
+    } else {
+      clearNotInterested();
+      clearLiked();
+    }
+    track('settings_clear_local_data', { scope: target });
+    showSuccessToast(CLEAR_COPY[target].done);
+    haptic('success');
+    clearTarget = null;
   }
 
   // ── Password disclosure (compact UX) ────────────────────────────
@@ -517,6 +641,9 @@
     // was removed (autoplay / autoResume / reducedMotion toggles were
     // never read by runtime code). Adult Mode loads via loadAdultMode below.
     void loadSyncStatus();
+    // Playback & data — load the persisted subtitle appearance once per
+    // mount (the same store the player sheet reads; SSR renders defaults).
+    subtitlePrefs = loadSubtitlePreferences();
     // Production-hardening round: BOTH first-paint reads are served by the
     // server-load pass-through when present; only a missing/unusable
     // payload falls back to the initial endpoint fetch. Refreshes after
@@ -566,16 +693,26 @@
        global navigation covers every breakpoint (mobile bottom pill +
        topbar ≤1024px, desktop sidebar ≥1025px), so a page-local back
        affordance is redundant. The header keeps the identity block
-       (eyebrow + avatar + name + email + sync state). -->
+       (eyebrow + page h1 + avatar + name + email + sync state).
+       Settings upgrade — heading semantics: the PAGE title is now the
+       <h1> ("Settings"), the user's name demoted to an <h2> inside the
+       identity row; the eyebrow stays above the h1, small. -->
   <header class="settings-top">
     <div class="top-inner">
       <div class="page-eyebrow"><UserRound size={12} /> MAVERO / Settings</div>
+      <h1 class="page-title">Settings</h1>
       <div class="identity-row">
         <div class="avatar" aria-hidden="true">{initials()}</div>
         <div class="identity-copy">
-          <h1>{accountName()}</h1>
+          <h2>{accountName()}</h2>
           {#if userEmail}
             <p class="identity-email">{userEmail}</p>
+            {#if data.user && !data.user.emailVerified}
+              <!-- Settings upgrade — email-verified hint. The flag rides
+                   the layout user projection (email_confirmed_at → a plain
+                   boolean); no new endpoint, no resend button. -->
+              <p class="email-unverified">Email not verified — check your inbox.</p>
+            {/if}
           {/if}
           <p class="identity-meta" aria-live="polite">
             <span class:online={isAuthenticated && syncStatus === 'synced'} class:syncing={syncStatus === 'syncing'}></span>
@@ -838,13 +975,105 @@
          destination reachable from the Account sheet and the sync state
          lives in the identity header above. -->
 
-    <!-- CineLog — compact promotion near the session footer -->
-    <section class="cinelog-strip" aria-label="Try CineLog">
-      <div class="cinelog-copy">
-        <div class="cinelog-eyebrow"><Sparkles size={11} /> Try CineLog</div>
-        <p>Your watch history, beautifully organized — movies, shows &amp; anime in one vault.</p>
+    <!-- SETTINGS — Playback & data (device-local preferences — NO DB, NO
+         server call). Two sub-groups: subtitle appearance (the SAME
+         subtitle-preferences store the player's own sheet reads/writes —
+         identical bounds and steps, never new limits) and clear local
+         data (recent searches, upcoming reminders, discover feedback —
+         each with a live count, a confirm dialog and a success toast;
+         a row disables when its count is 0). Placed after Adult Mode and
+         before Devices & Sessions per the approved order; visible to
+         guests too, exactly like the player itself. -->
+    <section class="settings-section" aria-labelledby="playback-data-title">
+      <div class="section-title-row">
+        <span class="section-icon" aria-hidden="true"><Captions size={14} /></span>
+        <h2 id="playback-data-title">Playback &amp; data</h2>
       </div>
-      <a class="cinelog-cta" href="https://cinelogv2.vercel.app" target="_blank" rel="noreferrer">Explore <Sparkles size={12} /></a>
+
+      <!-- Subtitle appearance -->
+      <div class="sub-appear-block">
+        <div class="sub-appear-head">
+          <strong class="sub-title"><Captions size={11} /> Subtitle appearance</strong>
+          <button class="reset-link" type="button" onclick={resetSubtitlePrefs}>Reset to defaults</button>
+        </div>
+
+        <div class="pref-row">
+          <span class="pref-label" id="pref-size-label">Text size</span>
+          <div class="stepper" role="group" aria-labelledby="pref-size-label">
+            <button class="step-btn" type="button" aria-label="Smaller subtitle text" disabled={subtitlePrefs.sizeScale <= SUBTITLE_SIZE_SCALE.min} onclick={() => updateSubtitlePrefs({ ...subtitlePrefs, sizeScale: stepSubtitleSize(subtitlePrefs.sizeScale, -1) })}>&minus;</button>
+            <span class="step-value" aria-live="polite">{Math.round(subtitlePrefs.sizeScale * 100)}%</span>
+            <button class="step-btn" type="button" aria-label="Larger subtitle text" disabled={subtitlePrefs.sizeScale >= SUBTITLE_SIZE_SCALE.max} onclick={() => updateSubtitlePrefs({ ...subtitlePrefs, sizeScale: stepSubtitleSize(subtitlePrefs.sizeScale, 1) })}>+</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <span class="pref-label" id="pref-position-label">Position</span>
+          <div class="pref-slider">
+            <span class="slider-bound">Bottom</span>
+            <input type="range" min={SUBTITLE_POSITION.min} max={SUBTITLE_POSITION.max} step={SUBTITLE_POSITION.step} value={subtitlePrefs.position} aria-labelledby="pref-position-label" aria-valuetext={positionValueText(subtitlePrefs.position)} oninput={(event) => updateSubtitlePrefs({ ...subtitlePrefs, position: Number((event.currentTarget as HTMLInputElement).value) })} />
+            <span class="slider-bound">Top</span>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <span class="pref-label" id="pref-offset-label">Sync offset</span>
+          <div class="stepper" role="group" aria-labelledby="pref-offset-label">
+            <button class="step-btn" type="button" aria-label="Show subtitles 0.5 seconds earlier" disabled={subtitlePrefs.offsetSeconds <= SUBTITLE_OFFSET.min} onclick={() => updateSubtitlePrefs({ ...subtitlePrefs, offsetSeconds: stepSubtitleOffset(subtitlePrefs.offsetSeconds, -1) })}>&minus;0.5s</button>
+            <span class="step-value" aria-live="polite">{formatSubtitleOffset(subtitlePrefs.offsetSeconds)}</span>
+            <button class="step-btn" type="button" aria-label="Delay subtitles 0.5 seconds later" disabled={subtitlePrefs.offsetSeconds >= SUBTITLE_OFFSET.max} onclick={() => updateSubtitlePrefs({ ...subtitlePrefs, offsetSeconds: stepSubtitleOffset(subtitlePrefs.offsetSeconds, 1) })}>+0.5s</button>
+          </div>
+        </div>
+        <!-- Same "positive = later" convention the player sheet states. -->
+        <p class="pref-hint">Positive delays subtitles &middot; negative shows them earlier</p>
+
+        <div class="pref-row">
+          <span class="pref-label" id="pref-color-label">Text colour</span>
+          <div class="swatch-row" role="group" aria-labelledby="pref-color-label">
+            {#each SUBTITLE_COLOR_PRESETS as preset (preset.key)}
+              <button class="swatch" class:selected={subtitlePrefs.color === preset.key} type="button" style={`background: ${preset.hex}`} aria-label={`Subtitle colour ${preset.label}`} aria-pressed={subtitlePrefs.color === preset.key} onclick={() => updateSubtitlePrefs({ ...subtitlePrefs, color: preset.key })}>
+                {#if subtitlePrefs.color === preset.key}<Check size={12} />{/if}
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <span class="pref-label" id="pref-border-label">Border</span>
+          <div class="segmented" role="group" aria-labelledby="pref-border-label">
+            {#each BORDER_OPTIONS as option (option.key)}
+              <button class="segment" class:selected={subtitlePrefs.borderStyle === option.key} type="button" aria-pressed={subtitlePrefs.borderStyle === option.key} onclick={() => updateSubtitlePrefs({ ...subtitlePrefs, borderStyle: option.key })}>{option.label}</button>
+            {/each}
+          </div>
+        </div>
+      </div>
+
+      <!-- Clear local data (device-local stores) -->
+      <div class="clear-block">
+        <strong class="sub-title"><Eraser size={11} /> Clear local data</strong>
+        <div class="clear-rows">
+          <div class="clear-row">
+            <div class="clear-copy">
+              <strong>Recent searches</strong>
+              <small>{recentSearchCount === 0 ? 'Nothing stored on this device' : `${recentSearchCount} ${recentSearchCount === 1 ? 'query' : 'queries'} on this device`}</small>
+            </div>
+            <button class="clear-btn" type="button" disabled={recentSearchCount === 0} onclick={() => openClear('searches')}><RotateCcw size={12} /> Clear</button>
+          </div>
+          <div class="clear-row">
+            <div class="clear-copy">
+              <strong>Upcoming reminders</strong>
+              <small>{upcomingReminderCount === 0 ? 'Nothing stored on this device' : `${upcomingReminderCount} ${upcomingReminderCount === 1 ? 'reminder' : 'reminders'} on this device`}</small>
+            </div>
+            <button class="clear-btn" type="button" disabled={upcomingReminderCount === 0} onclick={() => openClear('reminders')}><RotateCcw size={12} /> Clear</button>
+          </div>
+          <div class="clear-row">
+            <div class="clear-copy">
+              <strong>Discover feedback</strong>
+              <small>{discoverFeedbackCount === 0 ? 'Nothing stored on this device' : `${discoverFeedbackCount} ${discoverFeedbackCount === 1 ? 'signal' : 'signals'} on this device`}</small>
+            </div>
+            <button class="clear-btn" type="button" disabled={discoverFeedbackCount === 0} onclick={() => openClear('feedback')}><RotateCcw size={12} /> Clear</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     {#if data.user}
@@ -947,7 +1176,46 @@
            "Session → Sign out" section was REMOVED per the approved plan —
            active device management already covers it (the CURRENT device's
            session card above carries the Sign out action). -->
+    {/if}
 
+    <!-- SETTINGS — About (compact app-info card, after Devices & Sessions
+         and before the danger zone per the approved order). The app name
+         + tagline, the TMDB attribution, and the SAME appConfig-sourced
+         links AppFooter uses. The owner's CineLog link stays reachable
+         here as one small link after the promo strip left the settings
+         flow. NO version number — the app has no version constant. -->
+    <section class="settings-section" aria-labelledby="about-title">
+      <div class="section-title-row">
+        <span class="section-icon" aria-hidden="true"><Info size={14} /></span>
+        <h2 id="about-title">About</h2>
+      </div>
+      <div class="about-body">
+        <strong class="about-brand">MAVERO</strong>
+        <span class="about-tagline">Movies, TV Shows, Anime &amp; Live TV — all in one place.</span>
+        <a class="about-tmdb" href="https://www.themoviedb.org/about/logos-attribution?language=en-US" target="_blank" rel="noreferrer">This product uses the TMDB API but is not endorsed or certified by TMDB.</a>
+        {#if data.appConfig?.telegramUrl || data.appConfig?.discordUrl}
+          <div class="about-links">
+            {#if data.appConfig?.telegramUrl}
+              <a class="about-link" href={data.appConfig.telegramUrl} target="_blank" rel="noreferrer">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
+                <span>Telegram</span>
+              </a>
+            {/if}
+            {#if data.appConfig?.discordUrl}
+              <a class="about-link" href={data.appConfig.discordUrl} target="_blank" rel="noreferrer">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3c-.2.4-.4.9-.6 1.3a18.3 18.3 0 0 0-5.5 0C9.1 3.9 8.9 3.4 8.7 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.2 13.7.2 18.3A19.9 19.9 0 0 0 6.3 21c.4-.6.8-1.2 1.1-1.9-.6-.2-1.2-.5-1.7-.9l.4-.3a14.2 14.2 0 0 0 12.2 0l.4.3c-.5.4-1.1.7-1.7.9.3.7.7 1.3 1.1 1.9a19.8 19.8 0 0 0 6.1-2.7c.5-5.3-.8-9.8-2.5-13.9zM8.5 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm7 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg>
+                <span>Discord</span>
+              </a>
+            {/if}
+          </div>
+        {/if}
+        <div class="about-links">
+          <a class="about-link" href="https://cinelogv2.vercel.app" target="_blank" rel="noreferrer"><Sparkles size={12} /> <span>Try CineLog — your watch history, beautifully organized</span></a>
+        </div>
+      </div>
+    </section>
+
+    {#if data.user}
       <!-- DANGER ZONE -->
       <section class="danger-zone" aria-labelledby="danger-title">
         <div class="section-title-row">
@@ -978,6 +1246,20 @@
 <ConfirmDialog open={signoutAllOpen} eyebrow="MAVERO / Sessions" title="Sign out all other devices?" description="This will sign you out from every other device currently using Mavero. This device will remain signed in." primaryLabel={signoutAllBusy ? 'Signing out…' : 'Sign out all'} primaryDisabled={signoutAllBusy} cancelDisabled={signoutAllBusy} tone="danger" onCancel={closeSignoutAll} onPrimary={confirmSignoutAll}>
   {#if signoutAllError}<p class="dialog-error" role="alert">{signoutAllError}</p>{/if}
 </ConfirmDialog>
+
+<!-- Settings upgrade — clear-local-data confirmation (one shared dialog;
+     copy follows the selected target). Same ConfirmDialog the account
+     actions use. -->
+<ConfirmDialog
+  open={clearTarget !== null}
+  eyebrow="MAVERO / Local data"
+  title={clearTarget ? CLEAR_COPY[clearTarget].title : ''}
+  description={clearTarget ? CLEAR_COPY[clearTarget].description : ''}
+  primaryLabel="Clear"
+  tone="danger"
+  onCancel={closeClear}
+  onPrimary={confirmClear}
+/>
 
 <ConfirmDialog open={deleteStep === 'initial'} eyebrow="MAVERO / Danger zone" title="Delete your account?" description="This will permanently delete your Mavero account and associated personal data. This action cannot be undone." primaryLabel="Continue" tone="danger" onCancel={closeDelete} onPrimary={continueDelete} />
 <ConfirmDialog open={deleteStep === 'final'} eyebrow="MAVERO / Final confirmation" title="Confirm account deletion" description="To permanently delete your account, type DELETE below. This final action cannot be undone." primaryLabel={deleteBusy ? 'Deleting…' : 'Delete account'} primaryDisabled={deleteBusy || deleteConfirmation !== 'DELETE'} cancelDisabled={deleteBusy} tone="danger" onCancel={closeDelete} onPrimary={deleteAccount}>
@@ -1038,7 +1320,14 @@
     letter-spacing: .02em;
   }
   .identity-copy { min-width: 0; }
-  .identity-copy h1 {
+  .page-title {
+    margin: 7px 0 0;
+    color: var(--color-text);
+    font-size: 1.06rem; font-weight: 800;
+    letter-spacing: -.015em;
+    line-height: 1.15;
+  }
+  .identity-copy h2 {
     margin: 0;
     color: var(--color-text);
     font-size: 1.14rem; font-weight: 800;
@@ -1052,6 +1341,11 @@
     font-size: .76rem; font-weight: 500;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .email-unverified {
+    margin: 4px 0 0;
+    color: var(--color-text-muted);
+    font-size: .64rem; font-weight: 600;
+  }
   .identity-meta {
     display: inline-flex; align-items: center; gap: 6px;
     margin: 6px 0 0;
@@ -1061,7 +1355,7 @@
   }
   .identity-meta > span {
     width: 6px; height: 6px; border-radius: 50%;
-    background: var(--color-warning);
+    background: var(--color-danger);
     flex: 0 0 auto;
   }
   .identity-meta > span.online { background: var(--color-primary); box-shadow: 0 0 0 3px rgba(255, 255, 255,.18); }
@@ -1158,7 +1452,7 @@
     grid-column: 1 / -1;
     display: flex; align-items: center; gap: 6px;
     margin: 0;
-    color: var(--color-warning);
+    color: var(--color-danger);
     font-size: .72rem; line-height: 1.45;
   }
   .form-note.ok { color: var(--color-primary); }
@@ -1305,54 +1599,150 @@
   .renew-btn:hover { transform: scale(1.02); }
   .renew-btn:active { transform: scale(0.98); }
 
-  /* ── CineLog compact strip ── */
-  .cinelog-strip {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    margin-top: 12px;
-    padding: 12px 14px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-md);
-    background:
-      radial-gradient(circle at 0% 0%, var(--color-secondary-soft), transparent 55%),
-      var(--color-surface);
+  /* ── Playback & data (device-local preferences) ── */
+  .sub-appear-block { border-top: 1px solid var(--color-border); margin-top: 2px; padding-top: 10px; }
+  .sub-appear-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
   }
-  .cinelog-eyebrow {
+  .sub-title {
     display: inline-flex; align-items: center; gap: 5px;
-    color: var(--color-secondary);
-    font-size: .56rem; font-weight: 700;
-    letter-spacing: .1em; text-transform: uppercase;
-  }
-  .cinelog-copy p {
-    margin: 4px 0 0;
     color: var(--color-text-muted);
-    font-size: .72rem; line-height: 1.45;
+    font-size: .56rem; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase;
   }
-  .cinelog-cta {
-    display: inline-flex; align-items: center; gap: 5px;
-    flex: 0 0 auto;
-    min-height: 38px;
-    padding: 0 14px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: 999px;
+  .sub-title :global(svg) { display: block; opacity: .8; }
+  .reset-link {
+    border: 0; padding: 0;
+    color: var(--color-primary);
+    background: transparent;
+    font: inherit; font-size: .68rem; font-weight: 700;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .reset-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+  .pref-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 0;
+    border-top: 1px solid var(--color-border);
+  }
+  /* The head sits directly above the first control row — no double line. */
+  .sub-appear-head + .pref-row { border-top: 0; padding-top: 8px; }
+  .pref-label {
     color: var(--color-text);
-    background: var(--color-primary-soft);
-    font-size: .72rem; font-weight: 700;
-    text-decoration: none;
-    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+    font-size: .78rem; font-weight: 700;
+    flex: 0 0 auto;
   }
-  .cinelog-cta:hover { background: var(--color-primary-soft); border-color: var(--color-primary-border); box-shadow: var(--glow-primary); }
-  .cinelog-cta:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .pref-hint { margin: 0 0 4px; color: var(--color-text-muted); font-size: .62rem; line-height: 1.4; }
+  .stepper { display: inline-flex; align-items: center; gap: 6px; }
+  .step-btn {
+    display: inline-grid; place-items: center;
+    min-width: 44px; min-height: 36px;
+    padding: 0 8px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--color-text);
+    background: var(--color-surface-raised);
+    font: inherit; font-size: .66rem; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+  }
+  .step-btn:hover:not(:disabled), .step-btn:focus-visible { border-color: var(--color-primary-border); background: var(--color-primary-soft); box-shadow: var(--glow-primary); }
+  .step-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .step-btn:disabled { opacity: .4; cursor: default; }
+  .step-value { min-width: 56px; text-align: center; color: var(--color-text); font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .pref-slider { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 180px; max-width: 260px; }
+  .slider-bound { color: var(--color-text-muted); font-size: .58rem; white-space: nowrap; }
+  .pref-slider input[type='range'] { flex: 1; min-width: 0; accent-color: var(--color-primary); }
+  .swatch-row { display: inline-flex; flex-wrap: wrap; gap: 7px; }
+  .swatch {
+    display: grid; place-items: center;
+    width: 30px; height: 30px;
+    border: 2px solid var(--color-border-strong);
+    border-radius: 50%;
+    color: #111;
+    cursor: pointer;
+    padding: 0;
+  }
+  .swatch:hover, .swatch:focus-visible { border-color: var(--color-text); }
+  .swatch.selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px rgba(255, 255, 255, .18); }
+  .swatch:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .segmented { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+  .segment {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 34px; padding: 0 11px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    background: var(--color-surface-raised);
+    font: inherit; font-size: .64rem; font-weight: 700;
+    cursor: pointer;
+    transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+  }
+  .segment:hover, .segment:focus-visible { border-color: var(--color-primary-border); background: var(--color-primary-soft); color: var(--color-text); }
+  .segment.selected { border-color: var(--color-primary-border); background: var(--color-primary-soft); color: var(--color-text); box-shadow: var(--glow-primary); }
+  .segment:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+  /* Clear local data rows */
+  .clear-block { border-top: 1px solid var(--color-border); margin-top: 10px; padding-top: 10px; }
+  .clear-rows { display: grid; margin-top: 6px; }
+  .clear-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--color-border);
+  }
+  .clear-row:first-child { border-top: 0; }
+  .clear-copy { display: grid; gap: 2px; min-width: 0; }
+  .clear-copy strong { color: var(--color-text); font-size: .8rem; font-weight: 700; }
+  .clear-copy small { color: var(--color-text-muted); font-size: .68rem; }
+  .clear-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    min-height: 32px; padding: 0 13px;
+    flex: 0 0 auto;
+    border: 1px solid var(--color-border-strong); border-radius: 999px;
+    color: var(--color-text); background: transparent;
+    font: inherit; font-size: .64rem; font-weight: 700; cursor: pointer;
+    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+  }
+  .clear-btn:hover:not(:disabled), .clear-btn:focus-visible { border-color: var(--color-primary-border); background: var(--color-primary-soft); }
+  .clear-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .clear-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* ── About (compact app-info card) ── */
+  .about-body { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--color-border); margin-top: 2px; }
+  .about-brand { color: var(--color-text); font-size: .84rem; font-weight: 800; letter-spacing: .04em; }
+  .about-tagline { color: var(--color-text-muted); font-size: .72rem; line-height: 1.45; }
+  .about-tmdb {
+    color: var(--color-text-deep);
+    font-size: .62rem; line-height: 1.45;
+    text-decoration: none;
+  }
+  .about-tmdb:hover { color: var(--color-text-muted); text-decoration: underline; text-underline-offset: 3px; }
+  .about-tmdb:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+  .about-links { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 4px; }
+  .about-link {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--color-text-muted);
+    font-size: .68rem; font-weight: 700;
+    text-decoration: none;
+    transition: color var(--motion-fast) var(--ease-out);
+  }
+  .about-link:hover { color: var(--color-text); }
+  .about-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+  .about-link :global(svg) { display: block; opacity: .8; }
 
   /* ── Sign out (current device's session card action — Phase 3) ── */
   .signout-btn {
     display: inline-flex; align-items: center; gap: 6px;
     min-height: 32px; padding: 0 12px;
-    border: 1px solid rgba(255,194,71,.3); border-radius: 999px;
-    color: var(--color-warning); background: transparent;
+    border: 1px solid rgba(255, 77, 109, .3); border-radius: 999px;
+    color: var(--color-danger); background: transparent;
     font: inherit; font-size: .64rem; font-weight: 700; cursor: pointer;
-    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
   }
-  .signout-btn:hover:not(:disabled) { background: rgba(255,194,71,.1); border-color: rgba(255,194,71,.55); color: #ffd17a; }
+  .signout-btn:hover:not(:disabled) { background: rgba(255, 77, 109, .08); border-color: rgba(255, 77, 109, .5); }
   .signout-btn:active { transform: scale(.98); }
   .signout-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
@@ -1361,11 +1751,11 @@
   .danger-zone {
     margin-top: 12px;
     padding: 13px 14px 15px;
-    border: 1px solid rgba(255,194,71,.22);
+    border: 1px solid rgba(255, 77, 109, .22);
     border-radius: var(--radius-md);
-    background: rgba(255,194,71,.025);
+    background: rgba(255, 77, 109, .03);
   }
-  .danger-icon { color: var(--color-warning); }
+  .danger-icon { color: var(--color-danger); }
   .danger-copy {
     margin: 6px 0 0;
     color: var(--color-text-muted);
@@ -1376,16 +1766,16 @@
     display: inline-flex; align-items: center; gap: 6px;
     min-height: 40px;
     padding: 0 14px;
-    border: 1px solid rgba(255,194,71,.35);
+    border: 1px solid rgba(255, 77, 109, .35);
     border-radius: 999px;
-    color: var(--color-warning);
-    background: rgba(255,194,71,.05);
+    color: var(--color-danger);
+    background: rgba(255, 77, 109, .05);
     font: inherit;
     font-size: .72rem; font-weight: 700;
     cursor: pointer;
     transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
   }
-  .delete-account-btn:hover:not(:disabled) { background: rgba(255,194,71,.12); border-color: rgba(255,194,71,.55); color: #ffd17a; }
+  .delete-account-btn:hover:not(:disabled) { background: rgba(255, 77, 109, .12); border-color: rgba(255, 77, 109, .55); }
   .delete-account-btn:disabled { opacity: .5; cursor: not-allowed; }
   .delete-account-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
@@ -1396,7 +1786,7 @@
     font-size: .72rem; font-weight: 700;
   }
   .delete-confirm-label code {
-    color: var(--color-warning);
+    color: var(--color-danger);
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     letter-spacing: .14em;
     font-weight: 800;
@@ -1422,7 +1812,7 @@
     color: var(--color-text-muted);
     font-size: .64rem;
   }
-  .dialog-error { margin: 12px 0 0; color: var(--color-warning); font-size: .72rem; line-height: 1.45; }
+  .dialog-error { margin: 12px 0 0; color: var(--color-danger); font-size: .72rem; line-height: 1.45; }
 
   /* ── Responsive ── */
   @media (max-width: 560px) {
@@ -1431,7 +1821,7 @@
   @media (min-width: 900px) {
     .settings-top { padding-top: 26px; }
     .avatar { width: 52px; height: 52px; font-size: 1.02rem; }
-    .identity-copy h1 { font-size: 1.26rem; }
+    .identity-copy h2 { font-size: 1.26rem; }
     .settings-section { padding: 15px 18px 17px; }
   }
   /* Large desktop / TV — wider body so the sectioned form layout has room. */
@@ -1440,14 +1830,14 @@
     .top-inner { width: min(1100px, 100%); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .sign-in-cta, .secondary-cta, .toggle-switch i, .toggle-switch i::after, .signout-btn, .delete-account-btn, .cinelog-cta, .identity-meta > span.syncing { transition: none; animation: none; }
+    .sign-in-cta, .secondary-cta, .toggle-switch i, .toggle-switch i::after, .signout-btn, .delete-account-btn, .step-btn, .segment, .about-link, .identity-meta > span.syncing { transition: none; animation: none; }
   }
 
   /* ── Device sessions (Phase 2) ── */
   .sessions-loading { display: flex; align-items: center; gap: 8px; padding: 16px 0; color: var(--color-text-muted); font-size: .76rem; }
   .sessions-loading :global(svg.spin) { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .sessions-error { display: flex; align-items: center; gap: 10px; padding: 12px 0; color: var(--color-warning); font-size: .74rem; }
+  .sessions-error { display: flex; align-items: center; gap: 10px; padding: 12px 0; color: var(--color-danger); font-size: .74rem; }
   .retry-btn { border: 1px solid var(--color-border-strong); border-radius: 999px; padding: 4px 12px; background: var(--color-primary-soft); color: var(--color-text); font: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
   .retry-btn:hover { border-color: var(--color-primary-border); box-shadow: var(--glow-primary); }
   .retry-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
