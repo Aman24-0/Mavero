@@ -138,6 +138,23 @@ export function isUpcomingReminded(id: string): boolean {
   return readList().some((entry) => entry.id === id);
 }
 
+/**
+ * Removes EVERY reminder from this device (Settings → "Playback & data"
+ * → clear local data). SSR-safe and best-effort: a blocked store is a
+ * no-op, never a throw. Bumps the version counter so every mounted
+ * bell (Upcoming cards) re-derives to "not reminded" instantly.
+ */
+export function clearUpcomingReminders(): void {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(REMINDERS_KEY);
+  } catch {
+    // Storage blocked — nothing persisted to clear; still bump below so
+    // the in-memory state re-derives.
+  }
+  bump();
+}
+
 /** Toggle the reminder for a title (the card bell). */
 export function toggleUpcomingReminder(entry: { id: string; title: string; date: string; poster: string; type: 'movie' | 'series' | 'anime' }): void {
   const list = readList();

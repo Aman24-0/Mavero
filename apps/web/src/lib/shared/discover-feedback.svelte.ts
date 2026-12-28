@@ -174,3 +174,16 @@ export function addLiked(entry: { id: string; genres: number[]; keywords: number
   writeList(LIKED_KEY, remaining.slice(Math.max(0, remaining.length - LIKED_CAP)));
   bump();
 }
+
+/** The Settings clear — every liked signal is dropped from this device.
+ *  SSR-safe, best-effort (a blocked store is a no-op, never a throw);
+ *  bumps the version counter so every mounted reader re-derives. */
+export function clearLiked(): void {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(LIKED_KEY);
+  } catch {
+    // Ignore — best-effort.
+  }
+  bump();
+}
