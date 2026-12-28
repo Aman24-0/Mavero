@@ -114,6 +114,12 @@
   }
   let resumeEpisode = $state<{ season: number; episode: number } | undefined>(undefined);
   let hasActiveProgress = $state(false);
+  // Detail upgrade (fix 6) — the movie resume readout. The SAME progress
+  // record the page already loads (the getLocalProgressRecords() call
+  // that sets hasActiveProgress) — only the two fields the readout needs
+  // are kept. Series keeps its "Continue Watching S·E" button (this stays
+  // null there); upcoming titles never show a readout.
+  let movieResumeRecord = $state<{ currentTime: number; duration: number } | null>(null);
   let overviewExpanded = $state(false);
   // Detail upgrade (fix 4) — the sticky mini-header. After the hero
   // scrolls out, the hero's Back button + title are unreachable on this
@@ -378,6 +384,30 @@
   );
   const playSubLabel = $derived(isSeriesLike && resumeEpisode ? `S${resumeEpisode.season} · E${resumeEpisode.episode}` : '');
 
+  // Detail upgrade (fix 6) — movie resume readout. Duration known → a
+  // clamped 0-100% bar + "<N>% watched"; otherwise "Resume from <m:ss>"
+  // (hours roll into h:mm:ss). The Play button's accessible name is
+  // UNCHANGED — the bar is an aria-hidden decoration and the text line
+  // is the visible summary.
+  function formatClock(seconds: number): string {
+    const total = Math.max(0, Math.floor(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+      : `${minutes}:${String(secs).padStart(2, '0')}`;
+  }
+  const movieResumePercent = $derived.by(() => {
+    if (!movieResumeRecord || !(movieResumeRecord.duration > 0)) return null;
+    return Math.min(100, Math.max(0, Math.round((movieResumeRecord.currentTime / movieResumeRecord.duration) * 100)));
+  });
+  const movieResumeText = $derived.by(() => {
+    if (!movieResumeRecord) return '';
+    if (movieResumePercent !== null) return `${movieResumePercent}% watched`;
+    return `Resume from ${formatClock(movieResumeRecord.currentTime)}`;
+  });
+
   // Upcoming titles (release / first-air date in the future): no
   // Play/Download — a disabled "Upcoming" state with the release date
   // + the Remind me control (fix 2). 2026-12 audit (8b): the check now
@@ -539,9 +569,14 @@
       const target = getLatestResumeTarget(type, item.id, progress);
       hasActiveProgress = !!target;
       resumeEpisode = target ? { season: target.season!, episode: target.episode! } : undefined;
+      movieResumeRecord = null;
     } else {
-      // Movie: require actual playback time > 0
-      hasActiveProgress = progress.some((record) => record.contentType === type && record.contentId === item.id && record.completionState !== 'completed' && record.currentTime > 0);
+      // Movie: require actual playback time > 0. The record itself feeds
+      // the resume readout (fix 6) — how far in, from the SAME data that
+      // flips the Play label to "Resume".
+      const movieRecord = progress.find((record) => record.contentType === type && record.contentId === item.id && record.completionState !== 'completed' && record.currentTime > 0);
+      hasActiveProgress = movieRecord !== undefined;
+      movieResumeRecord = movieRecord ? { currentTime: movieRecord.currentTime, duration: movieRecord.duration } : null;
       resumeEpisode = undefined;
     }
     const effectiveStatus = status ?? (hasActiveProgress ? 'watching' : null);
@@ -1608,6 +1643,19 @@
             {/if}
             {/if}
           </div>
+          {#if !isSeriesLike && !isUpcoming && hasActiveProgress && movieResumeRecord}
+            <!-- Detail upgrade (fix 6) — movie resume readout: how far in,
+                 from the SAME progress record that drives hasActiveProgress.
+                 The bar is an aria-hidden decoration; the text line is the
+                 visible summary. Series keeps its "Continue Watching S·E"
+                 button unchanged; upcoming titles never render this. -->
+            <div class="movie-resume">
+              {#if movieResumePercent !== null}
+                <div class="movie-resume-bar" aria-hidden="true"><span style={`width: ${movieResumePercent}%`}></span></div>
+              {/if}
+              <p class="movie-resume-text">{movieResumeText}</p>
+            </div>
+          {/if}
           <div class="secondary-actions">
             <button class="secondary-btn" onclick={openStatusSheet} aria-haspopup="dialog" aria-expanded={statusSheetOpen}>
               {#if watchlistStatus}<Heart size={15} fill="currentColor" />{:else}<ListPlus size={15} />{/if}
@@ -2336,6 +2384,30 @@
     display: flex; flex-wrap: wrap; align-items: center;
     gap: 8px;
     width: 100%;
+  }
+  /* Detail upgrade (fix 6) — movie resume readout (under the Play
+     button, between the primary and secondary rows). */
+  .movie-resume {
+    display: flex; align-items: center; gap: 10px;
+    min-width: 0;
+  }
+  .movie-resume-bar {
+    position: relative; width: clamp(120px, 32vw, 220px); height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .14);
+    overflow: hidden;
+    flex: 0 0 auto;
+  }
+  .movie-resume-bar span {
+    position: absolute; inset: 0 auto 0 0;
+    border-radius: 999px;
+    background: var(--dp-accent);
+    box-shadow: 0 0 10px var(--dp-glow);
+  }
+  .movie-resume-text {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: .64rem; font-weight: 700; letter-spacing: .04em;
   }
   .secondary-btn {
     display: inline-flex; align-items: center; gap: 6px;
