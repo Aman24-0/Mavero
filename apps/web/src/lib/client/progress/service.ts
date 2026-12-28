@@ -252,7 +252,13 @@ export async function promoteProgressToWatching(progressRecords: WatchProgressRe
     const key = favoriteKey(progress.contentType, progress.contentId);
     if (deletedKeys.has(key)) continue;
     const existing = byKey.get(key);
-    if (existing && normalizeWatchlistStatus(existing.status) === 'completed') continue;
+    if (existing && normalizeWatchlistStatus(existing.status) === 'completed') {
+      // 2026-12-28 — a completed favorite is only kept while no NEW episode
+      // has been watched since: a series that was (wrongly) marked completed
+      // while an episode is in progress flips back to 'watching'. A title
+      // the user marked completed and has not re-watched stays completed.
+      if (!(progress.lastWatchedAt > existing.updatedAt)) continue;
+    }
     if (existing && normalizeWatchlistStatus(existing.status) === 'watching') continue;
     const saved = await saveFavorite(progress.contentType, progress.contentId, progress.snapshot, Date.now(), 'watching');
     byKey.set(key, saved);

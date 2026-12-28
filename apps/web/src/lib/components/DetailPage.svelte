@@ -120,6 +120,10 @@
   // are kept. Series keeps its "Continue Watching S·E" button (this stays
   // null there); upcoming titles never show a readout.
   let movieResumeRecord = $state<{ currentTime: number; duration: number } | null>(null);
+  // 2026-12-28 — the Play/Continue button's progress fill covers BOTH
+  // movies and series: for a series it is the resume episode's own
+  // progress (the same record getLatestResumeTarget picks).
+  let seriesResumeRecord = $state<{ currentTime: number; duration: number } | null>(null);
   let overviewExpanded = $state(false);
   // Detail upgrade (fix 4) — the sticky mini-header. After the hero
   // scrolls out, the hero's Back button + title are unreachable on this
@@ -395,28 +399,15 @@
   );
   const playSubLabel = $derived(isSeriesLike && resumeEpisode ? `S${resumeEpisode.season} · E${resumeEpisode.episode}` : '');
 
-  // Detail upgrade (fix 6) — movie resume readout. Duration known → a
-  // clamped 0-100% bar + "<N>% watched"; otherwise "Resume from <m:ss>"
-  // (hours roll into h:mm:ss). The Play button's accessible name is
-  // UNCHANGED — the bar is an aria-hidden decoration and the text line
-  // is the visible summary.
-  function formatClock(seconds: number): string {
-    const total = Math.max(0, Math.floor(seconds));
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const secs = total % 60;
-    return hours > 0
-      ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-      : `${minutes}:${String(secs).padStart(2, '0')}`;
-  }
-  const movieResumePercent = $derived.by(() => {
-    if (!movieResumeRecord || !(movieResumeRecord.duration > 0)) return null;
-    return Math.min(100, Math.max(0, Math.round((movieResumeRecord.currentTime / movieResumeRecord.duration) * 100)));
-  });
-  const movieResumeText = $derived.by(() => {
-    if (!movieResumeRecord) return '';
-    if (movieResumePercent !== null) return `${movieResumePercent}% watched`;
-    return `Resume from ${formatClock(movieResumeRecord.currentTime)}`;
+  // 2026-12-28 — the progress fill lives INSIDE the Play / Continue
+  // Watching button (no separate bar): the watched share lays a lighter
+  // tint of the button's own colour over the button. Movies use the
+  // movie progress record; series use the resume episode's record. The
+  // Play button's accessible name is UNCHANGED (the fill is aria-hidden).
+  const playProgressPercent = $derived.by(() => {
+    const record = isSeriesLike ? seriesResumeRecord : movieResumeRecord;
+    if (!record || !(record.duration > 0)) return null;
+    return Math.min(100, Math.max(0, Math.round((record.currentTime / record.duration) * 100)));
   });
 
   // Upcoming titles (release / first-air date in the future): no
@@ -581,6 +572,9 @@
       hasActiveProgress = !!target;
       resumeEpisode = target ? { season: target.season!, episode: target.episode! } : undefined;
       movieResumeRecord = null;
+      seriesResumeRecord = target && target.duration > 0
+        ? { currentTime: target.currentTime, duration: target.duration }
+        : null;
     } else {
       // Movie: require actual playback time > 0. The record itself feeds
       // the resume readout (fix 6) — how far in, from the SAME data that
@@ -588,6 +582,7 @@
       const movieRecord = progress.find((record) => record.contentType === type && record.contentId === item.id && record.completionState !== 'completed' && record.currentTime > 0);
       hasActiveProgress = movieRecord !== undefined;
       movieResumeRecord = movieRecord ? { currentTime: movieRecord.currentTime, duration: movieRecord.duration } : null;
+      seriesResumeRecord = null;
       resumeEpisode = undefined;
     }
     const effectiveStatus = status ?? (hasActiveProgress ? 'watching' : null);
@@ -1502,9 +1497,9 @@
        the hero fully leaves the viewport (the hero's own Back button +
        title are gone at that point). A passive region landmark — NOT a
        second dialog: no focus trap, no scroll lock, no Escape handling.
-       z-index 30 sits BELOW the shell topbar (40), the mobile bottom
-       pill (50) and every sheet/dialog this page can open (70+), and on
-       ≤1024px it docks BELOW the sticky shell topbar (72px). -->
+       z-index 30 sits BELOW every sheet/dialog this page can open (70+).
+       Detail routes render BARE (no AppShell topbar), so the bar pins to
+       the very top (top: 0) and uses the page's own --dp-* palette. -->
   {#if heroOutOfView}
     <div class="detail-minibar" role="region" aria-label={`${item.title} — quick navigation`}>
       <button class="minibar-back" type="button" onclick={goBack} aria-label="Go back">
@@ -1623,6 +1618,12 @@
               </button>
             {:else}
             <a class="play-btn" href={watchHrefVal} aria-label={playSubLabel ? `${playLabel} — season ${resumeEpisode?.season}, episode ${resumeEpisode?.episode}` : `${playLabel} ${item.title}`} onclick={handlePlayClick}>
+              {#if playProgressPercent !== null && playProgressPercent > 0}
+                <!-- 2026-12-28 — the watch progress is a lighter overlay
+                     INSIDE the Play/Continue button itself (no separate
+                     bar). Series: the resume episode's own progress. -->
+                <span class="play-progress" style={`width: ${playProgressPercent}%`} aria-hidden="true"></span>
+              {/if}
               <Play size={17} fill="currentColor" strokeWidth={0} />
               <span class="play-copy">
                 <span class="play-label">{playLabel}</span>
@@ -1662,19 +1663,6 @@
             {/if}
             {/if}
           </div>
-          {#if !isSeriesLike && !isUpcoming && hasActiveProgress && movieResumeRecord}
-            <!-- Detail upgrade (fix 6) — movie resume readout: how far in,
-                 from the SAME progress record that drives hasActiveProgress.
-                 The bar is an aria-hidden decoration; the text line is the
-                 visible summary. Series keeps its "Continue Watching S·E"
-                 button unchanged; upcoming titles never render this. -->
-            <div class="movie-resume">
-              {#if movieResumePercent !== null}
-                <div class="movie-resume-bar" aria-hidden="true"><span style={`width: ${movieResumePercent}%`}></span></div>
-              {/if}
-              <p class="movie-resume-text">{movieResumeText}</p>
-            </div>
-          {/if}
           <div class="secondary-actions">
             <button class="secondary-btn" onclick={openStatusSheet} aria-haspopup="dialog" aria-expanded={statusSheetOpen}>
               {#if watchlistStatus}<Heart size={15} fill="currentColor" />{:else}<ListPlus size={15} />{/if}
@@ -2171,12 +2159,18 @@
      fully out of view. It must NOT shift layout (fixed overlay — the
      page content never moves) and never covers a sheet (z-index 30 —
      the shell topbar is 40, the bottom pill 50, sheets 70+). */
+  /* 2026-12-28 — detail routes render BARE (no AppShell topbar), so the
+     bar pins to the very top: top: 0 (the old 72px topbar offset left a
+     gap and made it look like it floated mid-page). Colours now come
+     from the detail page's own artwork palette (--dp-*), not the fixed
+     slate rgba the rest of the page does not use. */
   .detail-minibar {
     position: fixed; top: 0; left: 0; right: 0; z-index: 30;
     display: flex; align-items: center; gap: 12px;
-    min-height: 46px; padding: 6px clamp(14px, 3vw, 32px);
-    border-bottom: 1px solid rgba(255, 255, 255, .1);
-    background: rgba(5, 7, 8, .9);
+    min-height: 46px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) clamp(14px, 3vw, 32px) 6px;
+    border-bottom: 1px solid var(--dp-accent-border);
+    background: color-mix(in srgb, var(--dp-deep) 92%, transparent);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     animation: minibar-in 160ms var(--ease-out);
@@ -2185,8 +2179,8 @@
   .minibar-back {
     display: inline-flex; align-items: center; justify-content: center;
     width: 34px; height: 34px; flex: 0 0 auto;
-    border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px;
-    color: var(--color-text); background: rgba(255, 255, 255, .06);
+    border: 1px solid var(--dp-accent-border); border-radius: 999px;
+    color: var(--color-text); background: var(--dp-accent-soft);
     font: inherit; cursor: pointer;
     transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
   }
@@ -2204,10 +2198,6 @@
     color: var(--dp-accent); background: var(--dp-accent-soft);
     font-size: .58rem; font-weight: 800; letter-spacing: .04em;
     white-space: nowrap;
-  }
-  /* The shell topbar (≤1024px) is sticky at the top: the bar docks BELOW it. */
-  @media (max-width: 1024px) {
-    .detail-minibar { top: 72px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .detail-minibar { animation: none; }
@@ -2359,6 +2349,7 @@
     width: 100%;
   }
   .play-btn {
+    position: relative; overflow: hidden;
     display: inline-flex; align-items: center; justify-content: center; gap: 10px;
     flex: 1 1 62%; min-height: 52px;
     padding: 12px 22px; border-radius: 999px;
@@ -2368,6 +2359,16 @@
     box-shadow: 0 6px 22px var(--dp-glow);
     transition: transform var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out), filter var(--motion-fast) var(--ease-out);
   }
+  /* 2026-12-28 — the watch-progress fill: a lighter tint of the button's
+     own colour laid over the watched share (width set inline). Sits
+     behind the icon + label so the text stays fully legible. */
+  .play-progress {
+    position: absolute; inset: 0 auto 0 0;
+    border-radius: 999px 0 0 999px;
+    background: color-mix(in srgb, var(--dp-accent) 26%, transparent);
+    pointer-events: none;
+  }
+  .play-btn :global(svg), .play-copy { position: relative; z-index: 1; }
   .play-btn:hover { transform: translateY(-1px); filter: brightness(1.05); box-shadow: 0 8px 28px var(--dp-glow); }
   .play-btn:active { transform: scale(.98); }
   .play-btn:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 3px; }
@@ -2408,30 +2409,6 @@
     display: flex; flex-wrap: wrap; align-items: center;
     gap: 8px;
     width: 100%;
-  }
-  /* Detail upgrade (fix 6) — movie resume readout (under the Play
-     button, between the primary and secondary rows). */
-  .movie-resume {
-    display: flex; align-items: center; gap: 10px;
-    min-width: 0;
-  }
-  .movie-resume-bar {
-    position: relative; width: clamp(120px, 32vw, 220px); height: 4px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, .14);
-    overflow: hidden;
-    flex: 0 0 auto;
-  }
-  .movie-resume-bar span {
-    position: absolute; inset: 0 auto 0 0;
-    border-radius: 999px;
-    background: var(--dp-accent);
-    box-shadow: 0 0 10px var(--dp-glow);
-  }
-  .movie-resume-text {
-    margin: 0;
-    color: var(--color-text-muted);
-    font-size: .64rem; font-weight: 700; letter-spacing: .04em;
   }
   .secondary-btn {
     display: inline-flex; align-items: center; gap: 6px;

@@ -16,7 +16,7 @@
   import { appendReturnTo, navigateBackOr, safeReturnTo } from '$lib/shared/navigation';
   import { internalContentType, isPublicRouteType, publicRouteType, extractTmdbId, canonicalWatchHref } from '$lib/shared/routes';
   import type { PageData } from './$types';
-  import { createProgressWriter, getResumeProgress, saveProgress, setFavoriteStatus } from '$lib/client/progress/service';
+  import { createProgressWriter, getLocalProgressRecords, getResumeProgress, saveProgress, setFavoriteStatus } from '$lib/client/progress/service';
   import { COMPLETION_TAIL_SECONDS } from '$lib/shared/progress-records';
   import { recordCloudHistory, syncAuthenticatedState } from '$lib/client/progress/cloud';
   import type { PlaybackContext } from '$lib/client/progress/types';
@@ -36,7 +36,7 @@
   // Task 6 — in-sheet season switching: the SAME eligibility contract the
   // detail page's season selector uses (unaired seasons filtered; season 0
   // specials are already excluded by extractSeasonsData upstream).
-  import { getEligibleSeasons } from '$lib/shared/episode-eligibility';
+  import { getEligibleSeasons, isEpisodeReleased } from '$lib/shared/episode-eligibility';
   import { isSourceBadge, parseSourceBadges } from '$lib/shared/source-presentation';
   // Forced-source URL codes (owner spec, 2026-12-25): a watch URL ending in
   // a source code (/watch/tv-show/224377/1/2/ts) STARTS the player from that
@@ -478,7 +478,7 @@
       if (event.type === 'ended') {
         const currentTime = manager.getState().currentTime;
         const snapshot = buildSnapshot();
-        void setFavoriteStatus(contentType, item.id, snapshot, 'completed').then(() => void syncAuthenticatedState());
+        void completionFavoriteStatus().then((status) => setFavoriteStatus(contentType, item.id, snapshot, status)).then(() => void syncAuthenticatedState());
         void sendHistory('completed', currentTime, duration);
       }
     }
@@ -1097,13 +1097,41 @@
    * No double-write: a source is either direct OR embed — only ONE path
    * feeds the shared writer and calls this for a given session.
    */
+  // 2026-12-28 — a SERIES is "completed" only when no RELEASED episode is
+  // left unwatched. Finishing one episode (e.g. a season finale while a
+  // further season exists) used to mark the whole series completed — the
+  // owner-reported "Beef shows Completed while S2 E3 is still running" bug.
+  // Movies keep the unconditional completed status.
+  async function completionFavoriteStatus(): Promise<'completed' | 'watching'> {
+    if (contentType === 'movie') return 'completed';
+    try {
+      const records = await getLocalProgressRecords();
+      const done = new Set<string>();
+      for (const record of records) {
+        if (record.contentType !== contentType || record.contentId !== item.id) continue;
+        if (record.completionState !== 'completed') continue;
+        if (typeof record.season !== 'number' || typeof record.episode !== 'number') continue;
+        done.add(`${record.season}:${record.episode}`);
+      }
+      // The episode that just finished counts as watched even if its
+      // completed record has not been flushed yet.
+      if (typeof season === 'number' && typeof episode === 'number') done.add(`${season}:${episode}`);
+      const released = episodes.filter((candidate) => isEpisodeReleased(candidate, { hasConfirmedPlayableSource: true }));
+      const allWatched = released.length > 0 && released.every((candidate) => done.has(`${candidate.season}:${candidate.number}`));
+      const moreSeasons = typeof item.seasons === 'number' && typeof season === 'number' && item.seasons > season;
+      return allWatched && !moreSeasons ? 'completed' : 'watching';
+    } catch {
+      return 'watching';
+    }
+  }
+
   function signalTailCompletion(position: number, currentDuration: number, isExplicitEnded = false): void {
     const inTailWindow = currentDuration > 0 && currentDuration - position <= COMPLETION_TAIL_SECONDS;
     if (!(isExplicitEnded || inTailWindow)) return;
     if (tailCompletionSignaled) return;
     tailCompletionSignaled = true;
     const snapshot = buildSnapshot();
-    void setFavoriteStatus(contentType, item.id, snapshot, 'completed').then(() => { if (page.data.user) void syncAuthenticatedState(); });
+    void completionFavoriteStatus().then((status) => setFavoriteStatus(contentType, item.id, snapshot, status)).then(() => { if (page.data.user) void syncAuthenticatedState(); });
     if (page.data.user) void sendHistory('completed', position, currentDuration);
     // Point Continue Watching at the next episode (0 progress). The seeded
     // record is in_progress with a valid season/episode, so

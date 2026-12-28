@@ -331,20 +331,6 @@
   // "N of M watched" — watched means COMPLETED (the same predicate the
   // row tick uses).
   $: seasonWatchedCount = selectedSeasonRecords.filter((record) => record.completionState === 'completed').length;
-  // Continue target — the most recently watched episode OF THE SELECTED
-  // season (the same "latest record" semantics as the page-level resume
-  // target selector). Narrowed to a concrete season/episode pair —
-  // records with a missing episode number cannot be a resume target.
-  $: seasonContinue = (() => {
-    let latest: { episode: number; lastWatchedAt: number } | undefined;
-    for (const record of selectedSeasonRecords) {
-      const episodeNumber = record.episode;
-      if (typeof episodeNumber !== 'number' || episodeNumber <= 0) continue;
-      if (!latest || record.lastWatchedAt > latest.lastWatchedAt) latest = { episode: episodeNumber, lastWatchedAt: record.lastWatchedAt };
-    }
-    return latest;
-  })();
-
   // Shared play handler — the EXACT contract the row play button had
   // (markEpisodeAsResumeTarget before navigation when a snapshot
   // exists, then the episode watch href with the returnTo context).
@@ -409,22 +395,13 @@
     <div>
       <div class="ep-eyebrow">MAVERO / Series guide</div>
       <h2 class="ep-title" id="ep-heading">Episodes</h2>
-      {#if seasonContinue || seasonWatchedCount > 0}
-        <!-- Detail upgrade (fix 3) — the selected season's watch summary:
-             a "Continue S·E" button (the SAME episode href contract +
-             markEpisodeAsResumeTarget the row play button uses) targeting
-             the most recently watched episode of THIS season, plus a
-             compact "N of M watched" caption (watched = completed). -->
+      {#if season?.episodes?.length && seasonWatchedCount > 0}
+        <!-- 2026-12-28 — the season header keeps ONLY the compact
+             "N of M watched" caption. The "Continue S·E" button was
+             removed: the page's main Continue Watching button above the
+             hero already owns that action (no duplicate). -->
         <div class="ep-season-progress">
-          {#if seasonContinue}
-            <button type="button" class="ep-continue" onclick={() => void playEpisode(seasonContinue.episode)}>
-              <Play size={12} fill="currentColor" strokeWidth={0} aria-hidden="true" />
-              <span>Continue S{selectedSeason} · E{seasonContinue.episode}</span>
-            </button>
-          {/if}
-          {#if season?.episodes?.length && seasonWatchedCount > 0}
-            <span class="ep-watched-count">{seasonWatchedCount} of {season.episodes.length} watched</span>
-          {/if}
+          <span class="ep-watched-count">{seasonWatchedCount} of {season.episodes.length} watched</span>
         </div>
       {/if}
     </div>
@@ -580,19 +557,6 @@
     display: flex; align-items: center; flex-wrap: wrap;
     gap: 10px; margin-top: 8px;
   }
-  .ep-continue {
-    display: inline-flex; align-items: center; gap: 7px;
-    min-height: 34px; padding: 6px 14px;
-    border: 1px solid var(--dp-accent-border, var(--color-primary-border));
-    border-radius: 999px;
-    color: var(--color-text);
-    background: var(--dp-accent-soft, var(--color-primary-soft));
-    font: inherit; font-size: .7rem; font-weight: 800;
-    cursor: pointer;
-    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
-  }
-  .ep-continue:hover { background: rgba(255, 255, 255, .12); border-color: var(--dp-accent, var(--color-primary)); }
-  .ep-continue:focus-visible { outline: 2px solid var(--dp-accent, var(--color-primary)); outline-offset: 2px; }
   .ep-watched-count {
     color: var(--color-text-deep);
     font-size: .6rem; font-weight: 700;
@@ -877,7 +841,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ep-row, .ep-play, .ep-download, .ep-continue, .season-dropdown-trigger, .season-dropdown-option, .ep-thumb-wrap img { transition: none; }
+    .ep-row, .ep-play, .ep-download, .season-dropdown-trigger, .season-dropdown-option, .ep-thumb-wrap img { transition: none; }
     .ep-row:hover .ep-thumb-wrap img { transform: none; }
   }
 </style>
