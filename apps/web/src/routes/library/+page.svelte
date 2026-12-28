@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { afterNavigate, goto, replaceState } from '$app/navigation';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { ArrowRight, Bookmark, CheckCircle2, Clock3, Eye, ListVideo, LoaderCircle, CheckSquare, Square, Trash2, X, Search } from 'lucide-svelte';
   import type { PageData } from './$types';
   import type { MediaItem } from '$data/content';
@@ -86,43 +86,108 @@
     return value === 'added' || value === 'az' || value === 'rating' ? value : 'recent';
   }
   function queryFromUrl(): string { return (page.url.searchParams.get('q') ?? '').trim(); }
-  let activeType = $derived(typeFromUrl());
-  let activeSort = $derived(sortFromUrl());
-  let activeQuery = $derived(queryFromUrl());
-  // svelte-ignore state_referenced_locally -- intentional initial-value capture; afterNavigate re-syncs it on every navigation
-  let searchInput = $state(queryFromUrl());
-  let searchTimer: ReturnType<typeof setTimeout> | undefined;
-  afterNavigate(() => { searchInput = queryFromUrl(); });
 
-  function updateLibraryUrl(patch: Record<string, string>) {
-    const params = new URLSearchParams(page.url.searchParams);
-    Object.entries(patch).forEach(([key, value]) => {
-      if (value) params.set(key, value); else params.delete(key);
-    });
-    const query = params.toString();
-    replaceState(query ? `/library?${query}` : '/library', {});
+  // LOCAL state is the source of truth for the three client-side filters.
+  // `replaceState()` (shallow routing) updates the browser URL but NOT
+  // `page.url` — deriving these from page.url meant they never re-ran (the
+  // type chips and the sort did nothing). afterNavigate re-syncs them from
+  // the URL on real navigations (Back/Forward, the status-chip goto).
+  let activeType = $state<LibraryTypeFilter>(typeFromUrl());
+  let activeSort = $state<LibrarySort>(sortFromUrl());
+  let activeQuery = $state(queryFromUrl());
+  let searchInput = $state(queryFromUrl());
+  let searchOpen = $state(false);
+  let searchInputEl = $state<HTMLInputElement | undefined>(undefined);
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  afterNavigate(() => {
+    activeType = typeFromUrl();
+    activeSort = sortFromUrl();
+    activeQuery = queryFromUrl();
+    searchInput = queryFromUrl();
+  });
+
+  // The URL is always rebuilt from the LOCAL state (page.url is stale after
+  // a shallow replaceState). `status` still comes from page.url — the status
+  // chips navigate with goto, which does update page.url.
+  function libraryParams(overrides: { status?: WatchlistStatus | null; type?: LibraryTypeFilter; sort?: LibrarySort; q?: string } = {}): URLSearchParams {
+    const params = new URLSearchParams();
+    const status = overrides.status !== undefined ? overrides.status : selectedStatus;
+    const type = overrides.type !== undefined ? overrides.type : activeType;
+    const sort = overrides.sort !== undefined ? overrides.sort : activeSort;
+    const q = overrides.q !== undefined ? overrides.q : activeQuery;
+    if (status) params.set('status', status);
+    if (type !== 'all') params.set('type', type);
+    if (sort !== 'recent') params.set('sort', sort);
+    if (q) params.set('q', q);
+    return params;
+  }
+  function libraryHref(overrides: { status?: WatchlistStatus | null; type?: LibraryTypeFilter; sort?: LibrarySort; q?: string } = {}): string {
+    const query = libraryParams(overrides).toString();
+    return query ? `/library?${query}` : '/library';
+  }
+  function syncLibraryUrl() {
+    replaceState(libraryHref(), {});
   }
   function setTypeFilter(value: string) {
+    const next = value as LibraryTypeFilter;
+    if (next === activeType) return;
+    activeType = next;
     renderedCount = LIBRARY_BATCH_SIZE;
-    updateLibraryUrl({ type: value === 'all' ? '' : value });
+    syncLibraryUrl();
     haptic('light');
   }
   function setSort(value: string) {
+    const next = value as LibrarySort;
+    if (next === activeSort) return;
+    activeSort = next;
     renderedCount = LIBRARY_BATCH_SIZE;
-    updateLibraryUrl({ sort: value === 'recent' ? '' : value });
+    syncLibraryUrl();
   }
   function onSearchInput() {
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
+      const next = searchInput.trim();
+      if (next === activeQuery) return;
+      activeQuery = next;
       renderedCount = LIBRARY_BATCH_SIZE;
-      updateLibraryUrl({ q: searchInput.trim() });
+      syncLibraryUrl();
     }, 200);
+  }
+  function openSearch() {
+    searchOpen = true;
+    void tick().then(() => searchInputEl?.focus());
+  }
+  // Collapsing the bar ends the search: the query clears and the list
+  // returns to normal (a hidden active filter would be confusing).
+  function closeSearch() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchOpen = false;
+    searchInput = '';
+    if (activeQuery) {
+      activeQuery = '';
+      renderedCount = LIBRARY_BATCH_SIZE;
+      syncLibraryUrl();
+    }
+  }
+  function clearSearchText() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchInput = '';
+    if (activeQuery) {
+      activeQuery = '';
+      renderedCount = LIBRARY_BATCH_SIZE;
+      syncLibraryUrl();
+    }
+    searchInputEl?.focus();
   }
   function clearLibraryFilters() {
     if (searchTimer) clearTimeout(searchTimer);
     searchInput = '';
+    activeQuery = '';
+    activeType = 'all';
+    activeSort = 'recent';
     renderedCount = LIBRARY_BATCH_SIZE;
-    updateLibraryUrl({ q: '', type: '', sort: '' });
+    syncLibraryUrl();
   }
   let hasActiveLibraryFilters = $derived(Boolean(activeQuery) || activeType !== 'all');
 
@@ -219,7 +284,7 @@
   // The status chip links COPY the current search params (q / type / sort),
   // so switching tabs keeps the search + type filter; status=null is the
   // "All titles" chip.
-  function chipHref(status: WatchlistStatus | null) { const params = new URLSearchParams(page.url.searchParams); if (status === null || selectedStatus === status) params.delete('status'); else params.set('status', status); const query = params.toString(); return query ? `/library?${query}` : '/library'; }
+  function chipHref(status: WatchlistStatus | null) { return libraryHref({ status: status === selectedStatus ? null : status }); }
   async function selectStatus(status: WatchlistStatus | null) { renderedCount = LIBRARY_BATCH_SIZE; await goto(chipHref(status), { replaceState: true, keepFocus: true, noScroll: true }); }
   function syncStatusLabel(status: SyncStatus) { return ({ synced: 'Synced across devices', syncing: 'Syncing your library…', pending: 'Local-first library', offline: 'Offline · Local cache active', error: 'Cloud sync will retry later' } satisfies Record<SyncStatus, string>)[status]; }
 
@@ -530,48 +595,65 @@
   <!-- Search + type + sort — CLIENT-side over the local records, every
        control URL-backed (?q=&type=&sort=) next to ?status= so the view is
        shareable and Back restores it. The status chips copy these params. -->
-  <div class="library-controls">
-    <div class="lib-search" role="search">
-      <Search size={15} aria-hidden="true" />
-      <label class="sr-only" for="library-search">Search your library</label>
-      <input
-        id="library-search"
-        type="search"
-        placeholder="Search your library"
-        autocomplete="off"
-        spellcheck="false"
-        bind:value={searchInput}
-        oninput={onSearchInput}
-      />
-      {#if searchInput}
+  <div class="library-controls" class:search-open={searchOpen}>
+    <!-- ONE row: type chips · sort (icon) · search (icon). The search icon
+         unfolds the search bar left → right over the row; the bar's own
+         search icon collapses it again. -->
+    <div class="lib-row">
+      <div class="lib-type-chips" role="group" aria-label="Filter library by type">
+        {#each typeFilterOptions as option (option.value)}
+          <button
+            type="button"
+            class="lib-type-chip"
+            class:active={activeType === option.value}
+            aria-pressed={activeType === option.value}
+            onclick={() => setTypeFilter(option.value)}
+          >{option.label}</button>
+        {/each}
+      </div>
+      <div class="lib-row-actions">
+        <DiscoverDropdown
+          label="Sort"
+          ariaLabel="Sort your library"
+          value={activeSort}
+          options={sortOptions}
+          onChange={setSort}
+          compact
+        />
         <button
-          class="lib-search-clear"
+          class="lib-icon-btn"
           type="button"
-          aria-label="Clear library search"
-          onclick={() => { searchInput = ''; onSearchInput(); }}
-        ><X size={14} /></button>
-      {/if}
+          aria-label="Search your library"
+          aria-expanded={searchOpen}
+          onclick={openSearch}
+        >
+          <Search size={16} aria-hidden="true" />
+        </button>
+      </div>
     </div>
-    <div class="lib-type-chips" role="group" aria-label="Filter library by type">
-      {#each typeFilterOptions as option (option.value)}
-        <button
-          type="button"
-          class="lib-type-chip"
-          class:active={activeType === option.value}
-          aria-pressed={activeType === option.value}
-          onclick={() => setTypeFilter(option.value)}
-        >{option.label}</button>
-      {/each}
-    </div>
-    <div class="lib-sort">
-      <DiscoverDropdown
-        label="Sort"
-        ariaLabel="Sort your library"
-        value={activeSort}
-        options={sortOptions}
-        onChange={setSort}
-      />
-    </div>
+
+    {#if searchOpen}
+      <div class="lib-search" role="search">
+        <input
+          bind:this={searchInputEl}
+          type="search"
+          placeholder="Search your library"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Search your library"
+          bind:value={searchInput}
+          oninput={onSearchInput}
+        />
+        {#if searchInput}
+          <button class="lib-search-clear" type="button" aria-label="Clear search text" onclick={clearSearchText}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        {/if}
+        <button class="lib-search-toggle" type="button" aria-label="Close search" onclick={closeSearch}>
+          <Search size={16} aria-hidden="true" />
+        </button>
+      </div>
+    {/if}
   </div>
 
   <div class="list-body">
@@ -899,39 +981,30 @@
     gap: 28px 16px;
   }
 
-  /* === Search / type / sort controls (client-side, URL-backed) === */
+  /* === Library controls — ONE row: type chips · sort icon · search icon.
+     Tapping the search icon unfolds the search bar left → right over the
+     row (clip-path reveal); the bar's own search icon collapses it. === */
   .library-controls {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    position: relative;
+    display: flex; align-items: center;
     padding: 0 var(--l-gutter);
     margin-top: -6px;
+    min-height: 36px;
   }
-  .lib-search {
+  .lib-row {
     display: flex; align-items: center; gap: 8px;
-    flex: 1 1 200px; min-width: 0;
-    height: 36px; padding: 0 12px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
-    color: var(--color-text-muted);
-  }
-  .lib-search:focus-within { border-color: var(--color-primary-border); }
-  .lib-search input {
     flex: 1 1 auto; min-width: 0;
-    border: 0; background: transparent; outline: none;
-    color: var(--color-text);
-    font: inherit; font-size: .78rem;
+    transition: opacity 160ms ease, visibility 0s linear 0s;
   }
-  .lib-search input::placeholder { color: var(--color-text-deep); }
-  .lib-search-clear {
-    flex: none; display: grid; place-items: center;
-    width: 24px; height: 24px;
-    border: 0; border-radius: 50%;
-    background: transparent; color: var(--color-text-muted);
-    cursor: pointer;
+  .library-controls.search-open .lib-row {
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity 160ms ease, visibility 0s linear 160ms;
   }
-  .lib-search-clear:hover { color: var(--color-text); background: var(--color-primary-soft); }
-  .lib-search-clear:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
-  .lib-type-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .lib-type-chips {
+    display: flex; gap: 6px;
+    flex: 1 1 auto; min-width: 0;
+    overflow-x: auto; scrollbar-width: none;
+  }
   .lib-type-chips::-webkit-scrollbar { display: none; }
   .lib-type-chip {
     height: 32px; padding: 0 12px;
@@ -948,7 +1021,59 @@
   .lib-type-chip:hover { color: var(--color-text); border-color: var(--color-primary-border); }
   .lib-type-chip.active { color: #050708; border-color: var(--color-primary); background: var(--color-primary); }
   .lib-type-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
-  .lib-sort { margin-left: auto; }
+  .lib-row-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  /* the compact sort dropdown trigger matches the search icon button */
+  .lib-row-actions :global(.dd-trigger.compact) { width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .lib-icon-btn {
+    display: grid; place-items: center;
+    width: 32px; height: 32px;
+    border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 999px;
+    background: transparent; color: #b7b7bd;
+    cursor: pointer;
+    transition: color var(--motion-fast) var(--ease-out),
+                border-color var(--motion-fast) var(--ease-out),
+                background var(--motion-fast) var(--ease-out);
+  }
+  .lib-icon-btn:hover { color: #f5f5f5; border-color: rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .05); }
+  .lib-icon-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+
+  .lib-search {
+    position: absolute;
+    inset: 0 var(--l-gutter);
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 6px 0 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    animation: lib-search-unfold 240ms cubic-bezier(.22, 1, .36, 1);
+  }
+  @keyframes lib-search-unfold {
+    from { clip-path: inset(0 100% 0 0); opacity: .4; }
+    to { clip-path: inset(0 0 0 0); opacity: 1; }
+  }
+  .lib-search:focus-within { border-color: var(--color-primary-border); }
+  .lib-search input {
+    flex: 1 1 auto; min-width: 0;
+    border: 0; background: transparent; outline: none;
+    color: var(--color-text);
+    font: inherit; font-size: .78rem;
+  }
+  .lib-search input::placeholder { color: var(--color-text-deep); }
+  .lib-search input::-webkit-search-cancel-button { display: none; }
+  .lib-search-clear, .lib-search-toggle {
+    flex: none; display: grid; place-items: center;
+    width: 28px; height: 28px;
+    border: 0; border-radius: 50%;
+    background: transparent; color: var(--color-text-muted);
+    cursor: pointer;
+  }
+  .lib-search-clear:hover, .lib-search-toggle:hover { color: var(--color-text); background: var(--color-primary-soft); }
+  .lib-search-clear:focus-visible, .lib-search-toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) {
+    .lib-search { animation: none; }
+    .lib-row { transition: none; }
+  }
 
   /* === Continue watching rail === */
   .continue-rail { padding-top: 14px; }
@@ -987,12 +1112,6 @@
   /* The filter-empty "Clear filters" is a <button> — strip the link-only
      defaults the shared .empty-action rule does not cover. */
   button.empty-action { border: 0; font: inherit; cursor: pointer; }
-
-  .sr-only {
-    position: absolute; width: 1px; height: 1px;
-    padding: 0; margin: -1px; overflow: hidden;
-    clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-  }
 
   .loading-state {
     display: grid; place-items: center; gap: 12px;
