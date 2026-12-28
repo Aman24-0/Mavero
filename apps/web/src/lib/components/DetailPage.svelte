@@ -254,6 +254,17 @@
   // where location.origin is the non-verifiable string "null" — the fix
   // targets normal https origins (production web).
   const trailerOrigin = typeof location !== 'undefined' && location.origin && location.origin !== 'null' ? location.origin : '';
+  // Detail upgrade (8a) — the rating is TMDB data: when the title
+  // carries a TMDB external id, the rating links to the TMDB title page
+  // (movies — including anime movies, whose TMDB endpoint family IS
+  // movie — → /movie/<id>; series + anime series → /tv/<id>), opened in
+  // a new tab. No external id → plain text exactly as today.
+  const tmdbRatingHref = $derived.by(() => {
+    const tmdbId = item.externalIds?.tmdb;
+    if (!tmdbId) return '';
+    return `https://www.themoviedb.org/${isSeriesLike ? 'tv' : 'movie'}/${encodeURIComponent(tmdbId)}`;
+  });
+
   const castMembers = $derived(item.cast ?? []);
 
   // ============================================================
@@ -1532,7 +1543,15 @@
 
         <div class="meta-row">
           {#if item.rating > 0}
-            <span class="rating"><Star size={12} fill="currentColor" strokeWidth={0} /> {item.rating.toFixed(1)}</span>
+            {#if tmdbRatingHref}
+              <!-- Detail upgrade (8a) — the rating IS TMDB data: link it
+                   to the TMDB title page when the id exists. -->
+              <a class="rating" href={tmdbRatingHref} target="_blank" rel="noreferrer" aria-label="Rating on TMDB">
+                <Star size={12} fill="currentColor" strokeWidth={0} /> {item.rating.toFixed(1)}
+              </a>
+            {:else}
+              <span class="rating"><Star size={12} fill="currentColor" strokeWidth={0} /> {item.rating.toFixed(1)}</span>
+            {/if}
           {/if}
           {#if item.year > 0}
             <span class="dot"></span><span>{item.year}</span>
@@ -2278,6 +2297,11 @@
     display: inline-flex; align-items: center; gap: 3px;
     color: #ffc94d; font-weight: 800;
   }
+  /* Detail upgrade (8a) — the rating link variant: same look, hover
+     underline only. */
+  .meta-row a.rating { text-decoration: none; }
+  .meta-row a.rating:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .meta-row a.rating:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 2px; border-radius: 4px; }
   .maturity {
     border: 1px solid rgba(255,255,255,.18);
     border-radius: 5px;
