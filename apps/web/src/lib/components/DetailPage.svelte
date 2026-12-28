@@ -115,6 +115,14 @@
   let resumeEpisode = $state<{ season: number; episode: number } | undefined>(undefined);
   let hasActiveProgress = $state(false);
   let overviewExpanded = $state(false);
+  // Detail upgrade (fix 4) — the sticky mini-header. After the hero
+  // scrolls out, the hero's Back button + title are unreachable on this
+  // long page. An IntersectionObserver on the hero toggles the bar:
+  // Back (the same goBack handler the hero Back uses) · the title · for
+  // series the "S2 · E5" resume hint (the same text the Play button
+  // shows). SSR renders nothing (heroOutOfView starts false).
+  let heroElement: HTMLElement | undefined = $state();
+  let heroOutOfView = $state(false);
   // Detail upgrade (fix 1) — the hero genre expander. The hero keeps the
   // compact 4-chip default; "+N more" is now a real button that expands
   // the FULL genre list inline and collapses back.
@@ -620,6 +628,17 @@
 
   onMount(() => {
     let active = true;
+    // Detail upgrade (fix 4) — the mini-header appears ONLY after the
+    // hero fully leaves the viewport (threshold 0: any visible pixel
+    // keeps the bar hidden). IntersectionObserver is guarded (old TV
+    // engines) and disconnected on unmount.
+    let miniBarObserver: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== 'undefined' && heroElement) {
+      miniBarObserver = new IntersectionObserver((entries) => {
+        heroOutOfView = entries[0] ? !entries[0].isIntersecting : false;
+      }, { threshold: 0 });
+      miniBarObserver.observe(heroElement);
+    }
     // P0: Cloud convergence — for authenticated users, cloud sync may
     // produce newer local progress than what was available on mount.
     // Listen for the 'mavero:sync-status' event (dispatched by
@@ -677,6 +696,8 @@
     }
     return () => {
       active = false;
+      // Detail upgrade (fix 4) — stop observing on unmount.
+      miniBarObserver?.disconnect();
       // Part 2c — cancel the prefetch on unmount.
       clearTimeout(prefetchTimer);
       prefetchController.abort();
@@ -1324,7 +1345,7 @@
        the CSS fallback values are the neutral cinematic slate). -->
   <div class="palette-canvas" class:active={paletteStyle !== ''} aria-hidden="true"></div>
 
-  <header class="hero">
+  <header class="hero" bind:this={heroElement}>
     {#if trailerActive && hasTrailer && !IS_WGT_BUILD}
       <!-- MAV-23 Fix 4 — INLINE trailer: plays INSIDE the cinematic
            backdrop area. The poster-overlap composition, title metadata
@@ -1430,6 +1451,27 @@
       <ArrowLeft size={16} /> <span>Back</span>
     </button>
   </header>
+
+  <!-- Detail upgrade (fix 4) — sticky mini-header. Appears ONLY after
+       the hero fully leaves the viewport (the hero's own Back button +
+       title are gone at that point). A passive region landmark — NOT a
+       second dialog: no focus trap, no scroll lock, no Escape handling.
+       z-index 30 sits BELOW the shell topbar (40), the mobile bottom
+       pill (50) and every sheet/dialog this page can open (70+), and on
+       ≤1024px it docks BELOW the sticky shell topbar (72px). -->
+  {#if heroOutOfView}
+    <div class="detail-minibar" role="region" aria-label={`${item.title} — quick navigation`}>
+      <button class="minibar-back" type="button" onclick={goBack} aria-label="Go back">
+        <ArrowLeft size={14} aria-hidden="true" />
+      </button>
+      <div class="minibar-title">
+        <span class="minibar-name">{item.title}</span>
+        {#if isSeriesLike && resumeEpisode}
+          <span class="minibar-resume">S{resumeEpisode.season} · E{resumeEpisode.episode}</span>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   <!-- Poster-overlap body: pulled up over the artwork's lower portion.
        The poster card + the title/compact-metadata block sit side by
@@ -2050,6 +2092,54 @@
   .back-btn:hover { background: rgba(5,7,8,.78); border-color: var(--dp-accent-border); }
   .back-btn:active { transform: scale(.97); }
   .back-btn:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 2px; }
+
+  /* ---- Sticky mini-header (detail upgrade, fix 4) ----
+     Fixed bar under the shell chrome; appears only when the hero is
+     fully out of view. It must NOT shift layout (fixed overlay — the
+     page content never moves) and never covers a sheet (z-index 30 —
+     the shell topbar is 40, the bottom pill 50, sheets 70+). */
+  .detail-minibar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 30;
+    display: flex; align-items: center; gap: 12px;
+    min-height: 46px; padding: 6px clamp(14px, 3vw, 32px);
+    border-bottom: 1px solid rgba(255, 255, 255, .1);
+    background: rgba(5, 7, 8, .9);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    animation: minibar-in 160ms var(--ease-out);
+  }
+  @keyframes minibar-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+  .minibar-back {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; flex: 0 0 auto;
+    border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px;
+    color: var(--color-text); background: rgba(255, 255, 255, .06);
+    font: inherit; cursor: pointer;
+    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+  }
+  .minibar-back:hover { background: var(--dp-accent-soft); border-color: var(--dp-accent-border); }
+  .minibar-back:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 2px; }
+  .minibar-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .minibar-name {
+    color: var(--color-text); font-size: .8rem; font-weight: 800;
+    letter-spacing: -.01em;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .minibar-resume {
+    flex: 0 0 auto;
+    padding: 2px 8px; border: 1px solid var(--dp-accent-border); border-radius: 999px;
+    color: var(--dp-accent); background: var(--dp-accent-soft);
+    font-size: .58rem; font-weight: 800; letter-spacing: .04em;
+    white-space: nowrap;
+  }
+  /* The shell topbar (≤1024px) is sticky at the top: the bar docks BELOW it. */
+  @media (max-width: 1024px) {
+    .detail-minibar { top: 72px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .detail-minibar { animation: none; }
+    .minibar-back { transition: none; }
+  }
 
   /* ---- Poster-overlap body ----
      Pulled up over the artwork's lower portion: the poster card (and
