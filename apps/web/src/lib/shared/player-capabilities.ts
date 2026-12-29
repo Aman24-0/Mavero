@@ -393,6 +393,35 @@ export const VIDVAULT_CAPABILITIES: ProviderPlaybackCapabilities = {
   nextEpisode: false,
 };
 
+// HDPlay4u ("Mercury", 2026-12-29 integration) — hdplay4u.net. NO public
+// documentation: the owner supplied the iframe snippet and the URL shapes
+// only (verified 2026-12-29):
+//     movie  https://hdplay4u.net/{imdb_id}
+//     series https://hdplay4u.net/series/{imdb_id}/s-{season}/ep-{episode}
+//     ?t=<seconds>  → start position (resume) — the ONLY working query param
+//     ?autoplay=0|1 → autoplay toggle (also verified)
+// Everything else (audio track, quality, dialogue boost) lives in the
+// provider's OWN in-page UI — no URL param, no postMessage contract.
+// So: black-box embed — no progress events, no commands; startAt is TRUE
+// (the `t` param, via the adapter's startAtParam) and fullscreen is TRUE.
+export const HDPLAY4U_CAPABILITIES: ProviderPlaybackCapabilities = {
+  progressEvents: false,
+  currentTime: false,
+  duration: false,
+  seek: false,
+  startAt: true,
+  play: false,
+  pause: false,
+  volume: false,
+  subtitles: false,
+  quality: false,
+  fullscreen: true,
+  pictureInPicture: false,
+  postMessage: false,
+  expects_postmessage: false,
+  nextEpisode: false,
+};
+
 // ----- Phase 7: adapter_id → capabilities lookup -----
 //
 // The admin capability matrix uses this map to display per-adapter
@@ -427,6 +456,9 @@ export const PROVIDER_CAPABILITY_MAP: Record<string, ProviderPlaybackCapabilitie
   // VidVault ("Vibranium", 2026-12): documented VIDVAULT_PLAYER_EVENT stream
   // from https://vidvault.tech — see VIDVAULT_CAPABILITIES above.
   'vidvault': VIDVAULT_CAPABILITIES,
+  // HDPlay4u ("Mercury", 2026-12-29): black-box embed, `t=` start param —
+  // see HDPLAY4U_CAPABILITIES above.
+  'hdplay4u': HDPLAY4U_CAPABILITIES,
 };
 
 /**

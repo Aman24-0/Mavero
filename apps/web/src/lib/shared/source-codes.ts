@@ -34,6 +34,7 @@ export const SOURCE_CODES = {
   ne: 'Neon',
   cp: 'Copper',
   cb: 'Cobalt',
+  mc: 'Mercury',
 } as const;
 
 export type SourceCode = keyof typeof SOURCE_CODES;

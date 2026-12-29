@@ -9,6 +9,7 @@ import { VidPhantomPlayerAdapter } from './providers/vidphantom-adapter';
 import { VidRiftPlayerAdapter } from './providers/vidrift-adapter';
 import { TgvidPlayerAdapter } from './providers/tgvid-adapter';
 import { VidVaultPlayerAdapter } from './providers/vidvault-adapter';
+import { HDPlay4uPlayerAdapter } from './providers/hdplay4u-adapter';
 
 /**
  * Adapter registry.
@@ -33,7 +34,8 @@ import { VidVaultPlayerAdapter } from './providers/vidvault-adapter';
  *   6. VidRiftPlayerAdapter — handles `https://embed.vidrift.net`.
  *   7. TgvidPlayerAdapter — handles `https://tgvid.lovable.app`.
  *   8. VidVaultPlayerAdapter — handles `https://vidvault.tech`.
- *   9. EmbedPlayerAdapter — generic fallback for all other embed sources.
+ *   9. HDPlay4uPlayerAdapter — handles `https://hdplay4u.net`.
+ *  10. EmbedPlayerAdapter — generic fallback for all other embed sources.
  *
  * Provider-specific adapters are registered BEFORE the generic EmbedPlayerAdapter
  * so that `pickAdapter(source)` matches the provider-specific adapter first
@@ -103,6 +105,9 @@ export function createDefaultAdapterRegistry(): PlayerAdapterRegistry {
     // VidVault ("Vibranium", 2026-12-09): documented VIDVAULT_PLAYER_EVENT
     // stream from https://vidvault.tech (progress sync via postMessage).
     new VidVaultPlayerAdapter(),
+    // HDPlay4u ("Mercury", 2026-12-29): black-box embed with the verified
+    // `t=` resume parameter (no postMessage contract).
+    new HDPlay4uPlayerAdapter(),
     // Generic fallback for all other embed sources (black-box).
     new EmbedPlayerAdapter(),
   ]);
