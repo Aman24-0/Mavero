@@ -128,10 +128,10 @@
         <span></span>
       </div>
       {#each filteredUsers as user (user.user_id)}
+        {@const presence = data.presence[user.user_id]}
         <div class="mav-trow">
           <span class="mav-tcol-user">
             <span class="mav-tcol-email">{user.email ?? user.user_id.slice(0, 8) + '…'}</span>
-            {@const presence = data.presence[user.user_id]}
             <span class="mav-presence" class:online={presence?.online}>
               <i class="mav-dot" class:online={presence?.online} aria-hidden="true"></i>
               {presence?.online ? 'Online now' : presence?.lastSeenAt ? `Last seen ${fmtSeen(presence.lastSeenAt)}` : 'Never seen'}
