@@ -101,7 +101,6 @@
   // failed player fetch/XHR and engine fatals are captured while the session
   // is open and attached to every playback failure report.
   import { startPlayerDiagnostics, stopPlayerDiagnostics, collectPlayerDiagnostics, recordEmbedMessageProbe } from '$lib/client/player/diagnostics';
-  import { isHDPlay4uUrl } from '$lib/client/player/providers/hdplay4u-adapter';
   // Embed message defense-in-depth: postMessage provider adapters drop any
   // message whose event.source is not the ACTIVE embed iframe's window while
   // this shell has one bound (origin validation stays the primary gate).
@@ -1107,12 +1106,6 @@
     && !resolutionError && !errorMessage
     && state !== 'completed'
   );
-  // 2026-12-29 — hdplay4u.net (Mercury) draws its OWN share icon in the
-  // top-right of its page (inside the cross-origin iframe — CSS/JS cannot
-  // reach it). A small opaque mask over that corner hides the icon and
-  // swallows its taps; the provider's back arrow (top-left) is already
-  // covered by our own Back FAB. Scoped strictly to the hdplay4u host.
-  $: hdplay4uShareMask = Boolean(source?.type === 'embed' && isHDPlay4uUrl(source.url));
   $: embedReady = Boolean(source?.type === 'embed' && isEmbedOriginAllowed(source) && !sourceIsExpired(source));
   // Phase 11 (GOAL D): the runtime applies the EFFECTIVE policy resolved
   // SERVER-side (source override → provider default → system default) and
@@ -4697,13 +4690,6 @@
     {#if skipAction && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen}
       <button class="skip-intro-button" type="button" aria-label={`${skipAction.label}, seek to ${Math.round(skipAction.targetSec)} seconds`} onclick={() => skipAction && seek(skipAction.targetSec)}>{skipAction.label}</button>
     {/if}
-
-    <!-- 2026-12-29 — hdplay4u.net's own share icon mask (top-right corner of
-         the provider page). Opaque (matches the player background), covers
-         the icon and swallows its taps. Only for the hdplay4u host. -->
-    {#if hdplay4uShareMask}
-      <div class="embed-share-mask" aria-hidden="true"></div>
-    {/if}
   </section>
 
   <!-- Immersive redesign: Back FAB — top-left overlay, translucent, safe-area aware.
@@ -5023,16 +5009,6 @@
      iframe (z-1) and the message/loading cards (z-7); pointer-events:none
      keeps the provider interactable (tap = reveal signal). */
   .embed-veil { position: absolute; z-index: 6; inset: 0; background: var(--player-bg, var(--base)); pointer-events: none; }
-  /* 2026-12-29 — hdplay4u.net share-icon mask (see the markup comment). Sits
-     above the iframe (z 11), below our own chips (z 12). */
-  .embed-share-mask {
-    position: absolute; z-index: 11;
-    top: 0; right: 0;
-    width: 76px; height: 76px;
-    background: var(--player-bg, #000);
-    border-bottom-left-radius: 20px;
-    pointer-events: auto;
-  }
 
   /* Back FAB — top-left overlay, translucent, safe-area aware.
      MAVP-2 Phase 4/5: a per-source Back-button placement (Admin "Player
