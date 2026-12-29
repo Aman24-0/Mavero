@@ -35,11 +35,12 @@ import type { AdapterLoadContext, PlayerProviderAdapter } from '../events';
  *     when a saved position exists, exactly like VidVault).
  *
  *   UI
- *     The provider page draws its OWN back arrow (top-left) and share icon
- *     (top-right) inside the cross-origin iframe — CSS/JS cannot touch
- *     them. Our own Back FAB already sits over the top-left corner; the
- *     share icon is masked by PlayerShell (see `.embed-share-mask`), which
- *     is scoped to this host via the exported isHDPlay4uUrl().
+ *     When the page runs inside an iframe it renders WITHOUT its own back
+ *     arrow (the provider removes it for embeds) — confirmed on-device
+ *     (2026-12-29). Mavero's own Back FAB is the only back control. No mask
+ *     is applied (the earlier top-right share-icon mask was removed after
+ *     the on-device check). isHDPlay4uUrl() is still exported for host
+ *     checks.
  */
 
 const HDPLAY4U_HOST = 'hdplay4u.net';
