@@ -13,7 +13,7 @@
   import { unwrapAction } from '$lib/shared/action-response';
   import { invalidateAll } from '$app/navigation';
   import { parseSourceBadges } from '$lib/shared/source-presentation';
-  import { Check, Plus, SlidersHorizontal, Edit3, Trash2, ChevronUp, ChevronDown } from 'lucide-svelte';
+  import { Check, Plus, SlidersHorizontal, Edit3, Trash2, ArrowUpDown } from 'lucide-svelte';
   import type { PageData, ActionData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -114,24 +114,45 @@
   }
 
   // 2026-12-29 — global source reposition (the ordering the player's source
-  // sheet follows). Up/Down swaps a source with its neighbour and submits the
-  // COMPLETE ordering list to ?/reorderSources (the server re-validates that
-  // every source is present exactly once with distinct positions).
+  // sheet follows). The "Reposition" button switches every row's position
+  // number into a text box; the admin types the numbers and saves — the
+  // COMPLETE ordering list goes to ?/reorderSources (the server re-validates
+  // that every source is present exactly once with distinct positions).
+  let repositionMode = $state(false);
+  let positions = $state<Record<string, string>>({});
   let reordering = $state(false);
   let reorderError = $state('');
 
-  async function moveSource(index: number, direction: -1 | 1) {
+  function openReposition() {
+    const next: Record<string, string> = {};
+    embedSources.forEach((src, i) => { next[src.id] = String(i + 1); });
+    positions = next;
+    reorderError = '';
+    repositionMode = true;
+  }
+
+  function cancelReposition() {
+    repositionMode = false;
+    reorderError = '';
+  }
+
+  async function saveReposition() {
     if (reordering) return;
-    const target = index + direction;
-    const list = [...embedSources];
-    if (target < 0 || target >= list.length) return;
-    const [moved] = list.splice(index, 1);
-    list.splice(target, 0, moved);
+    const entries = embedSources.map((src) => ({ id: src.id, raw: String(positions[src.id] ?? '').trim() }));
+    const values = entries.map((entry) => Number(entry.raw));
+    if (entries.some((entry, i) => !/^\d+$/.test(entry.raw) || !Number.isSafeInteger(values[i]) || values[i] < 1)) {
+      reorderError = 'Enter a whole number (1 or more) for every source.';
+      return;
+    }
+    if (new Set(values).size !== values.length) {
+      reorderError = 'Every source needs a different position.';
+      return;
+    }
     reordering = true;
     reorderError = '';
     try {
       const formData = new FormData();
-      list.forEach((src, i) => formData.set(`ordering_${src.id}`, String(i + 1)));
+      entries.forEach((entry, i) => formData.set(`ordering_${entry.id}`, String(values[i])));
       const res = await fetch('?/reorderSources', { method: 'POST', body: formData });
       const outcome = await unwrapAction(res);
       if (!outcome.ok) {
@@ -139,6 +160,7 @@
         return;
       }
       await invalidateAll();
+      repositionMode = false;
     } catch {
       reorderError = 'Unable to save the new order.';
     } finally {
@@ -158,14 +180,24 @@
 <AdminAppShell active="embed">
   <!-- Page bar: lead + actions -->
   <div class="mav-page-bar">
-    <p class="mav-lead">Provider + source merged into one entry. Reorder with the arrows (the player's source sheet follows this order), then toggle, edit or remove inline.</p>
+    <p class="mav-lead">Provider + source merged into one entry. Tap Reposition to set each source's number (the player's source sheet follows this order), then toggle, edit or remove inline.</p>
     <div class="mav-page-actions">
-      <button class="mav-pill" onclick={openDefaults}>
-        <SlidersHorizontal size={15} /> Defaults
-      </button>
-      <button class="mav-pill primary" onclick={openAddSource}>
-        <Plus size={15} /> Add source
-      </button>
+      {#if repositionMode}
+        <button class="mav-pill" onclick={cancelReposition} disabled={reordering}>Cancel</button>
+        <button class="mav-pill primary" onclick={saveReposition} disabled={reordering}>
+          <Check size={15} /> {reordering ? 'Saving…' : 'Save order'}
+        </button>
+      {:else}
+        <button class="mav-pill" onclick={openDefaults}>
+          <SlidersHorizontal size={15} /> Defaults
+        </button>
+        <button class="mav-pill" onclick={openReposition}>
+          <ArrowUpDown size={15} /> Reposition
+        </button>
+        <button class="mav-pill primary" onclick={openAddSource}>
+          <Plus size={15} /> Add source
+        </button>
+      {/if}
     </div>
   </div>
 
@@ -183,7 +215,18 @@
     <div class="mav-rows">
       {#each embedSources as src, index (src.id)}
         <div class="mav-row">
-          <span class="mav-pos" aria-hidden="true">{index + 1}</span>
+          {#if repositionMode}
+            <input
+              class="mav-pos-input"
+              type="number"
+              min="1"
+              inputmode="numeric"
+              aria-label={`Position for ${src.name}`}
+              bind:value={positions[src.id]}
+            />
+          {:else}
+            <span class="mav-pos" aria-hidden="true">{index + 1}</span>
+          {/if}
           <span class="mav-row-ic"><SourceIcon icon={src.icon} size={20} /></span>
           <div class="mav-row-main">
             <div class="mav-row-name">
@@ -196,8 +239,6 @@
             <div class="mav-row-meta">{src.meta}</div>
           </div>
           <div class="mav-row-actions">
-            <button class="mav-icon-btn" onclick={() => moveSource(index, -1)} disabled={reordering || index === 0} title="Move up" aria-label="Move {src.name} up"><ChevronUp size={15} /></button>
-            <button class="mav-icon-btn" onclick={() => moveSource(index, 1)} disabled={reordering || index === embedSources.length - 1} title="Move down" aria-label="Move {src.name} down"><ChevronDown size={15} /></button>
             <button class="mav-tg" class:on={toggle.states[src.id] ?? src.enabled} onclick={() => toggleSource(src.id)} disabled={toggle.inFlight[src.id]} aria-label="Toggle {src.name}"></button>
             {#if toggle.errors[src.id]}<span class="mav-toggle-err">{typeof toggle.errors[src.id] === 'string' ? toggle.errors[src.id] : 'Update failed.'}</span>{/if}
             <button class="mav-icon-btn" onclick={() => openEditSource(src)} title="Edit"><Edit3 size={15} /></button>
@@ -269,6 +310,13 @@
   .mav-icon-btn.danger:hover { color: var(--a2-red); border-color: rgba(248, 113, 113, 0.35); }
   .mav-icon-btn:disabled { opacity: 0.35; cursor: default; }
   .mav-pos { flex: 0 0 auto; width: 18px; text-align: center; font-family: var(--a2-font-mono); font-size: 10.5px; color: var(--a2-text-dim); }
+  .mav-pos-input {
+    flex: 0 0 auto; width: 52px; height: 36px; text-align: center;
+    border-radius: 9px; background: var(--a2-surface-2);
+    border: 1px solid var(--a2-amber); color: var(--a2-text);
+    font: inherit; font-size: 13px; font-weight: 600; outline: none;
+  }
+  .mav-pos-input:focus { box-shadow: 0 0 0 3px var(--a2-amber-soft); }
   .mav-tg { width: 38px; height: 22px; border-radius: 99px; background: rgba(255, 246, 235, 0.13); position: relative; flex: 0 0 auto; transition: background 0.18s; border: none; cursor: pointer; }
   .mav-tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
   .mav-tg.on { background: var(--a2-amber); }
