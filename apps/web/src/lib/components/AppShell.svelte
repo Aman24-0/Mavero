@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import { Compass, Search, UserRound, Clapperboard, Radio, Bookmark, CalendarClock, Settings } from 'lucide-svelte';
+  import { Compass, Search, UserRound, Clapperboard, Radio, Bookmark, CalendarClock, Settings, ShieldCheck } from 'lucide-svelte';
   import AccountSheet from '$components/AccountSheet.svelte';
   import NotificationCenter from '$components/NotificationCenter.svelte';
   import { haptic } from '$lib/client/haptics';
@@ -374,7 +374,6 @@
           {#if !sidebarCollapsed}<span class="sidebar-label">{link.label}</span>{/if}
         </a>
       {/each}
-      {#if !sidebarCollapsed}<div class="sidebar-section-label" aria-hidden="true">Stream</div>{/if}
       {#each streamLinks as link}
         {@const Icon = link.icon}
         <a class:active={isActive(link.key)} class="sidebar-link" href={link.href} aria-current={isActive(link.key) ? 'page' : undefined} title={sidebarCollapsed ? link.label : undefined}>
@@ -390,6 +389,15 @@
           {#if !sidebarCollapsed}<span class="sidebar-label">{link.label}</span>{/if}
         </a>
       {/each}
+      <!-- 2026-12-29 — the admin-only Admin entry (same gate as the mobile
+           AccountSheet's "Admin panel" row: isAdmin only, so the owner sees
+           it and nobody else does). -->
+      {#if isAdmin}
+        <a class:active={isActive('/admin')} class="sidebar-link" href="/admin" aria-current={isActive('/admin') ? 'page' : undefined} title={sidebarCollapsed ? 'Admin' : undefined}>
+          <span class="sidebar-icon"><ShieldCheck size={19} strokeWidth={isActive('/admin') ? 2.3 : 1.8} /></span>
+          {#if !sidebarCollapsed}<span class="sidebar-label">Admin</span>{/if}
+        </a>
+      {/if}
     </nav>
     <!-- 2026-11 account-IA pass ("SIDEBAR BOTTOM: SOCIAL ROW + USER CHIP"):
          the former bottom area (desktop Account chip / WGT name chip + rule +

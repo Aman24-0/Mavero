@@ -266,21 +266,6 @@
     if (visibleItems.length > 0) void loadMediaCard();
   });
 
-  // ============================================================
-  // CONTINUE WATCHING — the default view only (All titles, no type
-  // filter, no search): in-progress records with real playback data,
-  // newest first, max 10. Hidden when nothing is in progress.
-  // ============================================================
-  let continueWatching = $derived.by(() => {
-    if (selectedStatus || activeType !== 'all' || activeQuery) return [] as MediaItem[];
-    return records
-      .filter((record) => normalizeWatchlistStatus(record.status) === 'watching')
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map((record) => favoriteToMedia({ ...record, status: normalizeWatchlistStatus(record.status) }, progressRecords))
-      .filter((item) => typeof item.progress === 'number' && item.progress > 0)
-      .slice(0, 10);
-  });
-
   // The status chip links COPY the current search params (q / type / sort),
   // so switching tabs keeps the search + type filter; status=null is the
   // "All titles" chip.
@@ -692,21 +677,6 @@
         <button class="retry-btn" type="button" onclick={loadList}>Try again</button>
       </section>
     {:else if visibleItems.length}
-      {#if continueWatching.length && !selectionMode}
-        <section class="continue-rail" aria-labelledby="continue-rail-title">
-          <div class="section-heading">
-            <h2 id="continue-rail-title">
-              <span class="section-eyebrow">Pick up where you left off</span>
-              <span class="section-count">Continue watching</span>
-            </h2>
-          </div>
-          <div class="cw-rail">
-            {#each continueWatching as item (item.type + ':' + item.id)}
-              {#if MediaCardComponent}<MediaCardComponent {item} compact />{/if}
-            {/each}
-          </div>
-        </section>
-      {/if}
       <section class="list-section" aria-labelledby="list-section-title">
         <div class="section-heading">
           <h2 id="list-section-title">
@@ -1101,20 +1071,6 @@
     .lib-search { animation: none; }
     .lib-row { transition: none; }
   }
-
-  /* === Continue watching rail === */
-  .continue-rail { padding-top: 14px; }
-  .cw-rail {
-    display: grid; grid-auto-flow: column;
-    grid-auto-columns: clamp(140px, 38vw, 200px);
-    gap: 12px;
-    overflow-x: auto;
-    scroll-snap-type: x proximity;
-    padding-bottom: 6px;
-    scrollbar-width: none;
-  }
-  .cw-rail::-webkit-scrollbar { display: none; }
-  .cw-rail > * { scroll-snap-align: start; min-width: 0; }
 
   /* === Merged section heading (eyebrow + count on one block) === */
   .section-heading h2 .section-eyebrow { display: block; margin-bottom: 5px; }

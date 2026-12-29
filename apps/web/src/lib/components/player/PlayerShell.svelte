@@ -2173,9 +2173,36 @@
     //   pointerdown → reveal  →  click → sees "visible" → hide immediately
     // which made the controls flash and disappear on finger-up.
     let gestureRevealedControls = false;
+    // A real PRESS (pointerdown / touchstart) that reveals hidden controls
+    // must not let the following click/tap immediately hide them again —
+    // that press is the "show" gesture, the next one is the "hide" gesture.
     const showControls = () => {
       if (!controlsVisible) gestureRevealedControls = true;
       revealControls();
+    };
+    // 2026-12-29 — DESKTOP POINTER REVEAL (reported: "mouse hilta hai to
+    // controls show nahi hote"). The reveal listener used to sit on
+    // playerRoot only, so a mouse moving over any layer that is not a
+    // bubbling descendant of the shell (and over anything the browser
+    // retargets) never reached it. A capture-phase window pointermove now
+    // reveals the controls wherever the mouse moves in the page.
+    // It deliberately does NOT set gestureRevealedControls — a plain move is
+    // not a press, so the next click on empty space still toggles them
+    // (visible → hide, hidden → show). rAF-throttled, and the hide deadline
+    // is only re-armed about once a second while the pointer keeps moving.
+    let pointerRevealRaf = 0;
+    let lastPointerRevealAt = 0;
+    const handleWindowPointerMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      if (pointerRevealRaf) return;
+      pointerRevealRaf = requestAnimationFrame(() => {
+        pointerRevealRaf = 0;
+        const nowMs = Date.now();
+        if (!controlsVisible || nowMs - lastPointerRevealAt > 1000) {
+          lastPointerRevealAt = nowMs;
+          revealControls();
+        }
+      });
     };
     // FIX 4: tap on empty space hides controls IMMEDIATELY (no timer wait).
     // Taps that land on any control (buttons, sliders, chips, sheets) never
@@ -2245,7 +2272,7 @@
     window.addEventListener('blur', handleWindowBlur);
     window.addEventListener('focus', handleWindowFocus);
     document.addEventListener('focusin', handleFocusIn);
-    playerRoot?.addEventListener('pointermove', showControls, { passive: true });
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: true, capture: true });
     playerRoot?.addEventListener('pointerdown', showControls, { passive: true });
     playerRoot?.addEventListener('touchstart', showControls, { passive: true });
     // FIX 4: click on empty space toggles controls IMMEDIATELY (no timer).
@@ -2253,6 +2280,8 @@
     playerRoot?.addEventListener('click', handleTapToToggle, { passive: true });
     return () => {
       if (hideTimer) clearTimeout(hideTimer);
+      if (pointerRevealRaf) cancelAnimationFrame(pointerRevealRaf);
+      window.removeEventListener('pointermove', handleWindowPointerMove, true);
       if (reconciliationTimer) clearTimeout(reconciliationTimer);
       // TASK B — stop the diagnostics capture and uninstall the window/
       // fetch/XHR hooks (they exist ONLY while a player session is open).
@@ -2316,7 +2345,6 @@
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('focus', handleWindowFocus);
       document.removeEventListener('focusin', handleFocusIn);
-      playerRoot?.removeEventListener('pointermove', showControls);
       playerRoot?.removeEventListener('pointerdown', showControls);
       playerRoot?.removeEventListener('touchstart', showControls);
       playerRoot?.removeEventListener('click', showControls);

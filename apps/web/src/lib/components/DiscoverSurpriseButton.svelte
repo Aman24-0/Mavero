@@ -443,6 +443,18 @@
   @media (min-width: 641px) {
     .surprise-pill { bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
   }
+  /* 2026-12-29 — DESKTOP SIDEBAR CLEARANCE. The pill is fixed, so it ignored
+     the sidebar and slid under it (the collapsed rail AND the expanded panel).
+     From 1025px up (the sidebar breakpoint) it starts AFTER the sidebar's
+     live width — --sidebar-current is the same variable .app-main uses, so
+     expanding/collapsing the sidebar moves the pill with the content. */
+  @media (min-width: 1025px) {
+    .surprise-pill { left: calc(var(--sidebar-current, 240px) + 24px); }
+  }
+  /* Small phones: never wider than the viewport. */
+  @media (max-width: 420px) {
+    .surprise-pill { padding: 10px 14px; font-size: .72rem; max-width: calc(100vw - 28px); }
+  }
 
   @keyframes surprise-in {
     from { opacity: 0; transform: translateY(8px) scale(.94); }
