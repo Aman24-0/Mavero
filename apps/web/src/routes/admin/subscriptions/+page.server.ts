@@ -11,6 +11,7 @@ import {
   activateSubscription30,
   cancelSubscription,
 } from '$lib/server/ads/ad-service';
+import { getUserPresenceMap } from '$lib/server/presence/presence';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -18,8 +19,13 @@ export const load: PageServerLoad = async ({ locals }) => {
   const admin = createSupabaseAdminClient();
   // FIX 4: every user appears, LEFT JOINed to their subscription (null when
   // none) — the owner's own account shows up even with no subscription row.
-  const users = await listUsersWithSubscriptions(admin);
-  return { users };
+  // 2026-12-29 — presence: per-user last_seen_at (device_sessions) → online
+  // within the 2-minute window, plus the last-seen timestamp.
+  const [users, presence] = await Promise.all([
+    listUsersWithSubscriptions(admin),
+    getUserPresenceMap(admin),
+  ]);
+  return { users, presence };
 };
 
 export const actions: Actions = {

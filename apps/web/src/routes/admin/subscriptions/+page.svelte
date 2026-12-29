@@ -19,12 +19,44 @@
     else if (form?.message) { errorMsg = form.message; notice = ''; }
   });
 
-  // Search box (email).
+  // Search box (email) + the "Online only" filter.
   let searchQuery = $state('');
+  let onlineOnly = $state(false);
   const filteredUsers = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return data.users;
-    return data.users.filter((u) => (u.email ?? '').toLowerCase().includes(q));
+    return data.users.filter((u) => {
+      if (onlineOnly && !data.presence[u.user_id]?.online) return false;
+      if (!q) return true;
+      return (u.email ?? '').toLowerCase().includes(q);
+    });
+  });
+  const onlineCount = $derived(data.users.filter((u) => data.presence[u.user_id]?.online).length);
+
+  // Presence text: "Online now" or "Last seen 5 min ago / 28 Dec, 9:12 pm".
+  function fmtSeen(iso: string | null | undefined): string {
+    if (!iso) return 'Never seen';
+    const ts = Date.parse(iso);
+    if (!Number.isFinite(ts)) return 'Never seen';
+    const diffMs = Date.now() - ts;
+    if (diffMs < 60_000) return 'just now';
+    if (diffMs < 60 * 60_000) return `${Math.floor(diffMs / 60_000)} min ago`;
+    if (diffMs < 24 * 60 * 60_000) return `${Math.floor(diffMs / 3_600_000)} h ago`;
+    try {
+      return new Date(ts).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
+    } catch {
+      return iso;
+    }
+  }
+
+  // Keep the presence fresh while the admin page stays open (30s, visible
+  // tab only). invalidateAll re-runs the server load — last_seen_at is read
+  // again, so the dots update without a manual reload.
+  $effect(() => {
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void invalidateAll();
+    }, 30_000);
+    return () => clearInterval(timer);
   });
 
   async function activate(userId: string) {
@@ -75,6 +107,13 @@
     <span class="mav-count">{filteredUsers.length} of {data.users.length}</span>
   </div>
 
+  <div class="mav-presence-bar">
+    <span class="mav-online-count"><i class="mav-dot online" aria-hidden="true"></i>{onlineCount} online now</span>
+    <button class="mav-pill small" class:on={onlineOnly} onclick={() => (onlineOnly = !onlineOnly)} aria-pressed={onlineOnly}>
+      Online only
+    </button>
+  </div>
+
   <div class="mav-card">
     <div class="mav-card-h">
       <h2>Users</h2>
@@ -90,7 +129,14 @@
       </div>
       {#each filteredUsers as user (user.user_id)}
         <div class="mav-trow">
-          <span class="mav-tcol-email">{user.email ?? user.user_id.slice(0, 8) + '…'}</span>
+          <span class="mav-tcol-user">
+            <span class="mav-tcol-email">{user.email ?? user.user_id.slice(0, 8) + '…'}</span>
+            {@const presence = data.presence[user.user_id]}
+            <span class="mav-presence" class:online={presence?.online}>
+              <i class="mav-dot" class:online={presence?.online} aria-hidden="true"></i>
+              {presence?.online ? 'Online now' : presence?.lastSeenAt ? `Last seen ${fmtSeen(presence.lastSeenAt)}` : 'Never seen'}
+            </span>
+          </span>
           <span class="mav-chip {statusClass(user.status)}">{statusLabel(user.status)}</span>
           <span class="mav-tcol-date">{fmtDate(user.expires_at)}</span>
           <span class="mav-tcol-date">{fmtDate(user.created_at)}</span>
@@ -129,7 +175,15 @@
   .mav-thead { font-family: var(--a2-font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--a2-text-dim); }
   .mav-trow { background: var(--a2-surface-1); border: 1px solid var(--a2-border); font-size: 12.5px; color: var(--a2-text); }
   .mav-trow:hover { border-color: var(--a2-border-strong); background: var(--a2-surface-2); }
+  .mav-tcol-user { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .mav-tcol-email { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mav-presence { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--a2-text-dim); white-space: nowrap; }
+  .mav-presence.online { color: #6ee7b7; font-weight: 600; }
+  .mav-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--a2-text-dim); opacity: 0.5; flex: 0 0 auto; }
+  .mav-dot.online { background: #34d399; opacity: 1; box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+  .mav-presence-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 12px; }
+  .mav-online-count { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--a2-text); font-weight: 600; }
+  .mav-pill.on { background: rgba(52, 211, 153, 0.16); border-color: rgba(52, 211, 153, 0.45); color: #6ee7b7; }
   .mav-tcol-date { font-size: 11px; color: var(--a2-text-dim); }
   .mav-chip { font-family: var(--a2-font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; font-weight: 600; }
   .mav-chip.ok { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; }

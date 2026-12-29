@@ -125,6 +125,48 @@
     });
   });
 
+  // Presence ping (2026-12-29) — "who is online now" for the admin view.
+  // While the tab is VISIBLE and the user is signed in, POST a tiny ping
+  // every 60s (the server touches this device session's last_seen_at,
+  // throttled to one write per 30s). Hidden tab → no pings; the user drops
+  // offline within the 2-minute online window. One last beacon on pagehide.
+  // Guests never ping. $effect is client-only and re-runs when the layout
+  // data changes (login / logout), cleaning up the previous interval.
+  $effect(() => {
+    if (data.isAuthenticated !== true) return;
+    if (IS_WGT_BUILD) return;
+    const PRESENCE_PING_INTERVAL_MS = 60_000;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const ping = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void fetch('/api/presence/ping', { method: 'POST', keepalive: true }).catch(() => {});
+    };
+    const start = () => {
+      if (timer !== undefined) return;
+      timer = setInterval(ping, PRESENCE_PING_INTERVAL_MS);
+    };
+    const stop = () => {
+      if (timer === undefined) return;
+      clearInterval(timer);
+      timer = undefined;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') { ping(); start(); } else stop();
+    };
+    const onPageHide = () => {
+      try { navigator.sendBeacon('/api/presence/ping'); } catch { /* ignore */ }
+    };
+    ping();
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  });
+
   // MAV-20 Phase D — in-app navigation tracking for the shared back
   // policy (shared/navigation.ts). Every COMPLETED client-side
   // navigation reports its origin URL; the initial load reports null.
