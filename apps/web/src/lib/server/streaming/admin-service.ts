@@ -135,6 +135,54 @@ export async function deleteSource(client: StreamingClient, id: string): Promise
   invalidatePublicStreamingConfig();
 }
 
+// 2026-12-29 — the Categories feature was removed; the GLOBAL source
+// ordering (streaming_sources.ordering) is the single ordering the player's
+// source sheet follows and the admin Embed page repositions.
+/**
+ * Rewrites the GLOBAL ordering (streaming_sources.ordering) for the given
+ * sources. `positions` must cover EXACTLY the current source set (no
+ * missing rows, no unknown ids, no duplicate orderings); every value is a
+ * non-negative integer (gaps stay permitted). Rows not in the payload are
+ * rejected — the UI always submits the complete list.
+ */
+export async function reorderSourceOrderings(
+  client: StreamingClient,
+  positions: Array<{ sourceId: string; ordering: number }>,
+): Promise<void> {
+  const { data: current, error } = await client.from('streaming_sources').select('id').limit(1000);
+  if (error) throwRegistryError('List sources', error);
+  const currentIds = new Set((current ?? []).map((row) => row.id));
+  const seenIds = new Set<string>();
+  const seenOrderings = new Set<number>();
+  if (positions.length !== currentIds.size) {
+    throw new Error('The reposition must include every configured source exactly once.');
+  }
+  for (const entry of positions) {
+    if (!currentIds.has(entry.sourceId)) {
+      throw new Error('The reposition includes sources that do not exist.');
+    }
+    if (seenIds.has(entry.sourceId)) {
+      throw new Error('The reposition includes a source more than once.');
+    }
+    if (!Number.isSafeInteger(entry.ordering) || entry.ordering < 0) {
+      throw new Error('Ordering must be a non-negative whole number.');
+    }
+    if (seenOrderings.has(entry.ordering)) {
+      throw new Error(`Duplicate ordering value ${entry.ordering}. Every source needs a distinct position.`);
+    }
+    seenIds.add(entry.sourceId);
+    seenOrderings.add(entry.ordering);
+  }
+  for (const entry of positions) {
+    const { error: updateError } = await client
+      .from('streaming_sources')
+      .update({ ordering: entry.ordering })
+      .eq('id', entry.sourceId);
+    if (updateError) throwRegistryError('Reorder sources', updateError);
+  }
+  invalidatePublicStreamingConfig();
+}
+
 export async function listAdminDefaults(client: StreamingClient): Promise<StreamingDefaultRow[]> {
   const { data, error } = await client.from('streaming_default_sources').select('*').order('content_type');
   if (error) throwRegistryError('List default sources', error);
