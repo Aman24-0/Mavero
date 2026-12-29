@@ -101,6 +101,7 @@
   // failed player fetch/XHR and engine fatals are captured while the session
   // is open and attached to every playback failure report.
   import { startPlayerDiagnostics, stopPlayerDiagnostics, collectPlayerDiagnostics, recordEmbedMessageProbe } from '$lib/client/player/diagnostics';
+  import { isHDPlay4uUrl } from '$lib/client/player/providers/hdplay4u-adapter';
   // Embed message defense-in-depth: postMessage provider adapters drop any
   // message whose event.source is not the ACTIVE embed iframe's window while
   // this shell has one bound (origin validation stays the primary gate).
@@ -946,30 +947,12 @@
   $: if (source && source.sourceId === sourceIdentity && !selectedServer && servers.length > 1) {
     selectedServer = servers[0].url;
   }
-  // Category grouping: sources that have a categoryName are grouped under
-  // a category header in the source selector. Sources without a category
-  // appear under "Other" at the bottom. The order follows the source list
-  // order (which is already ordered by the admin's `ordering` field).
-  $: groupedSourceOptions = (() => {
-    const groups: { name: string; options: typeof sourceOptions }[] = [];
-    const seen = new Set<string>();
-    for (const option of sourceOptions) {
-      const name = option.categoryName ?? 'Other';
-      if (!seen.has(name)) {
-        seen.add(name);
-        groups.push({ name, options: [] });
-      }
-      const group = groups.find((g) => g.name === name);
-      if (group) group.options.push(option);
-    }
-    // Move "Other" to the end if it exists and isn't already last.
-    const otherIdx = groups.findIndex((g) => g.name === 'Other');
-    if (otherIdx !== -1 && otherIdx !== groups.length - 1) {
-      const [other] = groups.splice(otherIdx, 1);
-      groups.push(other);
-    }
-    return groups;
-  })();
+  // 2026-12-29 — the Categories feature was removed. The source sheet is
+  // ONE flat list in the exact order of `sourceOptions` (the admin's global
+  // source ordering — the same order the admin Embed page shows and can
+  // reposition). Kept as a single group so the sheet markup is unchanged and
+  // no group header is rendered (name '' → no label).
+  $: groupedSourceOptions = [{ name: '', options: sourceOptions }];
   // Phase 9: per-stream subtitle tracks — the SELECTED stream's addon-
   // provided tracks win, the aggregate source's tracks are the fallback.
   $: effectiveSubtitles = selectedQualityOption?.subtitles?.length ? selectedQualityOption.subtitles : source?.subtitles ?? [];
@@ -1106,6 +1089,12 @@
     && !resolutionError && !errorMessage
     && state !== 'completed'
   );
+  // 2026-12-29 — hdplay4u.net (Mercury) renders its own SHARE icon in the
+  // top-right of its page (inside the cross-origin iframe — CSS/JS cannot
+  // reach it) but NO back button (the provider drops it for embeds; our own
+  // Back FAB is the only back control). A small opaque mask over that corner
+  // hides the share icon and swallows its taps. Scoped to the hdplay4u host.
+  $: hdplay4uShareMask = Boolean(source?.type === 'embed' && isHDPlay4uUrl(source.url));
   $: embedReady = Boolean(source?.type === 'embed' && isEmbedOriginAllowed(source) && !sourceIsExpired(source));
   // Phase 11 (GOAL D): the runtime applies the EFFECTIVE policy resolved
   // SERVER-side (source override → provider default → system default) and
@@ -4690,6 +4679,13 @@
     {#if skipAction && !touchLocked && !castConnected && !sourceMenuOpen && !episodeMenuOpen && !controlsSheetsOpen}
       <button class="skip-intro-button" type="button" aria-label={`${skipAction.label}, seek to ${Math.round(skipAction.targetSec)} seconds`} onclick={() => skipAction && seek(skipAction.targetSec)}>{skipAction.label}</button>
     {/if}
+
+    <!-- 2026-12-29 — hdplay4u.net's own share icon mask (top-right corner of
+         the provider page). Opaque (matches the player background), covers
+         the icon and swallows its taps. Only for the hdplay4u host. -->
+    {#if hdplay4uShareMask}
+      <div class="embed-share-mask" aria-hidden="true"></div>
+    {/if}
   </section>
 
   <!-- Immersive redesign: Back FAB — top-left overlay, translucent, safe-area aware.
@@ -4803,7 +4799,7 @@
     <div class="sheet-overlay" role="presentation" onclick={() => closeSourceSheet()}></div>
     <div class="source-sheet" role="dialog" aria-modal="true" aria-label="Available playback sources">
       <div class="sheet-head"><span class="eyebrow">Source</span><button class="close-button" type="button" aria-label="Close source list" onclick={() => closeSourceSheet()}><X size={17} /></button></div>
-      <div class="sheet-list">{#each groupedSourceOptions as group}{#if groupedSourceOptions.length > 1 || group.name !== 'Other'}<div class="sheet-group-label" aria-hidden="true">{group.name}</div>{/if}{#each group.options as option}<div class="sheet-option-row"><button class="sheet-option" class:active={option.id === source?.sourceId && (!option.variants || option.variants.length === 0 || option.variants.includes(source?.metadata?.selectedVariant ?? ''))} type="button" onclick={() => chooseSource(option.id)}><span class="option-mark" class:selected={option.id === source?.sourceId}>{#if option.id === source?.sourceId}<Check size={18} />{:else}<SourceIcon icon={option.icon} size={30} />{/if}</span><span class="option-copy"><strong class="option-title"><span class="option-name">{option.name}</span>{#each option.badges ?? [] as badgeConfig (badgeConfig.id)}<span class="source-badge" data-variant={badgeConfig.variant}>{badgeConfig.label}</span>{/each}{#if option.badge && !(option.badges ?? []).length}<span class="source-badge" data-badge={option.badge}>{sourceBadgeLabel(option.badge)}</span>{/if}</strong></span></button>{#if option.variants && option.variants.length > 0}<div class="variant-row" role="group" aria-label={`${option.name} variants`}>{#each option.variants as variant}<button class="variant-button" class:active={option.id === source?.sourceId && source?.metadata?.selectedVariant === variant} type="button" aria-pressed={option.id === source?.sourceId && source?.metadata?.selectedVariant === variant} onclick={(e) => { e.stopPropagation(); chooseSource(option.id, variant); }}>{variant === 'sub' ? 'SUB' : variant === 'dub' ? 'DUB' : variant.toUpperCase()}</button>{/each}</div>{/if}</div>{/each}{/each}
+      <div class="sheet-list">{#each groupedSourceOptions as group}{#if group.name}<div class="sheet-group-label" aria-hidden="true">{group.name}</div>{/if}{#each group.options as option}<div class="sheet-option-row"><button class="sheet-option" class:active={option.id === source?.sourceId && (!option.variants || option.variants.length === 0 || option.variants.includes(source?.metadata?.selectedVariant ?? ''))} type="button" onclick={() => chooseSource(option.id)}><span class="option-mark" class:selected={option.id === source?.sourceId}>{#if option.id === source?.sourceId}<Check size={18} />{:else}<SourceIcon icon={option.icon} size={30} />{/if}</span><span class="option-copy"><strong class="option-title"><span class="option-name">{option.name}</span>{#each option.badges ?? [] as badgeConfig (badgeConfig.id)}<span class="source-badge" data-variant={badgeConfig.variant}>{badgeConfig.label}</span>{/each}{#if option.badge && !(option.badges ?? []).length}<span class="source-badge" data-badge={option.badge}>{sourceBadgeLabel(option.badge)}</span>{/if}</strong></span></button>{#if option.variants && option.variants.length > 0}<div class="variant-row" role="group" aria-label={`${option.name} variants`}>{#each option.variants as variant}<button class="variant-button" class:active={option.id === source?.sourceId && source?.metadata?.selectedVariant === variant} type="button" aria-pressed={option.id === source?.sourceId && source?.metadata?.selectedVariant === variant} onclick={(e) => { e.stopPropagation(); chooseSource(option.id, variant); }}>{variant === 'sub' ? 'SUB' : variant === 'dub' ? 'DUB' : variant.toUpperCase()}</button>{/each}</div>{/if}</div>{/each}{/each}
       </div>
     </div>
   {/if}
@@ -5009,6 +5005,16 @@
      iframe (z-1) and the message/loading cards (z-7); pointer-events:none
      keeps the provider interactable (tap = reveal signal). */
   .embed-veil { position: absolute; z-index: 6; inset: 0; background: var(--player-bg, var(--base)); pointer-events: none; }
+  /* 2026-12-29 — hdplay4u.net share-icon mask (see the markup comment). Sits
+     above the iframe (z 11), below our own chips (z 12). */
+  .embed-share-mask {
+    position: absolute; z-index: 11;
+    top: 0; right: 0;
+    width: 76px; height: 76px;
+    background: var(--player-bg, #000);
+    border-bottom-left-radius: 20px;
+    pointer-events: auto;
+  }
 
   /* Back FAB — top-left overlay, translucent, safe-area aware.
      MAVP-2 Phase 4/5: a per-source Back-button placement (Admin "Player

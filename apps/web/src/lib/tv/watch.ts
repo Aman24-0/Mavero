@@ -37,8 +37,6 @@ type StreamingConfigResponse = {
     updatedAt?: string;
     providers?: unknown[];
     sources?: unknown[];
-    categories?: unknown[];
-    sourceCategories?: unknown[];
     defaults?: Record<string, string>;
     defaultsOrder?: Record<string, string[]>;
   };
@@ -95,8 +93,6 @@ const EMPTY_STREAMING_CONFIG = {
   updatedAt: '1970-01-01T00:00:00.000Z',
   providers: [],
   sources: [],
-  categories: [],
-  sourceCategories: [],
   defaults: {},
   defaultsOrder: {}
 };

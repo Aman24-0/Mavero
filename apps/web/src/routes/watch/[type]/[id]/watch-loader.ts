@@ -82,8 +82,6 @@ type StreamingConfigFallback = {
   updatedAt: string;
   providers: never[];
   sources: never[];
-  categories: never[];
-  sourceCategories: never[];
   defaults: Record<string, never>;
   defaultsOrder: Record<string, never[]>;
 };
@@ -92,8 +90,6 @@ const EMPTY_STREAMING_CONFIG: StreamingConfigFallback = {
   updatedAt: new Date(0).toISOString(),
   providers: [],
   sources: [],
-  categories: [],
-  sourceCategories: [],
   defaults: {},
   defaultsOrder: {}
 };

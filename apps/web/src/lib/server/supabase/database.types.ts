@@ -409,39 +409,6 @@ export type Database = {
         }
         Relationships: []
       }
-      streaming_categories: {
-        Row: {
-          created_at: string
-          description: string | null
-          enabled: boolean
-          id: string
-          name: string
-          ordering: number
-          slug: string
-          updated_at: string
-        }
-        Insert: {
-          created_at?: string
-          description?: string | null
-          enabled?: boolean
-          id?: string
-          name: string
-          ordering?: number
-          slug: string
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          description?: string | null
-          enabled?: boolean
-          id?: string
-          name?: string
-          ordering?: number
-          slug?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
       streaming_config_meta: {
         Row: {
           id: number
@@ -626,33 +593,6 @@ export type Database = {
         }
         Relationships: []
       }
-      streaming_public_categories: {
-        Row: {
-          description: string | null
-          enabled: boolean
-          id: string
-          name: string
-          ordering: number
-          slug: string
-        }
-        Insert: {
-          description?: string | null
-          enabled: boolean
-          id: string
-          name: string
-          ordering: number
-          slug: string
-        }
-        Update: {
-          description?: string | null
-          enabled?: boolean
-          id?: string
-          name?: string
-          ordering?: number
-          slug?: string
-        }
-        Relationships: []
-      }
       streaming_public_providers: {
         Row: {
           capabilities: Json
@@ -686,27 +626,6 @@ export type Database = {
           name?: string
           slug?: string
           status?: string
-        }
-        Relationships: []
-      }
-      streaming_public_source_categories: {
-        Row: {
-          category_id: string
-          created_at: string
-          ordering: number
-          source_id: string
-        }
-        Insert: {
-          category_id: string
-          created_at: string
-          ordering: number
-          source_id: string
-        }
-        Update: {
-          category_id?: string
-          created_at?: string
-          ordering?: number
-          source_id?: string
         }
         Relationships: []
       }
@@ -772,42 +691,6 @@ export type Database = {
           visibility?: string
         }
         Relationships: []
-      }
-      streaming_source_categories: {
-        Row: {
-          category_id: string
-          created_at: string
-          ordering: number
-          source_id: string
-        }
-        Insert: {
-          category_id: string
-          created_at?: string
-          ordering?: number
-          source_id: string
-        }
-        Update: {
-          category_id?: string
-          created_at?: string
-          ordering?: number
-          source_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "streaming_source_categories_category_id_fkey"
-            columns: ["category_id"]
-            isOneToOne: false
-            referencedRelation: "streaming_categories"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "streaming_source_categories_source_id_fkey"
-            columns: ["source_id"]
-            isOneToOne: false
-            referencedRelation: "streaming_sources"
-            referencedColumns: ["id"]
-          },
-        ]
       }
       streaming_sources: {
         Row: {

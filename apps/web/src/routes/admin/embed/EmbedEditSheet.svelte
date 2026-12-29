@@ -120,7 +120,11 @@
         </div>
         <div class="mav-field">
           <label>Slug {source ? '(immutable)' : ''}</label>
-          <input class="mav-input" name="slug" value={slug} disabled={!!source} style="opacity: {source ? '0.55' : '1'}" required />
+          <!-- 2026-12-29 — a DISABLED input is never submitted, so editing an
+               existing source posted an empty slug and the server rejected it
+               with "Source slug is required.". READONLY keeps the value in
+               the payload while still preventing edits. -->
+          <input class="mav-input" name="slug" value={slug} readonly={!!source} style="opacity: {source ? '0.55' : '1'}" required />
         </div>
         <div class="mav-field">
           <label>Provider</label>

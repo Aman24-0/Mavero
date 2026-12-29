@@ -220,13 +220,6 @@ export type PlayerSourceOption = {
    */
   providerSlug?: string;
   /**
-   * Optional category name for grouping in the source selector.
-   * Populated from the public streaming config's category assignments.
-   * Sources without a category get categoryName = undefined and appear
-   * under the "Other" / uncategorized group at the end of the list.
-   */
-  categoryName?: string;
-  /**
    * Task 13: user-facing badge (e.g. 'ads' | 'ad-free'), copied from the
    * public streaming config's presentation metadata. Undefined/null
    * renders no badge; the label lookup is centralized in

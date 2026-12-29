@@ -21,31 +21,6 @@ export class StreamingValidationError extends Error {
 const { normalizeSlug, validateSlug } = makeSlugHelpers((message) => new StreamingValidationError(message));
 const parseId = makeIdParser((message) => new StreamingValidationError(message));
 
-/**
- * Category-id parser for the CATEGORY-SCOPED forms (source assignment,
- * removal and the bulk reposition).
- *
- * Those forms carry the category as `category_id` — `id` in the same sheet
- * belongs to the category EDIT form — while the shared `parseId` reads `id`.
- * The mismatch made `?/reorderSourcesBulk` reject every submit with
- * "Category is required." (2026-11-17). It stayed invisible until the
- * reposition form could produce a valid payload at all: before the
- * move-semantics fix the form never submitted anything, so the server never
- * ran this line.
- *
- * `id` remains accepted as a fallback so any existing API caller (and the
- * single-row `moveCategorySource` contract) keeps working. Validation is
- * delegated to the shared parser, so the messages, the 80-character cap and
- * the UUID shape check stay identical to every other id in the registry —
- * no second copy of those rules can drift.
- */
-export function parseCategoryId(form: FormData, label = 'Category'): string {
-  const raw = String(form.get('category_id') ?? form.get('id') ?? '');
-  const probe = new FormData();
-  probe.set('id', raw);
-  return parseId(probe, label);
-}
-
 function text(value: FormDataEntryValue | null, label: string, maxLength: number): string | null {
   const normalized = String(value ?? '').trim();
   if (!normalized) return null;
@@ -270,14 +245,6 @@ async function iconFileValue(form: FormData): Promise<string | null> {
     if (error instanceof SvgValidationError) throw new StreamingValidationError(error.message);
     throw error;
   }
-}
-
-function positiveInteger(value: FormDataEntryValue | null, label: string): number {
-  const raw = String(value ?? '').trim();
-  if (!/^\d+$/.test(raw)) throw new StreamingValidationError(`${label} must be a positive whole number.`);
-  const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) throw new StreamingValidationError(`${label} must be a positive whole number.`);
-  return parsed;
 }
 
 /**
@@ -674,52 +641,6 @@ export async function parseSourceForm(form: FormData, options: { forUpdate?: boo
 }
 
 /**
- * Category create/update form. 2026-10-16 round: options.forUpdate makes
- * the ordering key OPTIONAL on the edit path (omitted from the payload when
- * the form no longer submits it — the authoritative ordering workflow is
- * the dedicated bulk-reposition editor, so an unrelated category save can
- * never clobber the saved ordering).
- */
-export function parseCategoryForm(form: FormData, options: { forUpdate?: boolean } = {}) {
-  const orderingRaw = form.get('ordering');
-  const slugRaw = form.get('slug');
-  // BUG 2 FIX: on update, slug is optional (immutable in the UI).
-  // If absent, it is omitted from the payload so updateCategory keeps the existing slug.
-  // If present, it is validated normally.
-  const slug = (options.forUpdate === true && (slugRaw === null || slugRaw === ''))
-    ? undefined
-    : validateSlug(requiredText(slugRaw, 'Category slug', 120), 'Category slug');
-  // Build the payload — only include slug if it was provided (update path
-  // omits it so the DB keeps the existing value).
-  const result = {
-    name: requiredText(form.get('name'), 'Category name', 120),
-    description: text(form.get('description'), 'Description', 500),
-    enabled: booleanValue(form.get('enabled'), true),
-    ordering: (options.forUpdate === true && orderingRaw === null) ? undefined : nonNegativeInteger(orderingRaw, 'Ordering'),
-  } as Record<string, unknown>;
-  if (slug !== undefined) result.slug = slug;
-  return result;
-}
-
-/**
- * 2026-10-16 round (Issue 5): parse a BULK REORDER payload — the COMPLETE
- * intended order of one list submitted as a repeated form field
- * (`ordered_source_ids`), first entry = position 1. Every entry must be a
- * UUID; the SERVICE layer validates completeness against the database's
- * actual rows (this parser only checks shapes) and persists atomically.
- */
-export function parseBulkOrderedIds(form: FormData, field: string, label: string): string[] {
-  const ids: string[] = [];
-  for (const value of form.getAll(field)) {
-    const id = String(value ?? '').trim();
-    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new StreamingValidationError(`${label} contains an invalid identifier.`);
-    ids.push(id);
-  }
-  if (new Set(ids).size !== ids.length) throw new StreamingValidationError(`${label} contains a duplicate entry.`);
-  return ids;
-}
-
-/**
  * 2026-10-16 round (Issue 5): parse a BULK ORDERING payload —
  * `<prefix>_<uuid>` repeated fields carrying the intended position for
  * EVERY row of a global list (e.g. `ordering_<category_id>`). Values are
@@ -740,53 +661,6 @@ export function parseBulkOrderings(form: FormData, fieldPrefix: string, label: s
   }
   if (!positions.length) throw new StreamingValidationError(`${label} reposition payload is empty.`);
   return positions;
-}
-
-export function parseSourceCategoryForm(form: FormData) {
-  const sourceId = requiredText(form.get('source_id'), 'Source', 80);
-  if (!/^[0-9a-f-]{36}$/i.test(sourceId)) throw new StreamingValidationError('Source is invalid.');
-  const categoryId = (() => {
-    const value = requiredText(form.get('category_id'), 'Category', 80);
-    if (!/^[0-9a-f-]{36}$/i.test(value)) throw new StreamingValidationError('Category is invalid.');
-    return value;
-  })();
-  return { source_id: sourceId, category_id: categoryId, ordering: nonNegativeInteger(form.get('ordering'), 'Ordering') };
-}
-
-/**
- * Task 13: assignment form WITHOUT a manual ordering input. Assigning a
- * source appends it at the end of the category (dense numbering); position
- * changes belong to the dedicated reorder workflow.
- */
-export function parseSourceAssignmentForm(form: FormData): { source_id: string; category_id: string } {
-  const sourceId = requiredText(form.get('source_id'), 'Source', 80);
-  if (!/^[0-9a-f-]{36}$/i.test(sourceId)) throw new StreamingValidationError('Source is invalid.');
-  const categoryId = requiredText(form.get('category_id'), 'Category', 80);
-  if (!/^[0-9a-f-]{36}$/i.test(categoryId)) throw new StreamingValidationError('Category is invalid.');
-  return { source_id: sourceId, category_id: categoryId };
-}
-
-const POSITION_FIELD_PREFIX = 'position_';
-
-/**
- * Task 13: category reorder form. The client submits 1-based position
- * fields (`position_<source_id>`) for the sources the admin edited. The
- * server derives the final order from the DATABASE's current order — the
- * client can never inject an arbitrary ordering or touch another
- * category's sources (membership is validated against the category's
- * real assignments in the admin service).
- */
-export function parseCategoryReorderForm(form: FormData): { categoryId: string; positions: Array<{ sourceId: string; position: number }> } {
-  const categoryId = requiredText(form.get('category_id'), 'Category', 80);
-  if (!/^[0-9a-f-]{36}$/i.test(categoryId)) throw new StreamingValidationError('Category is invalid.');
-  const positions: Array<{ sourceId: string; position: number }> = [];
-  for (const [key, value] of form.entries()) {
-    if (!key.startsWith(POSITION_FIELD_PREFIX)) continue;
-    const sourceId = key.slice(POSITION_FIELD_PREFIX.length);
-    if (!/^[0-9a-f-]{36}$/i.test(sourceId)) throw new StreamingValidationError('Source is invalid.');
-    positions.push({ sourceId, position: positiveInteger(value, 'Position') });
-  }
-  return { categoryId, positions };
 }
 
 /**

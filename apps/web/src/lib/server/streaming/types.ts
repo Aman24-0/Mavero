@@ -15,8 +15,6 @@ export type { SourceBadge };
 
 export type StreamingProviderRow = Tables<'streaming_providers'>;
 export type StreamingSourceRow = Tables<'streaming_sources'>;
-export type StreamingCategoryRow = Tables<'streaming_categories'>;
-export type StreamingSourceCategoryRow = Tables<'streaming_source_categories'>;
 export type StreamingConfigMetaRow = Tables<'streaming_config_meta'>;
 export type StreamingAddonRow = Tables<'streaming_addons'>;
 export type { ProviderHealthSummary, RuntimeHealthRow };
@@ -25,8 +23,6 @@ export type ProviderInsert = TablesInsert<'streaming_providers'>;
 export type ProviderUpdate = TablesUpdate<'streaming_providers'>;
 export type SourceInsert = TablesInsert<'streaming_sources'>;
 export type SourceUpdate = TablesUpdate<'streaming_sources'>;
-export type CategoryInsert = TablesInsert<'streaming_categories'>;
-export type CategoryUpdate = TablesUpdate<'streaming_categories'>;
 export type AddonInsert = TablesInsert<'streaming_addons'>;
 export type AddonUpdate = TablesUpdate<'streaming_addons'>;
 
@@ -37,7 +33,6 @@ export type AdminOverview = {
   activeProviderCount: number;
   sourceCount: number;
   activeSourceCount: number;
-  categoryCount: number;
   maintenanceCount: number;
   experimentalCount: number;
   configVersion: number;
@@ -52,15 +47,12 @@ export type PublicStreamingProvider = Pick<StreamingProviderRow, 'id' | 'name' |
  * columns remain excluded.
  */
 export type PublicStreamingSource = Pick<StreamingSourceRow, 'id' | 'provider_id' | 'name' | 'slug' | 'description' | 'enabled' | 'visibility' | 'status' | 'ordering' | 'integration_type' | 'capabilities' | 'identifier_mode' | 'language' | 'audio_languages' | 'subtitle_capability' | 'quality_capability' | 'badge' | 'icon'>;
-export type PublicStreamingCategory = Pick<StreamingCategoryRow, 'id' | 'name' | 'slug' | 'description' | 'enabled' | 'ordering'>;
 
 export type PublicStreamingConfig = {
   version: number;
   updatedAt: string;
   providers: PublicStreamingProvider[];
   sources: PublicStreamingSource[];
-  categories: PublicStreamingCategory[];
-  sourceCategories: StreamingSourceCategoryRow[];
   /**
    * Phase 2: admin-configured per-content-type default source ids. Only
    * includes defaults whose source_id resolves to a currently-public,

@@ -7,7 +7,7 @@
    *
    * Drawer groups:
    *   COMMAND    → Overview
-   *   SOURCES    → Embed, DirectStream, Categories
+   *   SOURCES    → Embed, DirectStream
    *   SYSTEM     → Live TV, Downloads, Feature Control, Add-ons, Notifications
    *   ANALYTICS  → Google Analytics ↗ (external link)
    *
@@ -18,7 +18,7 @@
   import { page as pageInfo } from '$app/state';
   import type { Snippet } from 'svelte';
   import {
-    LayoutGrid, Code, Play, FolderTree, Tv, Download, Layers,
+    LayoutGrid, Code, Play, Tv, Download, Layers,
     Puzzle, Bell, Menu, X, ExternalLink, Megaphone, BadgeCheck, Send, TrendingUp, ShieldAlert
   } from 'lucide-svelte';
 
@@ -79,7 +79,6 @@
     '/admin': { eyebrow: 'Mavero / Control', title: 'Overview' },
     '/admin/embed': { eyebrow: 'Mavero / Sources', title: 'Embed' },
     '/admin/directstream': { eyebrow: 'Mavero / Sources', title: 'DirectStream' },
-    '/admin/categories': { eyebrow: 'Mavero / Sources', title: 'Categories' },
     '/admin/system/livetv': { eyebrow: 'Mavero / System', title: 'Live TV' },
     '/admin/system/downloads': { eyebrow: 'Mavero / System', title: 'Downloads' },
     '/admin/system/feature-control': { eyebrow: 'Mavero / System', title: 'Feature Control' },
@@ -129,7 +128,6 @@
       items: [
         { id: 'embed', label: 'Embed', href: '/admin/embed', icon: Code, matchPrefix: '/admin/embed' },
         { id: 'directstream', label: 'DirectStream', href: '/admin/directstream', icon: Play, matchPrefix: '/admin/directstream' },
-        { id: 'categories', label: 'Categories', href: '/admin/categories', icon: FolderTree, matchPrefix: '/admin/categories' },
       ]
     },
     {
