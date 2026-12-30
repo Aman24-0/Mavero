@@ -40,7 +40,15 @@
     onchange?.(opt.value);
   }
 
-  function handleOutsideClick(e: MouseEvent) {
+  // 2026-12-30 — OUTSIDE-CLOSE FIX (the Defaults sheet's two dropdowns stayed
+  // open together and overlapped). The listener was a BUBBLING document
+  // `click`; the sheet's own wrapper calls stopPropagation() (so clicks inside
+  // the sheet never reach the backdrop), which also stopped this listener
+  // from ever firing — opening a second dropdown never closed the first.
+  // A CAPTURE-phase pointerdown runs top-down BEFORE any target handler, so
+  // stopPropagation() in the sheet cannot swallow it: pressing anywhere
+  // outside this dropdown (including another dropdown's button) closes it.
+  function handleOutsidePointer(e: PointerEvent) {
     if (container && !container.contains(e.target as Node)) {
       open = false;
     }
@@ -70,12 +78,12 @@
   }
 
   onMount(() => {
-    document.addEventListener('click', handleOutsideClick);
+    document.addEventListener('pointerdown', handleOutsidePointer, true);
     document.addEventListener('keydown', handleKeydown);
   });
   onDestroy(() => {
     if (typeof document !== 'undefined') {
-      document.removeEventListener('click', handleOutsideClick);
+      document.removeEventListener('pointerdown', handleOutsidePointer, true);
       document.removeEventListener('keydown', handleKeydown);
     }
   });
@@ -145,7 +153,7 @@
     left: 0;
     right: 0;
     top: calc(100% + 6px);
-    z-index: 5;
+    z-index: 30;
     background: var(--a2-surface-2);
     border: 1px solid var(--a2-border-strong);
     border-radius: 12px;
