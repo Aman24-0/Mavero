@@ -10,6 +10,7 @@ import { VidRiftPlayerAdapter } from './providers/vidrift-adapter';
 import { TgvidPlayerAdapter } from './providers/tgvid-adapter';
 import { VidVaultPlayerAdapter } from './providers/vidvault-adapter';
 import { HDPlay4uPlayerAdapter } from './providers/hdplay4u-adapter';
+import { BingeApiPlayerAdapter } from './providers/bingeapi-adapter';
 
 /**
  * Adapter registry.
@@ -108,6 +109,9 @@ export function createDefaultAdapterRegistry(): PlayerAdapterRegistry {
     // HDPlay4u ("Mercury", 2026-12-29): black-box embed with the verified
     // `t=` resume parameter (no postMessage contract).
     new HDPlay4uPlayerAdapter(),
+    // BingeAPI ("Boron", 2026-12-30): documented postMessage API (time/duration
+    // events → progress; seek command → resume).
+    new BingeApiPlayerAdapter(),
     // Generic fallback for all other embed sources (black-box).
     new EmbedPlayerAdapter(),
   ]);

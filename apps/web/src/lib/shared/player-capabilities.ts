@@ -422,6 +422,34 @@ export const HDPLAY4U_CAPABILITIES: ProviderPlaybackCapabilities = {
   nextEpisode: false,
 };
 
+// BingeAPI ("Boron", 2026-12-30 integration) — bingeapi.st, documented at
+// https://bingeapi.com/docs/ (read 2026-12-30):
+//   * postMessage events: play · pause · ended · time (sec, ≤1/sec) ·
+//     duration · seek · buffering · serverchange · error
+//   * postMessage commands: play · pause · toggle · seek(seconds) · volume ·
+//     mute/unmute · fullscreen/exitfullscreen
+//   * NO start-position URL parameter — resume is the `seek` command after
+//     the first event (so startAt is false; seek is true).
+//   * expects_postmessage stays false: the docs promise events while
+//     playing, not an always-on boot contract (same rule as VidVault).
+export const BINGEAPI_CAPABILITIES: ProviderPlaybackCapabilities = {
+  progressEvents: true,
+  currentTime: true,
+  duration: true,
+  seek: true,
+  startAt: false,
+  play: true,
+  pause: true,
+  volume: true,
+  subtitles: true,
+  quality: false,
+  fullscreen: true,
+  pictureInPicture: false,
+  postMessage: true,
+  expects_postmessage: false,
+  nextEpisode: false,
+};
+
 // ----- Phase 7: adapter_id → capabilities lookup -----
 //
 // The admin capability matrix uses this map to display per-adapter
@@ -459,6 +487,8 @@ export const PROVIDER_CAPABILITY_MAP: Record<string, ProviderPlaybackCapabilitie
   // HDPlay4u ("Mercury", 2026-12-29): black-box embed, `t=` start param —
   // see HDPLAY4U_CAPABILITIES above.
   'hdplay4u': HDPLAY4U_CAPABILITIES,
+  // BingeAPI ("Boron", 2026-12-30) — documented postMessage API.
+  'bingeapi': BINGEAPI_CAPABILITIES,
 };
 
 /**
