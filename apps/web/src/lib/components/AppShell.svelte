@@ -194,10 +194,10 @@
       } catch { /* SSR / no access */ }
     }
 
-    const { gsap } = await import('gsap');
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion || !shell) return;
-    gsap.fromTo(shell, { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'power2.out' });
+    // 2026-12-30 — perf pass: the gsap fade-in is GONE. It downloaded the
+    // gsap chunk on every load and then faded the whole shell from opacity 0
+    // over 400ms — a full extra "page open feels slow" beat on every fresh
+    // load. The shell now paints at its final opacity immediately.
   });
 
   // TV auto-expand/collapse: the spatial focus manager decides when focus

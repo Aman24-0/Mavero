@@ -434,6 +434,16 @@ export class ShakaVodEngine {
 
     const player = new module.Player() as unknown as ShakaVodPlayerLike;
     this.instance = player;
+    // 2026-12-30 — same data-usage pass as the HLS engine: keep the DASH
+    // buffer bounded (30s ahead, 30s behind) and let ABR respect the element
+    // size so a phone never pulls a 1080p DASH representation. configure()
+    // merges, so the later abr.enabled toggles keep these values.
+    try {
+      player.configure?.({
+        streaming: { bufferingGoal: 30, rebufferingGoal: 2, bufferBehind: 30 },
+        abr: { restrictToElementSize: true },
+      });
+    } catch { /* configure is best-effort — defaults still play */ }
 
     // Fatal-error listener — bridges shaka 'error' FakeEvents onto the SAME
     // generic fatal-error surface the hls engine exposes. Stale events (a

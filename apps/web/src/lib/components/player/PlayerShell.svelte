@@ -5698,4 +5698,19 @@
     /* Round 58 (J1): the fallback notice hides without a fade. */
     .server-fallback-notice { transition: none; }
   }
+
+  /* 2026-12-30 — MOBILE GPU BUDGET. backdrop-filter blur over a playing
+     video is one of the most expensive compositing operations on mid/low-end
+     Android (it re-blurs the frame behind every glass chip on every video
+     frame). Desktop keeps the glass look; phones/tablets get the SAME
+     translucent backgrounds with no blur — identical layout, no dropped
+     frames. */
+  @media (max-width: 768px) {
+    .player-shell :global(*),
+    .player-shell :global(*)::before,
+    .player-shell :global(*)::after {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+  }
 </style>

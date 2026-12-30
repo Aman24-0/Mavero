@@ -36,6 +36,8 @@
     type SubtitlePreferences,
   } from '$lib/client/player/subtitles/subtitle-preferences';
   import { clearRecentSearches, getRecentSearches } from '$lib/client/recent-searches';
+  // 2026-12-30 — Data saver (caps the player's ABR ladder to 480p).
+  import { isDataSaverEnabled, setDataSaverPreference } from '$lib/client/player/quality-cap';
   import { clearUpcomingReminders, getUpcomingReminders, upcomingReminderVersion } from '$lib/client/upcoming-reminders.svelte';
   import { clearLiked, clearNotInterested, discoverFeedbackVersion, getLiked, notInterestedCount } from '$lib/shared/discover-feedback.svelte';
   // FIX 4 (2026-12-26) — the ads MASTER switch (app_config ads_enabled, read
@@ -192,6 +194,15 @@
   // controls always agree. Bounds/steps come from the shared constants
   // (identical to the player sheet — never new limits).
   let subtitlePrefs = $state<SubtitlePreferences>({ ...DEFAULT_SUBTITLE_PREFERENCES });
+
+  // 2026-12-30 — Data saver: a device-local flag the player's HLS engine
+  // reads (quality-cap.ts) to clamp the quality ladder to 480p.
+  let dataSaver = $state(false);
+  function toggleDataSaver(): void {
+    dataSaver = !dataSaver;
+    setDataSaverPreference(dataSaver);
+    haptic('light');
+  }
 
   const BORDER_OPTIONS: ReadonlyArray<{ key: SubtitleBorderStyle; label: string }> = [
     { key: 'none', label: 'None' },
@@ -656,6 +667,7 @@
     // Playback & data — load the persisted subtitle appearance once per
     // mount (the same store the player sheet reads; SSR renders defaults).
     subtitlePrefs = loadSubtitlePreferences();
+    dataSaver = isDataSaverEnabled();
     // Production-hardening round: BOTH first-paint reads are served by the
     // server-load pass-through when present; only a missing/unusable
     // payload falls back to the initial endpoint fetch. Refreshes after
@@ -1013,6 +1025,16 @@
       <div class="section-title-row">
         <span class="section-icon" aria-hidden="true"><Captions size={14} /></span>
         <h2 id="playback-data-title">Playback &amp; data</h2>
+      </div>
+
+      <!-- Data saver (2026-12-30) — caps the player's quality ladder to 480p
+           so mobile data lasts longer (the engine reads this flag). -->
+      <div class="clear-row data-saver-row">
+        <div class="clear-copy">
+          <strong>Data saver</strong>
+          <small>{dataSaver ? 'Video capped at 480p — less data per hour' : 'Auto — up to 720p on phones, full quality on Wi-Fi'}</small>
+        </div>
+        <button class="clear-btn" type="button" aria-pressed={dataSaver} onclick={toggleDataSaver}>{dataSaver ? 'On' : 'Off'}</button>
       </div>
 
       <!-- Subtitle appearance -->

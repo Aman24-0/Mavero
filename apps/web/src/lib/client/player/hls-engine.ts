@@ -1,5 +1,7 @@
 import { PLAYER_AUTO_QUALITY_ID, type PlayerInternalQualityOption, type PlayerSource } from '$lib/shared/player';
 import { hasLegitimateHlsSignal } from '$lib/shared/hls-detect';
+// 2026-12-30 — data-usage pass: buffer caps + the device/data-saver level cap.
+import { levelIndexForHeightCap, maxHeightForDevice } from './quality-cap';
 // TASK B — fatal errors ride the playback failure report's diagnostics.
 import { recordPlayerEngineDiagnostic, diagnosticUrlHost } from './diagnostics';
 
@@ -451,9 +453,50 @@ class VideoJsHlsFacade implements HlsLike {
     const engine = this.adapter.engine;
     if (!engine || this.engine === engine) return;
     this.engine = engine;
+    this.applyEngineTuning(engine);
     const pending = this.buffered;
     this.buffered = [];
     for (const entry of pending) this.subscribe(entry.event, entry.listener);
+  }
+
+  /**
+   * 2026-12-30 — DATA-USAGE + SMOOTHNESS TUNING.
+   *
+   * The Video.js adapter constructs hls.js with hls.js DEFAULTS, which are
+   * built for desktop Wi-Fi: maxMaxBufferLength 600s (up to TEN MINUTES of
+   * video buffered ahead), maxBufferSize 60 MB, backBufferLength Infinity
+   * (the back buffer is never freed — memory grows for the whole movie),
+   * capLevelToPlayerSize false (a 360px phone still pulls 1080p segments)
+   * and an optimistic bandwidth estimate. That combination is exactly the
+   * reported "it's taking so much net and not working smoothly".
+   *
+   * We mutate the live config (hls.js reads these values on every buffer
+   * tick, so this works after construction) and clamp the ABR ladder to the
+   * device / data-saver height cap from ./quality-cap.
+   */
+  private applyEngineTuning(engine: HlsLike): void {
+    const target = engine as unknown as {
+      config?: Record<string, unknown>;
+      autoLevelCapping?: number;
+      levels?: ReadonlyArray<{ height?: number }>;
+    };
+    const config = target.config;
+    if (config && typeof config === 'object') {
+      config.maxBufferLength = 30;
+      config.maxMaxBufferLength = 60;
+      config.maxBufferSize = 30 * 1000 * 1000;
+      config.backBufferLength = 30;
+      config.capLevelToPlayerSize = true;
+      if (typeof config.abrEwmaDefaultEstimate === 'number') config.abrEwmaDefaultEstimate = 800_000;
+    }
+    const capHeight = maxHeightForDevice();
+    if (capHeight <= 0) return;
+    const applyCap = () => {
+      const capIndex = levelIndexForHeightCap(target.levels, capHeight);
+      if (capIndex >= 0) target.autoLevelCapping = capIndex;
+    };
+    applyCap();
+    this.subscribe('hlsManifestParsed', applyCap);
   }
 }
 
