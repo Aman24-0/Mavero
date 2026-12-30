@@ -261,6 +261,39 @@
   // 'source-unavailable'. Real unavailability still arrives through explicit
   // state mutations (togglePlay fallback, resolutionKind, adapter errors), so
   // no error path is lost — only the mount-time flash of the error card is.
+  // 2026-12-30 — PERF TELEMETRY (one summary per playback session).
+  // Time-to-first-frame + rebuffer count + source type → POST
+  // /api/playback/perf on unmount (sendBeacon, numbers only). The endpoint
+  // aggregates and sends a throttled Telegram digest, so a performance fix
+  // can actually be verified instead of guessed.
+  let perfStartAt = 0;
+  let perfFirstFrameMs: number | null = null;
+  let perfRebufferCount = 0;
+  let perfWasBuffering = false;
+  let perfReported = false;
+  function reportPlaybackPerf(): void {
+    if (perfReported || perfFirstFrameMs === null) return;
+    perfReported = true;
+    try {
+      const payload = JSON.stringify({
+        ttffMs: Math.round(perfFirstFrameMs),
+        rebuffers: perfRebufferCount,
+        sourceType: source?.type === 'direct' ? 'direct' : source?.type === 'embed' ? 'embed' : 'unknown',
+      });
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        navigator.sendBeacon('/api/playback/perf', new Blob([payload], { type: 'application/json' }));
+      }
+    } catch { /* telemetry must never break playback */ }
+  }
+  onDestroy(reportPlaybackPerf);
+  $: if (perfStartAt === 0 && typeof performance !== 'undefined') perfStartAt = performance.now();
+  $: if (perfFirstFrameMs === null && state === 'playing' && perfStartAt > 0) perfFirstFrameMs = performance.now() - perfStartAt;
+  $: if (perfFirstFrameMs !== null) {
+    const bufferingNow = state === 'buffering';
+    if (bufferingNow && !perfWasBuffering) perfRebufferCount += 1;
+    perfWasBuffering = bufferingNow;
+  }
+
   let state: PlayerPlaybackState = 'preparing';
   // Part A — THREE ERROR CLASSES (replaces the single errorMessage string):
   //   castHint    — transient, non-blocking (cast cancel, feature unavailable).

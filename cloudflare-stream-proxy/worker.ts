@@ -725,6 +725,27 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // surfaces as the 504 below).
                 const RATE_LIMIT_RETRY_MAX = 2;
                 const RATE_LIMIT_RETRY_DELAY_MS = 1_000;
+
+                // 2026-12-30 — MEDIA SEGMENT EDGE CACHE (per-colo, short TTL).
+                // Manifests were already cached; the actual video SEGMENTS were
+                // not — every viewer re-fetched every segment from upstream, so
+                // a second viewer (or a re-watch) paid the full upstream
+                // round-trip and the same jitter. Segment files are immutable
+                // in practice (a playlist points at fixed URLs), so a 5-minute
+                // edge copy is safe. Only whole (non-Range) GETs of segment
+                // extensions are cached; playlists and 206s stay untouched.
+                const segmentExt = /\.(ts|m4s|mp4|m4a|aac|webm)$/i.test(pathLower);
+                const segmentCacheEligible = request.method === 'GET' && segmentExt && !request.headers.get('range');
+                const segmentCacheKey = segmentCacheEligible
+                        ? new Request(`https://cache.mavero/segment/${encodeURIComponent(target.toString())}`, { method: 'GET' })
+                        : null;
+                if (segmentCacheKey) {
+                        try {
+                                const hit = await caches.default.match(segmentCacheKey);
+                                if (hit) return new Response(hit.body, { status: 200, headers: hit.headers });
+                        } catch { /* cache unavailable — fall through to upstream */ }
+                }
+
                 let upstream: Response;
                 try {
                         const controller = new AbortController();
@@ -908,6 +929,17 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
                         const value = upstream.headers.get(name);
                         if (value) out.set(name, value);
+                }
+                if (segmentCacheKey && upstream.status === 200) {
+                        const length = Number(upstream.headers.get('content-length') ?? 0);
+                        // 12 MB ceiling — never pin a huge progressive MP4 in the edge cache.
+                        if (!Number.isFinite(length) || length <= 12 * 1024 * 1024) {
+                                out.set('cache-control', 'public, max-age=300');
+                                try {
+                                        const copy = new Response(upstream.clone().body, { status: 200, headers: out });
+                                        await caches.default.put(segmentCacheKey, copy);
+                                } catch { /* cache full or unavailable */ }
+                        }
                 }
                 return new Response(upstream.body, { status: upstream.status, headers: out });
         }
