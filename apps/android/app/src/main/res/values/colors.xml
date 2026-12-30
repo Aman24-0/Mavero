@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Web palette (mirror of apps/web). Dark-only app. -->
+    <color name="mavero_background">#050708</color>
+    <color name="mavero_surface">#080B0D</color>
+    <color name="mavero_primary">#FFFFFF</color>
+    <color name="mavero_on_primary">#050708</color>
+    <color name="mavero_text">#F5F1EA</color>
+    <color name="mavero_text_muted">#A7A29A</color>
+    <color name="mavero_border">#1AFFF6EB</color>
+    <color name="mavero_amber">#FFB020</color>
+    <color name="mavero_danger">#F87171</color>
+    <color name="mavero_success">#34D399</color>
+    <!-- Launcher icon background -->
+    <color name="ic_launcher_background">#050708</color>
+</resources>

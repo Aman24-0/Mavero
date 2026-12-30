@@ -1,0 +1,9 @@
+<resources>
+    <!-- Mavero is dark-only. The XML Material3 dark theme is the window theme;
+         the in-app UI is Compose Material 3 with its own dark color scheme. -->
+    <style name="Theme.Mavero" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/mavero_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

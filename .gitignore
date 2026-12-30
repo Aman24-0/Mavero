@@ -24,3 +24,13 @@ skills/
 tool-results/
 scripts/
 bun.lock
+
+# Android (apps/android is a Gradle project, not a node workspace package).
+apps/android/.gradle/
+apps/android/build/
+apps/android/**/build/
+apps/android/local.properties
+apps/android/.idea/
+apps/android/*.iml
+apps/android/**/*.keystore
+apps/android/**/*.jks
