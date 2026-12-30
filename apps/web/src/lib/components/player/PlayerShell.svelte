@@ -3769,8 +3769,21 @@
       console.warn(`[PlayerShell] embed still loading after ${EMBED_LOAD_SLOW_MS / 1000}s (slow source — showing the loading hint, NOT an error; waiting up to ${EMBED_LOAD_GIVEUP_MS / 1000}s)`);
     }, EMBED_LOAD_SLOW_MS);
     // Stage 2 — the giveup. The only real never-loaded verdict.
-    embedLoadTimer = setTimeout(() => {
+    const embedLoadGiveupCheck = () => {
       embedLoadTimer = undefined;
+      // 2026-12-30 — BACKGROUND / OFFLINE GUARD (the false "never-loaded"
+      // Telegram alerts). The 28s window was WALL-CLOCK: a backgrounded tab
+      // (app switch, screen off) or an offline phone does not load the
+      // iframe at all — Chrome freezes/throttles the page — yet the timer
+      // still judged the provider. That is exactly the reported pair: two
+      // alerts two minutes apart for the same title, each at 28.0s, while
+      // the SAME two sources loaded fine on a fresh play. While the page is
+      // hidden or offline the check RE-ARMS instead of judging, so the
+      // window only ever counts visible, online time.
+      if (typeof document !== 'undefined' && (document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+        embedLoadTimer = setTimeout(embedLoadGiveupCheck, 5_000);
+        return;
+      }
       // Stale-source guard: compare against the captured `timeoutSourceId`
       // (immutable per-timer), NOT the mutable `embedLoadTimeoutSourceId`.
       // If the user switched to a different source while this timeout was
@@ -3800,7 +3813,8 @@
       state = 'error';
       fatalError = "This source didn't load. Try another."; errorMessage = fatalError;
       revealControls();
-    }, EMBED_LOAD_GIVEUP_MS);
+    };
+    embedLoadTimer = setTimeout(embedLoadGiveupCheck, EMBED_LOAD_GIVEUP_MS);
   }
 
   function clearEmbedLoadTimeout() {
