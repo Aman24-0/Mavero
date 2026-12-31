@@ -6,6 +6,7 @@ import { normalizeContentIdentifiers } from '$lib/server/resolver/identifiers';
 import { asResolverError } from '$lib/server/resolver/errors';
 import { rivestreamAdapter } from '$lib/server/resolver/rivestream';
 import { vidmoviesAdapter } from '$lib/server/resolver/vidmovies';
+import { vidbangAdapter } from '$lib/server/resolver/vidbang';
 import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, TrustedResolutionConfig } from '$lib/server/resolver/types';
 
 /**
@@ -34,16 +35,18 @@ import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, 
  * No DB table: the result is ephemeral in the page.
  */
 
-type TestAdapterKey = 'vidstream' | 'vidmovies';
+type TestAdapterKey = 'vidstream' | 'vidmovies' | 'vidbang';
 
 const TEST_ADAPTERS: Record<TestAdapterKey, ProviderAdapter> = {
   vidstream: rivestreamAdapter,
   vidmovies: vidmoviesAdapter,
+  vidbang: vidbangAdapter,
 };
 
 const TEST_ADAPTER_LABELS: Record<TestAdapterKey, string> = {
   vidstream: 'Vidstream',
   vidmovies: 'VidMovies',
+  vidbang: 'VidBang',
 };
 
 /** The fabricated DirectStream config the test context carries (the real

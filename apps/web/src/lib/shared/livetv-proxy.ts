@@ -26,7 +26,7 @@
 export const LIVETV_STREAM_PROXY_PATH = '/api/livetv/stream-proxy';
 
 /** CDN host suffixes whose HLS/DASH/MP4 playback must go through the proxy. */
-export const LIVETV_PROXY_HOST_SUFFIXES: readonly string[] = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'vidcore.org', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
+export const LIVETV_PROXY_HOST_SUFFIXES: readonly string[] = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'vidcore.org', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz', 'darkbright6.top'];
 
 /** True when `hostname` is (or is a subdomain of) an allowlisted proxy CDN. */
 export function isLivetvProxyHost(hostname: string): boolean {

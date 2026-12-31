@@ -72,6 +72,7 @@ import { getScraperConfig } from '$lib/server/app-config';
 // vidstream + vidmovies.
 import { rivestreamAdapter } from './rivestream';
 import { vidmoviesAdapter } from './vidmovies';
+import { vidbangAdapter } from './vidbang';
 
 export const VIDSRC_SCRAPE_ADAPTER_ID = 'vidsrc-scrape' as const;
 
@@ -96,6 +97,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     let enabled = false;
     let vidstreamEnabled = true;
     let vidmoviesEnabled = true;
+    let vidbangEnabled = true;
     try {
       const client = createSupabaseAdminClient();
       const scraperState = await getScraperConfig(client);
@@ -105,6 +107,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       if (cfgAny) {
         if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
         if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
+        if (typeof cfgAny.direct_stream_vidbang_enabled === 'boolean') vidbangEnabled = cfgAny.direct_stream_vidbang_enabled;
       }
     } catch {
       // Config read failed — stay disabled (fail closed).
@@ -160,9 +163,11 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     };
 
     // 2026-12-27 — the fan-out is EXACTLY: vidstream, vidmovies.
-    const [rivOut, vmvOut] = await Promise.allSettled([
+    // 2026-12-31 — VidBang (BigBang / vidrift.net HLS) joins as the THIRD group.
+    const [rivOut, vmvOut, vbgOut] = await Promise.allSettled([
       vidstreamEnabled ? timed('vidstream', withBudget(rivestreamAdapter.resolve(context), 'vidstream')) : Promise.resolve(null),
       vidmoviesEnabled ? timed('vidmovies', withBudget(vidmoviesAdapter.resolve(context), 'vidmovies')) : Promise.resolve(null),
+      vidbangEnabled ? timed('vidbang', withBudget(vidbangAdapter.resolve(context), 'vidbang')) : Promise.resolve(null),
     ]);
 
     // Vidstream (Rivestream) first — same merge as round 36. If
@@ -223,11 +228,36 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       }
     }
 
+    // VidBang (BigBang / vidrift.net HLS) — 2026-12-31. Non-blocking: a
+    // failed or disabled member is simply absent from the server list.
+    let vidbangSubtitles: Array<{ url: string; language?: string; label?: string; origin?: string }> | undefined;
+    const vidbangResult = vbgOut.status === 'fulfilled' ? vbgOut.value : null;
+    if (vidbangResult?.metadata?.servers) {
+      for (const srv of vidbangResult.metadata.servers) {
+        if (servers.length >= 28) break;
+        servers.push({
+          url: srv.url,
+          label: srv.label,
+          server: srv.server,
+          language: srv.language,
+          protocol: srv.protocol,
+        });
+      }
+      vidbangSubtitles = vidbangResult.subtitles;
+    }
+    if (vbgOut.status === 'rejected') {
+      const reason = vbgOut.reason;
+      if (!(reason instanceof ResolverError && reason.code === 'SOURCE_DISABLED')) {
+        console.warn('[direct-stream] vidbang merge failed —', reason instanceof Error ? reason.message : String(reason));
+      }
+    }
+
     // Round 36 A4 / 50 — diagnostic: log the server count + group breakdown
-    // (two server groups — Vidstream, VidMovies).
+    // (three server groups — Vidstream, VidMovies, VidBang).
     const vidstreamCount = servers.filter((s) => s.server === 'Vidstream').length;
     const vidmoviesCount = servers.filter((s) => s.server === 'VidMovies').length;
-    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, ') subtitles:', rivestreamSubtitles?.length ?? 0);
+    const vidbangCount = servers.filter((s) => s.server === 'VidBang').length;
+    console.warn('[direct-stream] resolve complete — servers:', servers.length, '(Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, 'VidBang:', vidbangCount, ') subtitles:', rivestreamSubtitles?.length ?? 0);
 
     // Item 3 — PER-PLAY TELEGRAM SUMMARY (owner request). One short info
     // alert per successful DirectStream resolve, fired from the SAME place
@@ -245,7 +275,7 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
       `Play OK — ${context.content.title}`,
       [
         `Source: ${context.config.source.name} · ${servers[0]?.server ?? 'primary'}`,
-        `DirectStream resolved: ${servers.length} server(s) (Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount})`,
+        `DirectStream resolved: ${servers.length} server(s) (Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount} VidBang:${vidbangCount})`,
         `Resolve: ${Date.now() - resolveStartedAt} ms`,
       ].join('\n'),
       'info',
@@ -273,9 +303,9 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
     }
     const safeUrl = validatePlaybackUrl(primaryUrl, 'direct');
 
-    // Rivestream captions (VTT); included only when the group produced
-    // tracks (the removed caption-only member is gone entirely).
-    const mergedSubtitles = [...(rivestreamSubtitles ?? [])];
+    // Rivestream captions (VTT) + VidBang captions (VTT); each group's tracks
+    // are included only when that group produced them.
+    const mergedSubtitles = [...(rivestreamSubtitles ?? []), ...(vidbangSubtitles ?? [])];
 
     // Direct result — the HLS engine owns playback for hls sources and
     // the VOD DASH engine for any dash source; quality levels and
