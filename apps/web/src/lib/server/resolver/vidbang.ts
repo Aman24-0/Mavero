@@ -139,7 +139,13 @@ export const vidbangAdapter: ProviderAdapter = {
         redirect: 'follow',
       });
       if (!response.ok) {
-        console.warn('[vidbang] embed page returned', response.status);
+        // Diagnostic: the body tells us WHO blocked the fetch (Cloudflare
+        // challenge page vs the origin) — sanitized, ≤160 chars.
+        const bodySnippet = await response
+          .text()
+          .then((t) => t.replace(/[^\x20-\x7e]+/g, ' ').trim().slice(0, 160))
+          .catch(() => '');
+        console.warn('[vidbang] embed page returned', response.status, '|', bodySnippet);
         throw overrideMessage(
           new ResolverError('RESOLUTION_UNAVAILABLE'),
           'VidBang unavailable. Please try another source.',
