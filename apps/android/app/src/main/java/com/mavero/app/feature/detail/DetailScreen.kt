@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +52,10 @@ import com.mavero.app.ui.theme.TextMuted
  * navigates to the player route (movies without episode context, series with
  * the selected season's first episode). Every row/chip/button is clickable →
  * D-pad focusable.
+ *
+ * ANDROID PHASE 3 (Part D) — a Download icon button next to Play opens the
+ * One Click download sheet (bottom overlay, same sheet language as the
+ * player's).
  */
 @Composable
 fun DetailScreen(
@@ -63,44 +68,71 @@ fun DetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
+    val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                Text("Details", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
             }
-            Text("Details", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+
+            when (val current = state) {
+                is DetailViewModel.DetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+                is DetailViewModel.DetailState.Error -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("This title could not be loaded.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Retry",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                                .clickable { viewModel.load() }
+                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+                is DetailViewModel.DetailState.Loaded -> DetailBody(
+                    item = current.item,
+                    selectedSeason = selectedSeason,
+                    onSelectSeason = { viewModel.selectSeason(it) },
+                    onPlay = { season, episode -> onPlayClick(season, episode) },
+                    onDownloadClick = { viewModel.openDownloadSheet() },
+                )
+            }
         }
 
-        when (val current = state) {
-            is DetailViewModel.DetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
-            is DetailViewModel.DetailState.Error -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("This title could not be loaded.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Retry",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
-                            .clickable { viewModel.load() }
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
-                    )
-                }
-            }
-            is DetailViewModel.DetailState.Loaded -> DetailBody(
-                item = current.item,
-                selectedSeason = selectedSeason,
-                onSelectSeason = { viewModel.selectSeason(it) },
-                onPlay = { season, episode -> onPlayClick(season, episode) },
+        // PHASE 3 (Part D) — the One Click download sheet overlay.
+        if (downloadState != DetailViewModel.DownloadSheetState.Closed) {
+            val loadedItem = (state as? DetailViewModel.DetailState.Loaded)?.item
+            val sheetSeason = (downloadState as? DetailViewModel.DownloadSheetState.Available)?.season
+                ?: selectedSeason
+            val seasons = loadedItem?.seasonsData?.map { it.number } ?: emptyList()
+            val episodes = loadedItem?.seasonsData
+                ?.firstOrNull { it.number == sheetSeason }
+                ?.episodes?.map { it.number }
+                ?: emptyList()
+            DownloadSheet(
+                state = downloadState,
+                seasons = seasons,
+                episodes = episodes,
+                onDismiss = { viewModel.closeDownloadSheet() },
+                onSelectSeason = { viewModel.selectDownloadSeason(it) },
+                onSelectEpisode = { viewModel.selectDownloadEpisode(it) },
+                onRetry = { viewModel.retryDownloads() },
+                onPickCard = { viewModel.prepareDownload(it) },
+                onPreparedReady = { viewModel.launchPreparedDownload() },
             )
         }
     }
@@ -112,6 +144,7 @@ private fun DetailBody(
     selectedSeason: Int?,
     onSelectSeason: (Int) -> Unit,
     onPlay: (Int?, Int?) -> Unit,
+    onDownloadClick: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -164,27 +197,46 @@ private fun DetailBody(
                 }
 
                 Spacer(Modifier.height(18.dp))
-                // Big Play button — white fill + dark ink (the web primary).
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable {
-                            if (item.seasonsData.isEmpty()) {
-                                onPlay(null, null)
-                            } else {
-                                val season = selectedSeason ?: item.seasonsData.first().number
-                                val episodeNumber = item.seasonsData
-                                    .firstOrNull { it.number == season }
-                                    ?.episodes?.firstOrNull()?.number
-                                onPlay(season, episodeNumber)
+                // PHASE 3 (Part D): the Play button + the Download action.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Big Play button — white fill + dark ink (the web primary).
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable {
+                                if (item.seasonsData.isEmpty()) {
+                                    onPlay(null, null)
+                                } else {
+                                    val season = selectedSeason ?: item.seasonsData.first().number
+                                    val episodeNumber = item.seasonsData
+                                        .firstOrNull { it.number == season }
+                                        ?.episodes?.firstOrNull()?.number
+                                    onPlay(season, episodeNumber)
+                                }
                             }
-                        }
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("▶  Play", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("▶  Play", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onDownloadClick)
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Download,
+                            contentDescription = "Download",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }

@@ -190,6 +190,11 @@ export const RATE_LIMIT_RULES = {
   // SEPARATE bucket (additive-only convention) so the native app can never
   // lock out the web downloader panels.
   androidStreams: { limit: 10, windowMs: 60_000 },
+  // ANDROID PHASE 3 — native app embed fallback (GET /api/android/embeds).
+  // Cheap per call (one DB read + one content lookup, NO upstream fan-out),
+  // but it fires automatically when the addon candidates run out — 20/min
+  // covers retries + manual re-picks without locking out the app.
+  androidEmbeds: { limit: 20, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitBucketName = keyof typeof RATE_LIMIT_RULES;

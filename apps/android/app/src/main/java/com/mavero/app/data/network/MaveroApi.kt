@@ -2,6 +2,9 @@ package com.mavero.app.data.network
 
 import com.mavero.app.data.network.dto.ContentListResponse
 import com.mavero.app.data.network.dto.ContentResponse
+import com.mavero.app.data.network.dto.EmbedsResponse
+import com.mavero.app.data.network.dto.OneClickResolveResponse
+import com.mavero.app.data.network.dto.OneClickResponse
 import com.mavero.app.data.network.dto.SearchResponse
 import com.mavero.app.data.network.dto.StreamsResponse
 import com.mavero.app.data.network.dto.SyncOkDto
@@ -93,4 +96,45 @@ interface MaveroApi {
      */
     @GET("api/account/sync")
     suspend fun pullSync(): SyncResponseDto
+
+    // ------------------------------------------------------------------
+    // ANDROID PHASE 3 — embed fallback (Part A) + One Click (Part D).
+    // ------------------------------------------------------------------
+
+    /**
+     * GET /api/android/embeds — the Mavero-managed EMBED sources for one
+     * title, URLs already built server-side (templates never leave the
+     * server). `season`/`episode` are REQUIRED for series/anime and ABSENT
+     * for movies — the same validation contract as [streams].
+     */
+    @GET("api/android/embeds")
+    suspend fun embeds(
+        @Query("type") type: String,
+        @Query("tmdbId") tmdbId: String,
+        @Query("season") season: Int? = null,
+        @Query("episode") episode: Int? = null,
+    ): EmbedsResponse
+
+    /**
+     * GET /api/downloader/oneclick — One Click download cards. The WEB type
+     * vocabulary is "movie" | "tv" (NOT the app's "series"); season+episode
+     * are both required together for tv and forbidden for movie. A disabled
+     * One Click provider answers 404 (surfaced via Response so the caller
+     * can distinguish it from a scrape failure).
+     */
+    @GET("api/downloader/oneclick")
+    suspend fun oneClick(
+        @Query("tmdb") tmdb: String,
+        @Query("type") type: String,
+        @Query("season") season: Int? = null,
+        @Query("episode") episode: Int? = null,
+    ): Response<OneClickResponse>
+
+    /**
+     * GET /api/downloader/oneclick/resolve — turns a card's "/get?t=…" href
+     * into the DIRECT file URL (server reads one byte of the upstream
+     * redirect). 502 { ok:false, reason } on failure — surfaced via Response.
+     */
+    @GET("api/downloader/oneclick/resolve")
+    suspend fun resolveOneClick(@Query("href") href: String): Response<OneClickResolveResponse>
 }

@@ -66,6 +66,7 @@ import androidx.media3.common.C
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.mavero.app.data.network.dto.AddonSummaryDto
+import com.mavero.app.data.network.dto.EmbedDto
 import com.mavero.app.data.network.dto.StreamDto
 import com.mavero.app.ui.theme.OutlineVariant
 import com.mavero.app.ui.theme.Surface
@@ -88,7 +89,16 @@ import java.util.Locale
  *      Auto-hides after ~3s of no interaction; a tap on the video toggles.
  *  B3  the Source sheet keeps the EXACT Phase 1 UX (left addons, right
  *      quality tabs + streams), laid out cleanly; all sheets use the theme
- *      tokens with WHITE selected states (no orange anywhere).
+ *      tokens with WHITE selected states (no orange anywhere). PHASE 3: a
+ *      second "Embeds" section lists the Mavero embeds — picking one switches
+ *      the player to embed mode with that embed.
+ *  PHASE 3 (Part B): when every addon candidate fails, the player falls back
+ *      to the embeds (WebView) automatically — per-embed failures walk the
+ *      list; when every embed fails too, the honest "No playable source"
+ *      state appears.
+ *  PHASE 3 (Part C): an Up Next card (episode label + ~10s countdown, Play
+ *      now / Cancel) arms within ~30s of the end and switches THIS screen to
+ *      the next episode (ViewModel state update, not a route re-create).
  */
 @Composable
 fun PlayerScreen(
@@ -113,6 +123,11 @@ fun PlayerScreen(
     val loadError by viewModel.loadError.collectAsStateWithLifecycle()
     val noPlayableSource by viewModel.noPlayableSource.collectAsStateWithLifecycle()
     val detail by viewModel.detail.collectAsStateWithLifecycle()
+
+    // PHASE 3 — embed fallback + Up Next.
+    val activeEmbed by viewModel.activeEmbed.collectAsStateWithLifecycle()
+    val embedLoading by viewModel.embedLoading.collectAsStateWithLifecycle()
+    val upNext by viewModel.upNext.collectAsStateWithLifecycle()
 
     var controlsVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(PlayerSheet.NONE) }
@@ -169,6 +184,7 @@ fun PlayerScreen(
         )
 
         // States -------------------------------------------------------
+        val currentEmbed = activeEmbed
         when {
             loadingStreams -> CenterOverlay {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
@@ -186,9 +202,39 @@ fun PlayerScreen(
                     onOtherSource = { activeSheet = PlayerSheet.SOURCE },
                 )
             }
+            // PHASE 3 (Part B): fetching the Mavero embeds for the fallback.
+            embedLoading -> CenterOverlay {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Loading embeds…",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            // PHASE 3 (Part B): the WebView embed player — same route, black
+            // surface, its own top bar below, no bottom nav (Phase 2 route).
+            currentEmbed != null -> {
+                EmbedWebView(
+                    embed = currentEmbed,
+                    onFailed = { viewModel.reportEmbedFailed() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                EmbedTopBar(
+                    title = detail?.title ?: "Mavero",
+                    embedName = currentEmbed.name,
+                    onBack = {
+                        viewModel.stopPlayback()
+                        onBack()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(),
+                )
+            }
             noPlayableSource -> CenterOverlay {
                 ErrorPanel(
-                    message = "No playable source. Every direct source failed on this device.",
+                    message = "No playable source. Every direct source and embed failed on this device.",
                     onRetry = { viewModel.retryStreams(); userActivity() },
                     onOtherSource = { activeSheet = PlayerSheet.SOURCE },
                 )
@@ -320,6 +366,23 @@ fun PlayerScreen(
                 }
             }
         }
+
+        // PHASE 3 (Part C) — the Up Next card sits ABOVE everything (it is a
+        // playback state, not chrome): it shows even while the controls are
+        // hidden, and only during ExoPlayer playback (never embed mode).
+        if (currentEmbed == null) {
+            upNext?.let { state ->
+                UpNextCard(
+                    state = state,
+                    onPlayNow = { viewModel.upNextPlayNow() },
+                    onCancel = { viewModel.cancelUpNext() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                )
+            }
+        }
     }
 }
 
@@ -354,6 +417,103 @@ private fun ErrorPanel(message: String, onRetry: () -> Unit, onOtherSource: () -
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SheetButton(label = "Try again", onClick = onRetry)
             SheetButton(label = "Try another source", onClick = onOtherSource)
+        }
+    }
+}
+
+/**
+ * PHASE 3 (Part B) — the embed mode's top bar: back · content title · the
+ * current embed's name muted below (same bar shape as the ExoPlayer overlay,
+ * but persistent — the WebView has no controls to bring it back).
+ */
+@Composable
+private fun EmbedTopBar(title: String, embedName: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.55f))
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.primary)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (embedName.isNotBlank()) {
+                Text(
+                    text = embedName,
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * PHASE 3 (Part C) — the Up Next binge card: episode label + ~10s countdown
+ * with Play now / Cancel. Theme tokens (surface sheet look, white actions).
+ */
+@Composable
+private fun UpNextCard(
+    state: PlayerViewModel.UpNextState,
+    onPlayNow: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface)
+            .border(1.dp, OutlineVariant, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+    ) {
+        Text(
+            text = "Next episode in ${state.countdownSeconds}s",
+            color = TextMuted,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = state.next.label,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Play now",
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable(onClick = onPlayNow)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            )
+            Text(
+                text = "Cancel",
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                    .clickable(onClick = onCancel)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            )
         }
     }
 }
@@ -562,6 +722,9 @@ private fun SourceSheet(
     val addons by viewModel.addons.collectAsStateWithLifecycle()
     val candidates by viewModel.candidates.collectAsStateWithLifecycle()
     val currentStream by viewModel.currentStream.collectAsStateWithLifecycle()
+    // PHASE 3 (Part B1) — the "Embeds" section at the bottom.
+    val embeds by viewModel.embeds.collectAsStateWithLifecycle()
+    val activeEmbed by viewModel.activeEmbed.collectAsStateWithLifecycle()
 
     var selectedAddon by remember(addons) { mutableStateOf(addons.firstOrNull()) }
     val addonStreams = candidates.filter { it.addonId == selectedAddon?.id }
@@ -574,53 +737,89 @@ private fun SourceSheet(
     val shownStreams = if (selectedQuality == null) addonStreams else addonStreams.filter { it.quality == selectedQuality }
 
     SheetScaffold(title = "Source", onDismiss = onDismiss) {
-        Row(Modifier.fillMaxWidth().height(340.dp)) {
-            // Left column: fixed ~120dp, addon chips with counts.
-            LazyColumn(
-                modifier = Modifier.width(120.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(addons, key = { it.id }) { addon: AddonSummaryDto ->
-                    AddonChip(
-                        text = "${addon.name} (${addon.count})",
-                        selected = addon.id == selectedAddon?.id,
-                        onSelect = {
-                            selectedAddon = addon
-                            selectedQuality = null
-                        },
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            // Right side: quality tabs (horizontally scrollable, never wrap) + stream rows.
-            Column(Modifier.weight(1f)) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        SheetChip(label = "Auto", highlighted = selectedQuality == null, onClick = { selectedQuality = null })
-                    }
-                    items(addonQualities.drop(1), key = { it }) { quality ->
-                        SheetChip(
-                            label = quality,
-                            highlighted = quality == selectedQuality,
-                            onClick = { selectedQuality = quality },
+        Column(Modifier.fillMaxWidth().height(if (embeds.isEmpty()) 340.dp else 470.dp)) {
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                // Left column: fixed ~120dp, addon chips with counts.
+                LazyColumn(
+                    modifier = Modifier.width(120.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(addons, key = { it.id }) { addon: AddonSummaryDto ->
+                        AddonChip(
+                            text = "${addon.name} (${addon.count})",
+                            selected = addon.id == selectedAddon?.id,
+                            onSelect = {
+                                selectedAddon = addon
+                                selectedQuality = null
+                            },
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.width(12.dp))
+                // Right side: quality tabs (horizontally scrollable, never wrap) + stream rows.
+                Column(Modifier.weight(1f)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            SheetChip(label = "Auto", highlighted = selectedQuality == null, onClick = { selectedQuality = null })
+                        }
+                        items(addonQualities.drop(1), key = { it }) { quality ->
+                            SheetChip(
+                                label = quality,
+                                highlighted = quality == selectedQuality,
+                                onClick = { selectedQuality = quality },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(shownStreams, key = { it.id }) { stream: StreamDto ->
+                            SheetRow(
+                                text = stream.title,
+                                selected = stream.id == currentStream?.id,
+                                subText = listOfNotNull(
+                                    stream.audio.firstOrNull()?.replaceFirstChar { it.uppercase(Locale.ROOT) },
+                                    stream.sizeBytes?.let { formatSize(it) },
+                                ).joinToString(" · "),
+                                onSelect = {
+                                    viewModel.playStream(stream)
+                                    onPicked()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // PHASE 3 (Part B1) — the second section: the Mavero embeds, in
+            // server order. Picking one switches the player to embed mode.
+            if (embeds.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Embeds",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Spacer(Modifier.height(6.dp))
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth().height(120.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(shownStreams, key = { it.id }) { stream: StreamDto ->
+                    items(embeds, key = { it.id }) { embed: EmbedDto ->
                         SheetRow(
-                            text = stream.title,
-                            selected = stream.id == currentStream?.id,
+                            text = embed.name,
+                            selected = embed.id == activeEmbed?.id,
                             subText = listOfNotNull(
-                                stream.audio.firstOrNull()?.replaceFirstChar { it.uppercase(Locale.ROOT) },
-                                stream.sizeBytes?.let { formatSize(it) },
-                            ).joinToString(" · "),
+                                when (embed.badge) {
+                                    "ad-free" -> "ad-free"
+                                    "ads" -> "contains ads"
+                                    else -> null
+                                },
+                            ).joinToString(" · ").takeIf { it.isNotBlank() },
                             onSelect = {
-                                viewModel.playStream(stream)
+                                viewModel.playEmbed(embed)
                                 onPicked()
                             },
                         )
