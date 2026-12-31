@@ -6,6 +6,8 @@ import com.mavero.app.data.cache.CatalogCache
 import com.mavero.app.data.network.MaveroApi
 import com.mavero.app.data.network.dto.ApiErrorDto
 import com.mavero.app.data.network.dto.ContentListResponse
+import com.mavero.app.data.network.dto.DiscoverBatchResponse
+import com.mavero.app.data.network.dto.DiscoverFilterResponse
 import com.mavero.app.data.network.dto.EmbedDto
 import com.mavero.app.data.network.dto.MediaItemDto
 import com.mavero.app.data.network.dto.MediaListItemDto
@@ -16,6 +18,8 @@ import com.mavero.app.data.network.dto.SeasonDto
 import com.mavero.app.data.network.dto.StreamDto
 import com.mavero.app.data.network.dto.StreamsResponse
 import com.mavero.app.data.network.dto.UpcomingResponse
+import com.mavero.app.data.network.dto.VibeRequestDto
+import com.mavero.app.data.network.dto.VibeResponse
 import com.mavero.app.di.ApplicationScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -192,22 +196,140 @@ class ContentRepository @Inject constructor(
         catalogCache.peek("upcoming/p1", UpcomingResponse.serializer())
 
     // ------------------------------------------------------------------
+    // DISCOVER REBUILD (page 1 of the page-by-page polish) — Discover V2.
+    // ------------------------------------------------------------------
+
+    /**
+     * GET /api/discover/batch?language=all&sections=… — the 10-rail page is
+     * built from ONE batch request (theatre + new-ott — the only two batch
+     * sections the rebuilt page uses) plus the curated collection rails
+     * ([collectionRail]). WRITE-THROUGH cached (memory + DataStore, 20 min
+     * display TTL) so a re-open paints instantly and refreshes behind it.
+     */
+    suspend fun discoverBatch(sections: List<String>): Result<DiscoverBatchResponse> = runCatching {
+        val key = "discover/batch/${sections.filter { it.isNotBlank() }.sorted().joinToString(",")}"
+        val response = timed(key) {
+            api.discoverBatch(language = "all", sections = sections.joinToString(","))
+        }
+        if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
+        catalogCache.put(key, response, DiscoverBatchResponse.serializer())
+        response
+    }
+
+    /** The cached batch for the instant paint (null = never fetched). */
+    suspend fun discoverBatchCache(sections: List<String>): DiscoverBatchResponse? =
+        catalogCache.peek(
+            "discover/batch/${sections.filter { it.isNotBlank() }.sorted().joinToString(",")}",
+            DiscoverBatchResponse.serializer(),
+        )
+
+    /**
+     * GET /api/discover/filter?collection=<id>&rail=1 — one curated
+     * collection rail (page 1, rail-sized slice through the SAME filter
+     * pipeline the web uses — never a second TMDB path). WRITE-THROUGH
+     * cached under the collection id.
+     */
+    suspend fun collectionRail(collectionId: String): Result<List<MediaListItemDto>> = runCatching {
+        val response = timed("discover/coll/$collectionId") {
+            api.discoverFilter(collection = collectionId, rail = 1, page = 1)
+        }
+        if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
+        catalogCache.putList("discover/coll/$collectionId", response.items, MediaListItemDto.serializer())
+        response.items
+    }
+
+    /** The cached collection rail for the instant paint. */
+    suspend fun collectionRailCache(collectionId: String): List<MediaListItemDto>? =
+        catalogCache.peekList("discover/coll/$collectionId", MediaListItemDto.serializer())
+
+    /**
+     * GET /api/discover/filter?<query> — the paged multi-filter grid ("View
+     * all", the filter sheet, the vibe results). Paged by the caller
+     * ("Load more"); page 1 of each query is cached MEMORY-ONLY so the
+     * back-nav re-paint is instant without filling the DataStore.
+     */
+    suspend fun discoverGrid(query: DiscoverGridQuery, page: Int = 1): Result<DiscoverFilterResponse> = runCatching {
+        val key = "discover/grid/${query.toApiQuery(1).hashCode()}/p$page"
+        val response = timed(key) {
+            api.discoverFilter(
+                type = query.type,
+                genres = query.genres.takeIf { it.isNotEmpty() }?.joinToString(","),
+                excludeGenres = query.excludeGenres.takeIf { it.isNotEmpty() }?.joinToString(","),
+                keywords = query.keywords.takeIf { it.isNotEmpty() }?.joinToString(","),
+                excludeKeywords = query.excludeKeywords.takeIf { it.isNotEmpty() }?.joinToString(","),
+                yearFrom = query.yearFrom,
+                yearTo = query.yearTo,
+                minRating = query.minRating,
+                minVotes = query.minVotes,
+                maxVotes = query.maxVotes,
+                runtimeMax = query.runtimeMax,
+                language = query.language,
+                sort = query.sort.takeIf { it != DiscoverGridQuery.SORT_POPULARITY },
+                collection = query.collection,
+                mood = query.mood,
+                page = page,
+            )
+        }
+        if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
+        if (page == 1 && !query.isEmptyForGrid) {
+            catalogCache.put(key, response, DiscoverFilterResponse.serializer(), persistToDisk = false)
+        }
+        response
+    }
+
+    /** The cached grid page 1 for an identical RECENT query. */
+    suspend fun discoverGridCache(query: DiscoverGridQuery): DiscoverFilterResponse? {
+        if (query.isEmptyForGrid) return null
+        val key = "discover/grid/${query.toApiQuery(1).hashCode()}/p1"
+        if (catalogCache.isStale(key, CatalogCache.SEARCH_TTL_MS)) return null
+        return catalogCache.peekMemory(key)
+    }
+
+    /**
+     * GET /api/discover/rail?section=<id>&page=N — "View all" for the two
+     * batch rails (theatre / new-ott): the SAME closed-union section paged
+     * through the rail endpoint (the filter endpoint has no representation
+     * for these two — no invented bundle). Reuses the ContentList DTO.
+     */
+    suspend fun discoverRailPage(section: String, page: Int): Result<com.mavero.app.data.network.dto.ContentListResponse> = runCatching {
+        val key = "discover/rail/$section/p$page"
+        val response = timed(key) { api.discoverRail(section = section, language = "all", page = page) }
+        if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
+        if (page == 1) {
+            catalogCache.put(key, response, com.mavero.app.data.network.dto.ContentListResponse.serializer(), persistToDisk = false)
+        }
+        response
+    }
+
+    /**
+     * POST /api/discover/vibe { phrase } — the AI Ask resolver. Never a 500
+     * by contract (LLM failure → offline parser; `filter` null → nothing
+     * matched). No cache layer on the app side — the phrase is the request.
+     */
+    suspend fun vibe(phrase: String): Result<VibeResponse> = runCatching {
+        val response = timed("discover/vibe") { api.discoverVibe(VibeRequestDto(phrase = phrase)) }
+        if (!response.ok) error(response.error?.message ?: "Ask failed — try again.")
+        response
+    }
+
+    // ------------------------------------------------------------------
     // Embed fallback + One Click
     // ------------------------------------------------------------------
 
     /**
      * R5.2 — the APP-START WARM-UP: called once AFTER the first screen is
-     * drawn (never before), it fetches Upcoming page 1 + Discover page 1 for
-     * the default type through the SAME write-through calls above, so the
-     * first tab switch paints instantly. Streams/player data is NEVER
-     * prefetched. Every failure is swallowed — a warm-up is invisible.
+     * drawn (never before), it fetches Upcoming page 1 + the Discover batch
+     * (theatre + new-ott — the hero + the first two rails) through the SAME
+     * write-through calls above, so the first tab switch paints instantly.
+     * Streams/player data is NEVER prefetched. Every failure is swallowed —
+     * a warm-up is invisible.
      */
     fun warmUpCaches() {
         appScope.launch {
             runCatching { upcoming(page = 1, cursor = null) }
         }
         appScope.launch {
-            runCatching { discover(type = DEFAULT_DISCOVER_TYPE, page = 1) }
+            runCatching { discoverBatch(DISCOVER_BATCH_SECTIONS) }
         }
     }
 
@@ -329,8 +451,14 @@ class ContentRepository @Inject constructor(
             isLenient = true
         }
 
-        /** The default Discover tab type — what the app-start warm-up fetches. */
-        private const val DEFAULT_DISCOVER_TYPE = "movie"
+        /**
+         * The REAL batch section ids the rebuilt Discover page consumes (the
+         * taxonomy has no curated "theatre" collection — "Running in Theatre"
+         * maps to the batch section `theatre` = TMDB now-playing, "New on
+         * OTT" to `new-ott`; the eight curated subgenre rails are collections
+         * that ride /api/discover/filter?collection=<id>&rail=1).
+         */
+        val DISCOVER_BATCH_SECTIONS = listOf("theatre", "new-ott")
     }
 
     /**

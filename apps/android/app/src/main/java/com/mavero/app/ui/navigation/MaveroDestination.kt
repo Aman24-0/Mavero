@@ -33,6 +33,8 @@ enum class MaveroDestination(
     Settings("settings", "Settings", Icons.Outlined.Settings, true),
     Detail("detail/{type}/{tmdbId}", "Detail", Icons.Outlined.Info, false),
     Player("player/{type}/{tmdbId}?season={season}&episode={episode}", "Player", Icons.Outlined.PlayCircle, false),
+    /** DISCOVER REBUILD — the multi-filter grid ("View all" / sheet / type chips). */
+    DiscoverFilterGrid("discover/filter/{params}", "Discover filter", Icons.Outlined.Explore, false),
     SignIn("signin", "Sign in", Icons.Outlined.Settings, false),
     ;
 

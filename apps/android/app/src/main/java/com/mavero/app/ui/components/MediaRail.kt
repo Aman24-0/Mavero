@@ -64,6 +64,12 @@ data class MediaCardData(
     /** Wide image, used by hero surfaces; falls back to [posterUrl]. */
     val backdropUrl: String = "",
     val meta: String?,
+    /**
+     * DISCOVER REBUILD — the "2014 · Feature length" / "2021 · Series" line
+     * under the collection cards (null on payloads that never built it —
+     * every other screen keeps rendering [meta]).
+     */
+    val tagMeta: String? = null,
     /** Navigation identity: the detail route type ("movie" | "series" | "anime"). */
     val type: String,
     /** Navigation identity: the numeric TMDB id. */

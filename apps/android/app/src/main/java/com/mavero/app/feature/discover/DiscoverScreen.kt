@@ -1,86 +1,85 @@
 package com.mavero.app.feature.discover
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mavero.app.data.content.DiscoverGridQuery
 import com.mavero.app.ui.components.EmptyState
 import com.mavero.app.ui.components.ErrorState
-import com.mavero.app.ui.components.MaveroImage
-import com.mavero.app.ui.components.MediaCardData
-import com.mavero.app.ui.components.MediaRail
-import com.mavero.app.ui.components.MaveroChip
-import com.mavero.app.ui.components.ScreenScaffold
-import com.mavero.app.ui.components.SkeletonRail
 import com.mavero.app.ui.theme.Spacing
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * R3.2 (POLISH) — the REAL Discover screen, rebuilt like the web home:
+ * DISCOVER REBUILD (page 1 of the page-by-page polish) — the approved mockup
+ * layout, top → bottom inside the bottom-nav scaffold:
  *
- *  - HERO CAROUSEL: the top 3–5 discover items, swipeable (HorizontalPager),
- *    auto-advancing every ~6 s (paused while the user is dragging), with a
- *    dots indicator; each page is backdrop + gradient + title + short meta
- *    + Play / Details;
- *  - RAILS below (MediaRail + SectionHeader): "Popular now" (page 1 beyond
- *    the hero), "More to explore" (page 2), "Discover more" (page 3) —
- *    honest labels over REAL endpoint pages only;
- *  - type chips (Movies · TV Shows · Anime) on top, white selected state;
- *  - skeleton shimmer while loading; error + retry; empty state.
+ *  1. HEADER (sticky, glass gradient) — MAVERO mark + wordmark, bell button;
+ *  2. HERO carousel — full-bleed ~58 % of the screen, buttons INSIDE the
+ *     slide at its bottom, dots under the badges, ~5 s auto-advance;
+ *  3. CONTINUE WATCHING rail (only when there are progress records) — 16:9
+ *     cards with the time-left badge + thin white progress bar;
+ *  4. AI ASK row + filter row (filter sheet + type chips);
+ *  5. the 10 RAILS in the owner's exact order (eyebrow + title + View all);
+ *  6. FLOATING actions above the dock — Surprise me + scroll-to-top;
+ *  7. the bottom dock itself lives in MaveroNavHost (iPhone-style pill).
  *
- * Tap a card → detail/{type}/{tmdbId} (numeric id — R1 fix). Every control
- * is clickable → D-pad focusable.
+ * Data: ONE /api/discover/batch + EIGHT collection rails (rail=1) — all
+ * cached through the CatalogCache (SWR), skeletons while loading, empty rails
+ * hidden, pull-to-refresh re-runs the flow.
  */
 @Composable
 fun DiscoverScreen(
     onTitleClick: (type: String, tmdbId: String) -> Unit,
-    onPlayClick: (type: String, tmdbId: String) -> Unit,
+    onPlayMovie: (type: String, tmdbId: String) -> Unit,
+    onPlayEpisode: (type: String, tmdbId: String, season: Int, episode: Int) -> Unit,
+    onOpenFilterGrid: (encodedQuery: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DiscoverViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val type by viewModel.type.collectAsStateWithLifecycle()
+    val sheet by viewModel.sheet.collectAsStateWithLifecycle()
+    var sheetOpen by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
-    ScreenScaffold(title = "Discover", modifier = modifier) {
+    // R6 — the LOCAL continue-watching rail refreshes when the screen resumes
+    // (returning from the player changed the progress records).
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.onScreenResumed()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // Spec §2: the hero is ~58 % of the screen height (full-bleed).
+        val heroHeight = maxHeight * 0.58f
+
         when (val current = state) {
-            is DiscoverViewModel.DiscoverState.Loading -> SkeletonDiscover()
-            is DiscoverViewModel.DiscoverState.Error -> ErrorState("Could not load the catalog.", onRetry = viewModel::load)
+            is DiscoverViewModel.DiscoverState.Loading -> SkeletonDiscover(heroHeight)
+            is DiscoverViewModel.DiscoverState.Error -> ErrorState("Could not load Discover.", onRetry = viewModel::load)
             is DiscoverViewModel.DiscoverState.Loaded -> {
                 // R6.2 — pull-to-refresh: the cached copy stays on screen while
                 // the network refresh runs (stale-while-revalidate, R5.1).
@@ -89,15 +88,52 @@ fun DiscoverScreen(
                     onRefresh = viewModel::refresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    DiscoverLoadedBody(
-                        current = current,
-                        type = type,
-                        onSelectType = viewModel::selectType,
-                        onPlayClick = onPlayClick,
-                        onTitleClick = onTitleClick,
-                    )
+                    Box(Modifier.fillMaxSize()) {
+                        DiscoverLoadedBody(
+                            current = current,
+                            heroHeight = heroHeight,
+                            listState = listState,
+                            onTitleClick = onTitleClick,
+                            onPlayMovie = onPlayMovie,
+                            onPlayEpisode = onPlayEpisode,
+                            onOpenFilterGrid = onOpenFilterGrid,
+                            onOpenSheet = { sheetOpen = true },
+                            onAsk = viewModel::askAi,
+                            onClearVibe = viewModel::clearVibe,
+                            typeChipSelect = { type ->
+                                viewModel.typeChipQuery(type)?.let { onOpenFilterGrid(it.encode()) }
+                            },
+                            sheetState = sheet,
+                        )
+
+                        // Sticky glass header — floats OVER the hero.
+                        DiscoverHeader()
+
+                        // Floating actions above the dock (spec §6).
+                        DiscoverFloatingActions(
+                            showScrollTop = listState.firstVisibleItemIndex >= 2,
+                            onSurpriseMe = {
+                                viewModel.surpriseMe()?.let { onTitleClick(it.type, it.tmdbId) }
+                            },
+                            onScrollTop = {
+                                scope.launch { listState.animateScrollToItem(0) }
+                            },
+                        )
+                    }
                 }
             }
+        }
+
+        if (sheetOpen) {
+            DiscoverFilterSheet(
+                sheet = sheet,
+                onUpdate = viewModel::updateSheet,
+                onApply = {
+                    sheetOpen = false
+                    viewModel.applySheet()?.let { onOpenFilterGrid(it.encode()) }
+                },
+                onDismiss = { sheetOpen = false },
+            )
         }
     }
 }
@@ -105,43 +141,102 @@ fun DiscoverScreen(
 @Composable
 private fun DiscoverLoadedBody(
     current: DiscoverViewModel.DiscoverState.Loaded,
-    type: String,
-    onSelectType: (String) -> Unit,
-    onPlayClick: (type: String, tmdbId: String) -> Unit,
+    heroHeight: Dp,
+    listState: LazyListState,
     onTitleClick: (type: String, tmdbId: String) -> Unit,
+    onPlayMovie: (type: String, tmdbId: String) -> Unit,
+    onPlayEpisode: (type: String, tmdbId: String, season: Int, episode: Int) -> Unit,
+    onOpenFilterGrid: (encodedQuery: String) -> Unit,
+    onOpenSheet: () -> Unit,
+    onAsk: (String) -> Unit,
+    onClearVibe: () -> Unit,
+    typeChipSelect: (String?) -> Unit,
+    sheetState: DiscoverViewModel.FilterSheet,
 ) {
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            // Type chips — single line, white selected state.
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-            ) {
-                MaveroChip(label = "Movies", selected = type == "movie", onClick = { onSelectType("movie") })
-                MaveroChip(label = "TV Shows", selected = type == "series", onClick = { onSelectType("series") })
-                MaveroChip(label = "Anime", selected = type == "anime", onClick = { onSelectType("anime") })
-            }
-            Spacer(Modifier.height(Spacing.md))
-        }
-
-        // Hero carousel (3–5 items).
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        // 2 — the hero carousel (full-bleed; the header floats over it).
         if (current.hero.isNotEmpty()) {
             item(key = "hero") {
                 DiscoverHeroCarousel(
                     hero = current.hero,
-                    onPlay = { onPlayClick(it.type, it.tmdbId) },
-                    onDetails = { onTitleClick(it.type, it.tmdbId) },
+                    heroHeight = heroHeight,
+                    onPlay = { slide ->
+                        // Spec §2 — Play: movie → player; series → player S1E1.
+                        if (slide.card.type == "movie") {
+                            onPlayMovie(slide.card.type, slide.card.tmdbId)
+                        } else {
+                            onPlayEpisode(slide.card.type, slide.card.tmdbId, 1, 1)
+                        }
+                    },
+                    onDetails = { slide -> onTitleClick(slide.card.type, slide.card.tmdbId) },
                 )
-                Spacer(Modifier.height(Spacing.sm))
             }
         }
 
+        // 3 — Continue Watching (only when there are progress records).
+        if (current.continueWatching.isNotEmpty()) {
+            item(key = "continue") {
+                Spacer(Modifier.height(Spacing.lg))
+                ContinueWatchingRail(
+                    cards = current.continueWatching,
+                    onResume = { card ->
+                        if (card.season != null && card.episode != null) {
+                            onPlayEpisode(card.type, card.tmdbId, card.season, card.episode)
+                        } else {
+                            onPlayMovie(card.type, card.tmdbId)
+                        }
+                    },
+                )
+            }
+        } else {
+            item(key = "continue-gap") { Spacer(Modifier.height(Spacing.lg)) }
+        }
+
+        // 4 — AI Ask row + filter row.
+        item(key = "ask-row") { AskAiRow(onAsk = onAsk) }
+        item(key = "filter-row") {
+            Spacer(Modifier.height(Spacing.sm))
+            FilterRow(
+                activeFilterCount = sheetState.activeCount,
+                selectedType = sheetState.type,
+                onOpenSheet = onOpenSheet,
+                onTypeSelect = typeChipSelect,
+            )
+            Spacer(Modifier.height(Spacing.md))
+        }
+
+        // The AI Ask result rail (when a vibe session is active).
+        current.vibe?.let { vibe ->
+            item(key = "vibe") {
+                VibeRailBlock(
+                    vibe = vibe,
+                    onTitleClick = { onTitleClick(it.type, it.tmdbId) },
+                    onClear = onClearVibe,
+                )
+            }
+        }
+
+        // 5 — the 10 rails, in the owner's exact order (empty rails hidden).
         current.rails.forEach { rail ->
-            item(key = rail.title) {
-                MediaRail(
-                    title = rail.title,
-                    items = rail.items,
-                    onItemClick = { onTitleClick(it.type, it.tmdbId) },
+            item(key = rail.id) {
+                DiscoverCollectionRail(
+                    rail = rail,
+                    onTitleClick = { onTitleClick(it.type, it.tmdbId) },
+                    onPlayClick = { card ->
+                        if (card.type == "movie") {
+                            onPlayMovie(card.type, card.tmdbId)
+                        } else {
+                            onPlayEpisode(card.type, card.tmdbId, 1, 1)
+                        }
+                    },
+                    onViewAll = {
+                        val query = when {
+                            rail.isCollection -> DiscoverGridQuery(collection = rail.id)
+                            rail.isSection -> DiscoverGridQuery(section = rail.id)
+                            else -> null
+                        }
+                        query?.let { onOpenFilterGrid(it.encode()) }
+                    },
                 )
             }
         }
@@ -151,164 +246,4 @@ private fun DiscoverLoadedBody(
         }
         item { Spacer(Modifier.height(Spacing.xl)) }
     }
-}
-
-/** Skeleton loading state: chip row + two shimmer rails. */
-@Composable
-private fun SkeletonDiscover() {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        ) {
-            com.mavero.app.ui.components.ShimmerBox(modifier = Modifier.width(72.dp).height(34.dp), cornerRadius = 10.dp)
-            com.mavero.app.ui.components.ShimmerBox(modifier = Modifier.width(84.dp).height(34.dp), cornerRadius = 10.dp)
-            com.mavero.app.ui.components.ShimmerBox(modifier = Modifier.width(64.dp).height(34.dp), cornerRadius = 10.dp)
-        }
-        com.mavero.app.ui.components.ShimmerBox(
-            modifier = Modifier
-                .padding(horizontal = Spacing.lg)
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f),
-            cornerRadius = 0.dp,
-        )
-        Spacer(Modifier.height(Spacing.xl))
-        SkeletonRail()
-        SkeletonRail()
-    }
-}
-
-/**
- * The hero carousel — swipeable pages + dots + ~6 s auto-advance that pauses
- * while the user drags.
- */
-@Composable
-private fun DiscoverHeroCarousel(
-    hero: List<MediaCardData>,
-    onPlay: (MediaCardData) -> Unit,
-    onDetails: (MediaCardData) -> Unit,
-) {
-    val pagerState = rememberPagerState(pageCount = { hero.size })
-    val scope = rememberCoroutineScope()
-
-    // Auto-advance every ~6 s — paused whenever the pager is scrolled by the
-    // user (drag) or a page animation is running; restarts when it settles.
-    LaunchedEffect(pagerState, hero.size) {
-        snapshotFlow { pagerState.isScrollInProgress }
-            .collectLatest { dragging ->
-                if (!dragging) {
-                    delay(6_000)
-                    if (hero.isNotEmpty()) {
-                        val next = (pagerState.currentPage + 1) % hero.size
-                        pagerState.animateScrollToPage(next)
-                    }
-                }
-            }
-    }
-
-    Column {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxWidth(),
-        ) { page ->
-            val item = hero[page]
-            DiscoverHero(hero = item, onPlay = { onPlay(item) }, onDetails = { onDetails(item) })
-        }
-        // Dots indicator.
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Spacing.sm, bottom = Spacing.xs),
-        ) {
-            repeat(hero.size) { index ->
-                val selected = pagerState.currentPage == index
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(width = if (selected) 16.dp else 6.dp, height = 6.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White else Color.White.copy(alpha = 0.35f))
-                        .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DiscoverHero(
-    hero: MediaCardData,
-    onPlay: () -> Unit,
-    onDetails: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        val imageUrl = hero.backdropUrl.ifBlank { hero.posterUrl }
-        // R6.3 — shimmer while the backdrop loads, neutral fallback on error.
-        MaveroImage(
-            url = imageUrl,
-            contentDescription = hero.title,
-            modifier = Modifier.fillMaxSize(),
-        )
-        // Bottom scrim + title + short meta + actions (web hero treatment).
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))),
-                )
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        ) {
-            Text(
-                text = hero.title,
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            hero.meta?.let {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = it,
-                    color = Color.White.copy(alpha = 0.75f),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(Spacing.sm))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HeroButton(label = "Play", filled = true, onClick = onPlay)
-                HeroButton(label = "Details", filled = false, onClick = onDetails)
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroButton(label: String, filled: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = if (filled) MaterialTheme.colorScheme.onPrimary else Color.White,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (filled) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.55f))
-            .then(
-                if (filled) {
-                    Modifier
-                } else {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                }
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 9.dp),
-    )
 }

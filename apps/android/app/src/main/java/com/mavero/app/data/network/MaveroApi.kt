@@ -2,6 +2,8 @@ package com.mavero.app.data.network
 
 import com.mavero.app.data.network.dto.ContentListResponse
 import com.mavero.app.data.network.dto.ContentResponse
+import com.mavero.app.data.network.dto.DiscoverBatchResponse
+import com.mavero.app.data.network.dto.DiscoverFilterResponse
 import com.mavero.app.data.network.dto.EmbedsResponse
 import com.mavero.app.data.network.dto.OneClickResolveResponse
 import com.mavero.app.data.network.dto.OneClickResponse
@@ -13,9 +15,12 @@ import com.mavero.app.data.network.dto.SyncOkDto
 import com.mavero.app.data.network.dto.SyncRequestDto
 import com.mavero.app.data.network.dto.SyncResponseDto
 import com.mavero.app.data.network.dto.UpcomingResponse
+import com.mavero.app.data.network.dto.VibeRequestDto
+import com.mavero.app.data.network.dto.VibeResponse
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -133,6 +138,72 @@ interface MaveroApi {
      */
     @GET("api/account/sync")
     suspend fun pullSync(): SyncResponseDto
+
+    // ------------------------------------------------------------------
+    // DISCOVER REBUILD (page 1 of the page-by-page polish) — Discover V2.
+    // ------------------------------------------------------------------
+
+    /**
+     * GET /api/discover/batch?language=all&sections=theatre,new-ott — MANY
+     * rails in ONE request (cross-rail deduped server-side). `sections` is
+     * validated against the closed section-key union (theatre / new-ott /
+     * popular-* / top-rated-* / genre-*) — unknown keys are a 400. The
+     * curated subgenre collections are NOT batch sections; they ride
+     * [discoverFilter] with collection=<id>&rail=1.
+     */
+    @GET("api/discover/batch")
+    suspend fun discoverBatch(
+        @Query("language") language: String = "all",
+        @Query("sections") sections: String? = null,
+    ): DiscoverBatchResponse
+
+    /**
+     * GET /api/discover/rail?section=<id>&page=N — ONE rail of the closed
+     * section union, paged ("View all" for the theatre / new-ott rails).
+     */
+    @GET("api/discover/rail")
+    suspend fun discoverRail(
+        @Query("section") section: String,
+        @Query("language") language: String = "all",
+        @Query("page") page: Int = 1,
+    ): ContentListResponse
+
+    /**
+     * GET /api/discover/filter — the paged Discover results behind the grid
+     * AND (with rail=1) the collection rails. Every param is validated
+     * server-side against the shared taxonomy (unknown genre id / language /
+     * sort / preset id → 400). Omitted (null) params are left out of the URL
+     * by Retrofit; `rail=1` forces page 1 + a rail-sized item cap.
+     */
+    @GET("api/discover/filter")
+    suspend fun discoverFilter(
+        @Query("type") type: String? = null,
+        @Query("genres") genres: String? = null,
+        @Query("excludeGenres") excludeGenres: String? = null,
+        @Query("keywords") keywords: String? = null,
+        @Query("excludeKeywords") excludeKeywords: String? = null,
+        @Query("yearFrom") yearFrom: Int? = null,
+        @Query("yearTo") yearTo: Int? = null,
+        @Query("minRating") minRating: Double? = null,
+        @Query("minVotes") minVotes: Int? = null,
+        @Query("maxVotes") maxVotes: Int? = null,
+        @Query("runtimeMax") runtimeMax: Int? = null,
+        @Query("language") language: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("collection") collection: String? = null,
+        @Query("mood") mood: String? = null,
+        @Query("rail") rail: Int? = null,
+        @Query("page") page: Int = 1,
+    ): DiscoverFilterResponse
+
+    /**
+     * POST /api/discover/vibe  { phrase } — the AI Ask endpoint. Turns a
+     * natural-language phrase into the SAME DiscoverFilterState the grid
+     * consumes (never a 500: LLM failures degrade to the offline parser,
+     * and `filter` is null when nothing matched).
+     */
+    @POST("api/discover/vibe")
+    suspend fun discoverVibe(@Body body: VibeRequestDto): VibeResponse
 
     // ------------------------------------------------------------------
     // ANDROID PHASE 3 — embed fallback (Part A) + One Click (Part D).

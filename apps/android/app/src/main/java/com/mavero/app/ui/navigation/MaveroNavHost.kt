@@ -7,18 +7,32 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -28,23 +42,26 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mavero.app.feature.auth.SignInScreen
 import com.mavero.app.feature.detail.DetailScreen
+import com.mavero.app.feature.discover.DiscoverFilterGridScreen
 import com.mavero.app.feature.discover.DiscoverScreen
 import com.mavero.app.feature.library.LibraryScreen
 import com.mavero.app.feature.player.PlayerScreen
 import com.mavero.app.feature.search.SearchScreen
 import com.mavero.app.feature.settings.SettingsScreen
 import com.mavero.app.feature.upcoming.UpcomingScreen
+import com.mavero.app.ui.theme.TextMuted
 
 /**
- * App scaffold: bottom bar (Discover / Search / Upcoming / Library / Settings)
- * plus the pushed Detail, Player and Sign-in routes.
+ * App scaffold: the floating dock (Discover / Search / Upcoming / Library /
+ * Settings) plus the pushed Detail, Player, Sign-in and Discover-filter-grid
+ * routes.
  *
  * ANDROID PHASE 2 wiring:
  *  - PART B1: the Player route renders OUTSIDE the bottom-nav scaffold —
  *    full-screen, edge-to-edge, no bottom bar, no app chrome. The NavHost
  *    padding is dropped for that route so the video surface owns the window.
- *  - PART C6: all five bottom-nav destinations are REAL screens now, every
- *    one navigating to detail/{type}/{tmdbId} with the payload's canonical
+ *  - PART C6: all five bottom-nav destinations are REAL screens, every one
+ *    navigating to detail/{type}/{tmdbId} with the payload's canonical
  *    identity. The Detail season/episode → Play flow is unchanged.
  *
  * R6 (POLISH):
@@ -54,8 +71,18 @@ import com.mavero.app.feature.upcoming.UpcomingScreen
  *  - DOUBLE-TAP GUARD: detail/player navigations use launchSingleTop so a
  *    double tap on a card cannot push the same screen twice.
  *
+ * DISCOVER REBUILD (page 1 of the page-by-page polish):
+ *  - the bottom bar is now the mockup's iPhone-style FLOATING DOCK: a glass
+ *    pill (translucent near-black, 1 px white-ish border, 34 dp radius,
+ *    ~68 dp tall) floating above the content — the active tab gets a white
+ *    icon + a soft white pill highlight, inactive tabs stay muted. The five
+ *    tabs and their navigation behavior are UNCHANGED;
+ *  - the Discover screen grows the hero + rails + filter flow; "View all",
+ *    the filter sheet and the type chips push discover/filter/{params} (the
+ *    multi-filter grid), animated with the same subtle push transition.
+ *
  * TV / D-pad notes:
- *  - NavigationBarItems and every interactive element on the real screens use
+ *  - dock items and every interactive element on the real screens use
  *    `clickable`/`focusable`, which makes them focusable with DPAD_CENTER
  *    activation out of the box.
  */
@@ -79,42 +106,25 @@ fun MaveroNavHost() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
-    // PART B1: the player is full-screen — no bottom nav while it is visible.
+    // PART B1: the player is full-screen — no dock while it is visible.
     val isFullScreenRoute = currentRoute == MaveroDestination.Player.route
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (!isFullScreenRoute) {
-                // PART A: dark surface, active icon+label WHITE, inactive
-                // #A7A29A — explicit tokens (no M3 pill behind the active item).
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    MaveroDestination.bottomBarDestinations.forEach { destination ->
-                        NavigationBarItem(
-                            selected = currentRoute == destination.route,
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = Color.Transparent,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                            onClick = {
-                                navController.navigate(destination.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(destination.icon, contentDescription = destination.label) },
-                            label = { Text(destination.label) },
-                        )
-                    }
-                }
+                DiscoverDock(
+                    currentRoute = currentRoute,
+                    onTabClick = { destination ->
+                        navController.navigate(destination.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
             }
         },
     ) { innerPadding ->
@@ -130,20 +140,22 @@ fun MaveroNavHost() {
             popEnterTransition = { EnterTransition.None },
             popExitTransition = { ExitTransition.None },
             // The player takes the whole window (edge-to-edge); every other
-            // route sits above the bottom bar.
+            // route sits above the floating dock.
             modifier = if (isFullScreenRoute) Modifier else Modifier.padding(innerPadding),
         ) {
             composable(MaveroDestination.Discover.route) {
                 DiscoverScreen(
                     onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
-                    onPlayClick = { type, tmdbId ->
-                        // Movies go straight to the player; series/anime need a
-                        // season+episode context — route through Detail.
-                        if (type == "movie") {
-                            navController.navigate("player/$type/$tmdbId") { launchSingleTop = true }
-                        } else {
-                            navigateToDetail(navController, type, tmdbId)
+                    onPlayMovie = { type, tmdbId ->
+                        navController.navigate("player/$type/$tmdbId") { launchSingleTop = true }
+                    },
+                    onPlayEpisode = { type, tmdbId, season, episode ->
+                        navController.navigate("player/$type/$tmdbId?season=$season&episode=$episode") {
+                            launchSingleTop = true
                         }
+                    },
+                    onOpenFilterGrid = { encodedQuery ->
+                        navController.navigate("discover/filter/$encodedQuery") { launchSingleTop = true }
                     },
                 )
             }
@@ -166,6 +178,27 @@ fun MaveroNavHost() {
             composable(MaveroDestination.Settings.route) {
                 SettingsScreen(
                     onSignInClick = { navController.navigate(MaveroDestination.SignIn.route) { launchSingleTop = true } },
+                )
+            }
+            composable(
+                route = MaveroDestination.DiscoverFilterGrid.route,
+                arguments = listOf(navArgument("params") { type = NavType.StringType }),
+                enterTransition = { pushEnter() },
+                exitTransition = { pushExit() },
+                popEnterTransition = { pushPopEnter() },
+                popExitTransition = { pushPopExit() },
+            ) {
+                DiscoverFilterGridScreen(
+                    onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
+                    onPlayMovie = { type, tmdbId ->
+                        navController.navigate("player/$type/$tmdbId") { launchSingleTop = true }
+                    },
+                    onPlayEpisode = { type, tmdbId, season, episode ->
+                        navController.navigate("player/$type/$tmdbId?season=$season&episode=$episode") {
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(
@@ -235,6 +268,76 @@ fun MaveroNavHost() {
         }
     }
 }
+
+/**
+ * DISCOVER REBUILD (spec §7) — the iPhone-style floating dock: a glass pill
+ * (translucent near-black fill, 1 px white-ish border, 34 dp radius, ~68 dp
+ * tall) floating above the content with the five tabs; the ACTIVE tab is a
+ * white icon on a soft white pill highlight, inactive tabs stay muted.
+ */
+@Composable
+private fun DiscoverDock(
+    currentRoute: String?,
+    onTabClick: (MaveroDestination) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .clip(RoundedCornerShape(34.dp))
+                .background(DOCK_GLASS)
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(34.dp)),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MaveroDestination.bottomBarDestinations.forEach { destination ->
+                val selected = currentRoute == destination.route
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onTabClick(destination) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = destination.label,
+                            tint = if (selected) Color.White else TextMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Text(
+                        text = destination.label,
+                        color = if (selected) Color.White else TextMuted,
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The dock glass — a translucent near-black (the content scrolls behind it;
+ * the 1 px white-ish border + pill highlight do the "glass" work without a
+ * backdrop-blur pass, which Compose has no cheap primitive for).
+ */
+private val DOCK_GLASS = Color(0xD90D1114)
 
 /**
  * R6 — one guarded detail navigation: launchSingleTop keeps a double tap on
