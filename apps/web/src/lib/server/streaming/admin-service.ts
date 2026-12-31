@@ -183,6 +183,19 @@ export async function reorderSourceOrderings(
   invalidatePublicStreamingConfig();
 }
 
+// 2026-12-31 — RESTORED. Both were dropped by accident with the Categories
+// removal slice (they sat between the category helpers and listAdminDefaults),
+// which left upsertDefaultSource / setDefaultSourceSlots calling a function
+// that no longer existed (svelte-check: "Cannot find name
+// 'assertDefaultContentType'").
+const VALID_DEFAULT_CONTENT_TYPES = new Set(['movie', 'series', 'anime', 'adult']);
+
+function assertDefaultContentType(contentType: string): void {
+  if (!VALID_DEFAULT_CONTENT_TYPES.has(contentType)) {
+    throw new Error(`Invalid default content type '${contentType}'. Must be one of: movie, series, anime, adult.`);
+  }
+}
+
 export async function listAdminDefaults(client: StreamingClient): Promise<StreamingDefaultRow[]> {
   const { data, error } = await client.from('streaming_default_sources').select('*').order('content_type');
   if (error) throwRegistryError('List default sources', error);
