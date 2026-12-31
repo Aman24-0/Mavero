@@ -15,6 +15,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.mavero.app.data.content.ContentRepository
+import com.mavero.app.data.content.numericTmdbId
 import com.mavero.app.data.network.dto.AddonSummaryDto
 import com.mavero.app.data.network.dto.ContentSnapshotDto
 import com.mavero.app.data.network.dto.EmbedDto
@@ -81,6 +82,14 @@ class PlayerViewModel @Inject constructor(
 
     val type: String = savedStateHandle.get<String>("type") ?: "movie"
     val tmdbId: String = savedStateHandle.get<String>("tmdbId") ?: ""
+
+    /**
+     * R1 (POLISH) — the id the streams/embeds endpoints need: DIGITS ONLY.
+     * Detail routes may carry the prefixed content id ("series-1396") — the
+     * playback endpoints reject that with 400, so every playback call below
+     * normalizes through numericTmdbId().
+     */
+    private val playbackTmdbId: String = numericTmdbId(tmdbId)
     // Route defaults are 0 — folded to null here (movies carry no episode context).
     val season: Int? = savedStateHandle.get<Int>("season")?.takeIf { it > 0 }
     val episode: Int? = savedStateHandle.get<Int>("episode")?.takeIf { it > 0 }
@@ -329,14 +338,20 @@ class PlayerViewModel @Inject constructor(
         }
         contentRepository.streams(
             type = type,
-            tmdbId = tmdbId,
+            tmdbId = playbackTmdbId,
             season = season,
             episode = episode,
         ).fold(
             onSuccess = ::applyStreamsResponse,
             onFailure = { throwable ->
                 _loadingStreams.value = false
-                _loadError.value = throwable.message ?: "Stream resolution failed."
+                // R1.6 — a READABLE message (never a raw "HTTP 400"): the
+                // repository maps the server's error body to honest text;
+                // network failures get a friendly connection line here.
+                _loadError.value = when (throwable) {
+                    is java.io.IOException -> "We couldn't reach Mavero. Check your connection and try again."
+                    else -> throwable.message ?: "We couldn't load sources for this title. Please try again."
+                }
             },
         )
     }
@@ -457,7 +472,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             contentRepository.embeds(
                 type = type,
-                tmdbId = tmdbId,
+                tmdbId = playbackTmdbId,
                 season = _season.value,
                 episode = _episode.value,
             ).fold(
@@ -636,7 +651,7 @@ class PlayerViewModel @Inject constructor(
         prefetchJob = viewModelScope.launch {
             contentRepository.streams(
                 type = type,
-                tmdbId = tmdbId,
+                tmdbId = playbackTmdbId,
                 season = next.season,
                 episode = next.episode,
             ).onSuccess { response ->

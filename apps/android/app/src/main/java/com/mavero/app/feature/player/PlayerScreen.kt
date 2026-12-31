@@ -200,6 +200,7 @@ fun PlayerScreen(
                     message = loadError ?: "Something went wrong.",
                     onRetry = { viewModel.retryStreams(); userActivity() },
                     onOtherSource = { activeSheet = PlayerSheet.SOURCE },
+                    onBack = onBack,
                 )
             }
             // PHASE 3 (Part B): fetching the Mavero embeds for the fallback.
@@ -237,6 +238,7 @@ fun PlayerScreen(
                     message = "No playable source. Every direct source and embed failed on this device.",
                     onRetry = { viewModel.retryStreams(); userActivity() },
                     onOtherSource = { activeSheet = PlayerSheet.SOURCE },
+                    onBack = onBack,
                 )
             }
             else -> {
@@ -405,7 +407,12 @@ private fun CenterOverlay(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ErrorPanel(message: String, onRetry: () -> Unit, onOtherSource: () -> Unit) {
+private fun ErrorPanel(
+    message: String,
+    onRetry: () -> Unit,
+    onOtherSource: () -> Unit,
+    onBack: (() -> Unit)? = null,
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
         Text(
             message,
@@ -417,6 +424,20 @@ private fun ErrorPanel(message: String, onRetry: () -> Unit, onOtherSource: () -
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SheetButton(label = "Try again", onClick = onRetry)
             SheetButton(label = "Try another source", onClick = onOtherSource)
+        }
+        // R1.6 — the readable error state ALWAYS offers an exit: Back closes
+        // the player (stops playback), same semantics as the top bar.
+        if (onBack != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Back",
+                color = TextMuted,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .clickable(onClick = onBack)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            )
         }
     }
 }

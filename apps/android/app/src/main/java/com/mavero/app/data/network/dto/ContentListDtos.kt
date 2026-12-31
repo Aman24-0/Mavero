@@ -42,7 +42,23 @@ data class MediaListItemDto(
     val status: String? = null,
     val episodes: Int? = null,
     val seasons: Int? = null,
-)
+) {
+    /**
+     * R1 (POLISH) ROOT-CAUSE FIX — the server's list `id` is the PREFIXED
+     * content id ("movie-278", "series-1396", "anime-30984", "anime-movie-456").
+     * Every endpoint that takes a bare TMDB id (streams / embeds /
+     * downloader/oneclick) validates DIGITS ONLY (/^\d{1,12}$/), so the old
+     * code that navigated with the prefixed id made the player answer
+     * "HTTP 400" and the One Click sheet "The One Click request is invalid."
+     * This computed property is the numeric id those endpoints need — while
+     * [id] stays the canonical content id for detail/season/recommendations
+     * routes (the server strips the prefix there itself).
+     */
+    val tmdbId: String
+        get() = id.substringAfterLast('-')
+            .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            ?: id
+}
 
 /**
  * ContentList envelope shared by discover + search. `source` (and the search

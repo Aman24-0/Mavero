@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,16 +31,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mavero.app.ui.components.ErrorState
-import com.mavero.app.ui.components.LoadingState
 import com.mavero.app.ui.components.MaveroChip
 import com.mavero.app.ui.components.ScreenScaffold
+import com.mavero.app.ui.components.SkeletonUpcomingRows
+import com.mavero.app.ui.theme.Spacing
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
- * ANDROID PHASE 2 (C4) — the REAL Upcoming screen.
+ * R3.3 (POLISH) — the Upcoming screen.
  *
- * One list row per upcoming release event: poster, title, release date and
- * type; series/anime rows also show S/E. "Load more" pulls the next cursor
- * page from GET /api/upcoming. Tap → detail/{type}/{id}.
+ * One card row per release event: small 2:3 poster with a release-date
+ * badge over it, title, S/E info and a type chip; MONTH SECTION HEADERS
+ * between groups (only when the payload actually carries dates); "Load
+ * more" pulls the next cursor page; skeleton rows while loading.
  */
 @Composable
 fun UpcomingScreen(
@@ -52,15 +57,28 @@ fun UpcomingScreen(
 
     ScreenScaffold(title = "Upcoming", modifier = modifier) {
         when (val current = state) {
-            is UpcomingViewModel.UpcomingState.Loading -> LoadingState("Loading upcoming releases…")
+            is UpcomingViewModel.UpcomingState.Loading -> SkeletonUpcomingRows()
             is UpcomingViewModel.UpcomingState.Error -> ErrorState("Upcoming releases are unavailable right now.", onRetry = viewModel::load)
             is UpcomingViewModel.UpcomingState.Loaded -> LazyColumn(Modifier.fillMaxSize()) {
-                items(current.items, key = { it.data.id }) { item ->
+                itemsIndexed(current.items, key = { _, item -> item.data.id }) { index, item ->
+                    // Month section header — only when the item's date parses
+                    // and the month differs from the previous row's month.
+                    val month = item.date.takeIf { it.isNotBlank() }?.let { monthLabel(it) }
+                    val previousMonth = current.items.getOrNull(index - 1)
+                        ?.date?.takeIf { it.isNotBlank() }?.let { monthLabel(it) }
+                    if (month != null && month != previousMonth) {
+                        Text(
+                            text = month,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        )
+                    }
                     UpcomingRow(item = item, onClick = { onTitleClick(item.data.type, item.data.tmdbId) })
                 }
                 if (current.hasNextPage) {
                     item(key = "load-more") {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md), contentAlignment = Alignment.Center) {
                             MaveroChip(
                                 label = if (current.loadingMore) "Loading…" else "Load more",
                                 selected = false,
@@ -70,11 +88,17 @@ fun UpcomingScreen(
                         }
                     }
                 }
-                item(key = "bottom-space") { Spacer(Modifier.height(24.dp)) }
+                item(key = "bottom-space") { Spacer(Modifier.height(Spacing.xl)) }
             }
         }
     }
 }
+
+/** "2026-12-18" → "December 2026" (null when the date is unparseable). */
+private fun monthLabel(isoDate: String): String? = runCatching {
+    val date = LocalDate.parse(isoDate)
+    date.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
+}.getOrNull()
 
 @Composable
 private fun UpcomingRow(item: UpcomingViewModel.UpcomingCard, onClick: () -> Unit) {
@@ -82,9 +106,10 @@ private fun UpcomingRow(item: UpcomingViewModel.UpcomingCard, onClick: () -> Uni
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Small 2:3 poster with the release-date badge over it.
         Box(
             Modifier
                 .width(64.dp)
@@ -100,30 +125,51 @@ private fun UpcomingRow(item: UpcomingViewModel.UpcomingCard, onClick: () -> Uni
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            if (item.date.isNotBlank()) {
+                Text(
+                    text = item.date,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                )
+            }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f)) {
             Text(
                 text = item.data.title,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            val meta = buildList {
-                add(item.date)
-                item.episodeInfo?.let { add(it) }
-            }.joinToString("  ·  ")
-            if (meta.isNotBlank()) {
-                Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            item.episodeInfo?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = item.type.replaceFirstChar { it.uppercase() },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-            )
+            // The type chip (Movie / Series / Anime).
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = item.type.replaceFirstChar { it.uppercase() },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
         Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium, modifier = Modifier.size(24.dp))
     }

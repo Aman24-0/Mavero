@@ -5,7 +5,9 @@ import com.mavero.app.data.network.dto.ContentResponse
 import com.mavero.app.data.network.dto.EmbedsResponse
 import com.mavero.app.data.network.dto.OneClickResolveResponse
 import com.mavero.app.data.network.dto.OneClickResponse
+import com.mavero.app.data.network.dto.RecommendationsResponseDto
 import com.mavero.app.data.network.dto.SearchResponse
+import com.mavero.app.data.network.dto.SeasonResponseDto
 import com.mavero.app.data.network.dto.StreamsResponse
 import com.mavero.app.data.network.dto.SyncOkDto
 import com.mavero.app.data.network.dto.SyncRequestDto
@@ -34,9 +36,44 @@ interface MaveroApi {
     ): ContentResponse
 
     /**
+     * R1.1 (POLISH) — the season's EPISODE guide. The detail payload's
+     * seasonsData rows carry NO episodes[] (episodes come from this separate
+     * endpoint — the verified root cause of the empty episode list).
+     *
+     * GET api/content/series/{id}/season/{season} — `id` is the PREFIXED
+     * content id ("series-<tmdbId>" for series, "anime-<tmdbId>" for anime —
+     * the server strips both prefixes itself); season 0..99.
+     * Answer: { ok, season: SeasonDto } — the same SeasonDto the detail
+     * payload carries, now WITH the episodes[] rows.
+     */
+    @GET("api/content/series/{id}/season/{season}")
+    suspend fun seriesSeason(
+        @Path("id") id: String,
+        @Path("season") season: Int,
+    ): SeasonResponseDto
+
+    /**
+     * R2.8 (POLISH) — the classified "You may like" rail.
+     * GET api/content/recommendations/{type}/{id} — `type` is the app
+     * vocabulary (movie | series | anime), `id` the PREFIXED content id.
+     * Answer: { ok, recommendations: MediaItem[] }.
+     */
+    @GET("api/content/recommendations/{type}/{id}")
+    suspend fun recommendations(
+        @Path("type") type: String,
+        @Path("id") id: String,
+    ): RecommendationsResponseDto
+
+    /**
      * Direct addon streams for one title. `season`/`episode` are REQUIRED for
      * series/anime and must be ABSENT for movies (the server validates this).
      * Retrofit omits null @Query params from the URL.
+     *
+     * R1.6 (POLISH): wrapped in Response<> — on a non-2xx (400/429/5xx)
+     * Retrofit would otherwise throw a raw HttpException ("HTTP 400" — the
+     * error text the owner actually saw). With the wrapper the caller reads
+     * the JSON error body { ok:false, error:{ code, message } } and shows a
+     * READABLE state instead.
      */
     @GET("api/android/streams")
     suspend fun streams(
@@ -44,7 +81,7 @@ interface MaveroApi {
         @Query("tmdbId") tmdbId: String,
         @Query("season") season: Int? = null,
         @Query("episode") episode: Int? = null,
-    ): StreamsResponse
+    ): Response<StreamsResponse>
 
     // ------------------------------------------------------------------
     // ANDROID PHASE 2 — catalog endpoints (Part C).
@@ -113,7 +150,7 @@ interface MaveroApi {
         @Query("tmdbId") tmdbId: String,
         @Query("season") season: Int? = null,
         @Query("episode") episode: Int? = null,
-    ): EmbedsResponse
+    ): Response<EmbedsResponse>
 
     /**
      * GET /api/downloader/oneclick — One Click download cards. The WEB type

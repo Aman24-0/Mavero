@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mavero.app.data.content.ContentRepository
 import com.mavero.app.data.network.dto.MediaListItemDto
+import com.mavero.app.data.search.RecentSearchesStore
 import com.mavero.app.ui.components.MediaCardData
 import com.mavero.app.feature.discover.toCard
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -13,20 +14,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * ANDROID PHASE 2 (C3) — the Search screen's state.
+ * R3.3 (POLISH) — the Search screen's state.
  *
  * A ~400 ms debounce keeps the TMDB rate limit sane while typing; the type
  * chips map All → omitted (the server searches every type), Movie → "movie",
- * TV Show → "series".
+ * TV Show → "series". Recent searches (local DataStore, max 8) are recorded
+ * when a query RETURNS RESULTS, re-runnable by tap, removable per row and
+ * clearable as a whole.
  */
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val contentRepository: ContentRepository,
+    private val recentSearches: RecentSearchesStore,
 ) : ViewModel() {
 
     sealed interface SearchState {
@@ -48,8 +54,18 @@ class SearchViewModel @Inject constructor(
     private val _type = MutableStateFlow<String?>(null)
     val type: StateFlow<String?> = _type.asStateFlow()
 
+    /** Recent searches (local, most recent first, max 8). */
+    private val _recents = MutableStateFlow<List<String>>(emptyList())
+    val recents: StateFlow<List<String>> = _recents.asStateFlow()
+
     private var debounceJob: Job? = null
     private var requestId = 0
+
+    init {
+        recentSearches.recent
+            .onEach { _recents.value = it }
+            .launchIn(viewModelScope)
+    }
 
     fun onQueryChanged(value: String) {
         _query.value = value
@@ -76,6 +92,21 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /** Tap a recent query → re-run it. */
+    fun runRecent(query: String) {
+        _query.value = query
+        debounceJob?.cancel()
+        viewModelScope.launch { search(query) }
+    }
+
+    fun removeRecent(query: String) {
+        viewModelScope.launch { recentSearches.remove(query) }
+    }
+
+    fun clearRecents() {
+        viewModelScope.launch { recentSearches.clearAll() }
+    }
+
     fun retry() {
         val trimmed = _query.value.trim()
         if (trimmed.isNotEmpty()) viewModelScope.launch { search(trimmed) }
@@ -95,6 +126,8 @@ class SearchViewModel @Inject constructor(
                         items = response.items.map(MediaListItemDto::toCard),
                         totalResults = response.totalResults,
                     )
+                    // Only RESULTFUL searches become recents.
+                    recentSearches.record(query)
                 }
             },
             onFailure = {

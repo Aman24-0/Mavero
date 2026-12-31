@@ -11,10 +11,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.mavero.app.ui.theme.Spacing
 
 /**
- * ANDROID PHASE 2 (C1) — the consistent top padding + title every top-level
- * screen starts with (white title on the near-black background).
+ * The consistent top app bar every non-player screen starts with: the 26sp
+ * bold screen title over the near-black background, 16dp horizontal padding
+ * (R3.1 type/spacing scales). The player keeps its own overlay chrome.
  */
 @Composable
 fun ScreenScaffold(
@@ -30,10 +32,10 @@ fun ScreenScaffold(
         Text(
             text = title,
             color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(Spacing.xs))
         content()
     }
 }

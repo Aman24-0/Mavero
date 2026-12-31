@@ -36,23 +36,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.mavero.app.BuildConfig
 import com.mavero.app.data.network.dto.OneClickSourceDto
 
 /**
- * ANDROID PHASE 3 (Part D) — the One Click download bottom sheet.
+ * POLISH R1.2 — the One Click download bottom sheet.
  *
- * Movies: the cards load straight away. Series/anime: the user picks the
- * season + episode first (compact chip rows fed by the Detail payload's
- * seasonsData), THEN the cards load. Tapping a card resolves its
- * "/get?t=…" href to the direct file URL and hands it to the system
- * DownloadManager (notification visible, app's external Downloads folder).
- * POST_NOTIFICATIONS is asked ONCE before the first download on Android 13+.
+ * Movies: the cards load straight away (NO season/episode params — the
+ * server 400s a movie request that carries them). Series/anime: the sheet
+ * opens scoped to ONE season+episode (from an episode row's Download icon)
+ * and the season/episode chips re-scope it — a tv request always sends BOTH.
+ * Tapping a card resolves its "/get?t=…" href to the direct file URL and
+ * hands it to the system DownloadManager (notification visible, app's
+ * external Downloads folder). POST_NOTIFICATIONS is asked ONCE before the
+ * first download on Android 13+.
+ *
+ * A rejected request shows a READABLE message; in DEBUG builds ONLY it also
+ * shows the EXACT outgoing URL so a parameter mismatch is diagnosable on
+ * the device.
  */
 @Composable
 fun DownloadSheet(
     state: DetailViewModel.DownloadSheetState,
     seasons: List<Int>,
     episodes: List<Int>,
+    showPickers: Boolean,
     onDismiss: () -> Unit,
     onSelectSeason: (Int) -> Unit,
     onSelectEpisode: (Int) -> Unit,
@@ -139,12 +147,22 @@ fun DownloadSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    // R1.2 — the EXACT outgoing request URL, DEBUG builds only.
+                    if (BuildConfig.DEBUG && !state.debugUrl.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Request: ${state.debugUrl}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     SheetAction(label = "Retry", onClick = onRetry)
                 }
                 is DetailViewModel.DownloadSheetState.Available -> Column {
-                    // Season + episode pickers (series/anime only).
-                    if (seasons.isNotEmpty() && episodes.isNotEmpty()) {
+                    // Season + episode pickers (series/anime only — a movie
+                    // request must NOT carry season/episode).
+                    if (showPickers && seasons.isNotEmpty() && episodes.isNotEmpty()) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(vertical = 2.dp),

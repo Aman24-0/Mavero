@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R1.3 — Android 12+ splash screen: the #050708 page background behind
+     the launcher icon (the system uses the adaptive icon automatically). -->
+<resources>
+    <style name="Theme.Mavero" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/mavero_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/mavero_background</item>
+    </style>
+</resources>

@@ -4,10 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mavero.app.data.content.ContentRepository
+import com.mavero.app.data.content.OneClickOutcome
+import com.mavero.app.data.content.numericTmdbId
 import com.mavero.app.data.downloads.OneClickDownloadLauncher
+import com.mavero.app.data.network.dto.EpisodeDto
 import com.mavero.app.data.network.dto.MediaItemDto
+import com.mavero.app.data.network.dto.MediaListItemDto
 import com.mavero.app.data.network.dto.OneClickResponse
 import com.mavero.app.data.network.dto.OneClickSourceDto
+import com.mavero.app.data.network.dto.SeasonDto
+import com.mavero.app.data.progress.ProgressRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,26 +22,43 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * ANDROID PHASE 1 — the Detail screen's state (B3).
+ * The Detail screen's state.
  *
  * Loads the title from GET /api/tv/content/{type}/{id} (the same payload the
- * web detail page renders) and exposes the selected season for series.
+ * web detail page renders).
  *
- * ANDROID PHASE 3 (Part D) — the One Click download sheet lives here too:
- * GET /api/downloader/oneclick (cards for the picked season/episode) →
- * GET /api/downloader/oneclick/resolve (direct file URL) → the system
- * DownloadManager (via OneClickDownloadLauncher). A 404 means the One Click
- * provider is DISABLED → the honest "not available right now" state.
+ * POLISH R1.1 — the season EPISODE GUIDE: the detail payload's seasonsData
+ * rows carry NO episodes (the verified root cause of the empty episode list
+ * that made the player send a season-less streams request → HTTP 400). Every
+ * selected season now loads its episodes from
+ * GET api/content/series/{id}/season/{season} (cached per season in memory so
+ * switching back is instant), the Play button ALWAYS carries season+episode
+ * for series/anime (last-watched episode when a progress record exists, else
+ * the selected season's first episode), and downloads are per-episode.
+ *
+ * POLISH R2 — trailerKey + cast (+ director/creators/originalLanguage) are
+ * mapped now, and the "You may like" rail loads from
+ * GET api/content/recommendations/{type}/{id}.
+ *
+ * POLISH R1.2 — the One Click download sheet: the TMDB id is normalized to
+ * DIGITS (the prefixed content id was the root cause of "The One Click
+ * request is invalid."), and a rejected request surfaces the EXACT outgoing
+ * URL in DEBUG builds so a mismatch is diagnosable on the device.
  */
 @HiltViewModel
 class DetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val contentRepository: ContentRepository,
     private val downloadLauncher: OneClickDownloadLauncher,
+    private val progressRepository: ProgressRepository,
 ) : ViewModel() {
 
     val type: String = savedStateHandle.get<String>("type") ?: "movie"
+    /** The route param — may be the prefixed content id; the server detail route accepts both. */
     val tmdbId: String = savedStateHandle.get<String>("tmdbId") ?: ""
+
+    /** Digits-only TMDB id for the streams/oneclick endpoints (R1 root-cause fix). */
+    val numericId: String = numericTmdbId(tmdbId)
 
     sealed interface DetailState {
         data object Loading : DetailState
@@ -49,6 +72,44 @@ class DetailViewModel @Inject constructor(
     private val _selectedSeason = MutableStateFlow<Int?>(null)
     val selectedSeason: StateFlow<Int?> = _selectedSeason.asStateFlow()
 
+    // ------------------------------------------------------------------
+    // R1.1 — the season episode guide (loading / error / cache per season)
+    // ------------------------------------------------------------------
+
+    /** One season's episode-guide state (server SeasonDto WITH episodes). */
+    sealed interface SeasonGuideState {
+        data object Loading : SeasonGuideState
+        data object Error : SeasonGuideState
+        data class Loaded(val season: SeasonDto) : SeasonGuideState
+    }
+
+    private val _seasonGuides = MutableStateFlow<Map<Int, SeasonGuideState>>(emptyMap())
+    val seasonGuides: StateFlow<Map<Int, SeasonGuideState>> = _seasonGuides.asStateFlow()
+
+    /** In-memory cache per (this title's) season — switching back is instant. */
+    private val seasonGuideCache = HashMap<Int, SeasonDto>()
+
+    /** Last-watched episode (season, episode) from the progress records; null = never watched. */
+    private val _lastWatched = MutableStateFlow<SeasonEpisode?>(null)
+    val lastWatched: StateFlow<SeasonEpisode?> = _lastWatched.asStateFlow()
+
+    data class SeasonEpisode(val season: Int, val episode: Int)
+
+    // ------------------------------------------------------------------
+    // R2.8 — "You may like" recommendations
+    // ------------------------------------------------------------------
+
+    sealed interface RecommendationsState {
+        data object Idle : RecommendationsState
+        data object Loading : RecommendationsState
+        data class Loaded(val items: List<MediaListItemDto>) : RecommendationsState
+        /** The rail is optional — a failed load just hides it. */
+        data object Error : RecommendationsState
+    }
+
+    private val _recommendations = MutableStateFlow<RecommendationsState>(RecommendationsState.Idle)
+    val recommendations: StateFlow<RecommendationsState> = _recommendations.asStateFlow()
+
     init {
         load()
     }
@@ -59,23 +120,113 @@ class DetailViewModel @Inject constructor(
             contentRepository.content(type, tmdbId).fold(
                 onSuccess = { item ->
                     _state.value = DetailState.Loaded(item)
-                    // Default season: the first season that actually has episodes.
-                    _selectedSeason.value = item.seasonsData
-                        .firstOrNull { it.episodes.isNotEmpty() || it.episodeCount > 0 }
+                    // Default season = the first season that actually has
+                    // episodes (announced/empty seasons skipped), falling
+                    // back to the first listed season.
+                    val defaultSeason = item.seasonsData
+                        .firstOrNull { it.episodeCount > 0 }
                         ?.number
                         ?: item.seasonsData.firstOrNull()?.number
+                    _selectedSeason.value = defaultSeason
+                    if (item.seasonsData.isNotEmpty()) {
+                        defaultSeason?.let { ensureSeasonGuide(it) }
+                        // Last-watched episode → the Play button resumes it.
+                        launch {
+                            val record = progressRepository.latestEpisodeRecord(item.id)
+                            val s = record?.season
+                            val e = record?.episode
+                            if (s != null && e != null) _lastWatched.value = SeasonEpisode(s, e)
+                        }
+                    }
+                    loadRecommendations(item)
                 },
                 onFailure = { _state.value = DetailState.Error },
             )
         }
     }
 
+    /** Selects a season and makes sure its episode guide is loading/loaded. */
     fun selectSeason(number: Int) {
         _selectedSeason.value = number
+        ensureSeasonGuide(number)
+    }
+
+    /**
+     * Loads the season's episodes (once per season — cached in memory for
+     * instant re-selection; failures surface as the inline retry state).
+     */
+    private fun ensureSeasonGuide(season: Int) {
+        seasonGuideCache[season]?.let { cached ->
+            _seasonGuides.value = _seasonGuides.value + (season to SeasonGuideState.Loaded(cached))
+            return
+        }
+        if (_seasonGuides.value[season] is SeasonGuideState.Loading) return
+        _seasonGuides.value = _seasonGuides.value + (season to SeasonGuideState.Loading)
+        val contentId = (_state.value as? DetailState.Loaded)?.item?.id ?: "$type-$numericId"
+        viewModelScope.launch {
+            contentRepository.seriesSeason(contentId, season).fold(
+                onSuccess = { seasonDto ->
+                    seasonGuideCache[season] = seasonDto
+                    if (_selectedSeason.value == season) {
+                        _seasonGuides.value = _seasonGuides.value + (season to SeasonGuideState.Loaded(seasonDto))
+                    }
+                },
+                onFailure = {
+                    // Stale-response guard: only the SELECTED season shows the error.
+                    if (_selectedSeason.value == season) {
+                        _seasonGuides.value = _seasonGuides.value + (season to SeasonGuideState.Error)
+                    }
+                },
+            )
+        }
+    }
+
+    /** Inline retry under a failed episode guide. */
+    fun retrySeasonGuide(season: Int) {
+        _seasonGuides.value = _seasonGuides.value - season
+        ensureSeasonGuide(season)
+    }
+
+    /** The selected season's loaded episode rows (empty while loading/failed). */
+    fun selectedSeasonEpisodes(): List<EpisodeDto> {
+        val season = _selectedSeason.value ?: return emptyList()
+        return (_seasonGuides.value[season] as? SeasonGuideState.Loaded)
+            ?.season?.episodes.orEmpty()
+            .sortedBy { it.number }
+    }
+
+    /** First episode number of a season — from the guide, falling back to 1. */
+    private fun firstEpisodeNumber(season: Int): Int =
+        seasonGuideCache[season]?.episodes?.minByOrNull { it.number }?.number ?: 1
+
+    /**
+     * R1.1.4 — the Play button's episode context. For series/anime it is
+     * ALWAYS present: the last-watched episode when a progress record exists,
+     * else the selected season's first episode. Movies play without any
+     * season/episode. (Null return = the detail payload is not ready yet.)
+     */
+    fun playContext(): SeasonEpisode? {
+        val item = (_state.value as? DetailState.Loaded)?.item ?: return null
+        if (item.seasonsData.isEmpty()) return null
+        _lastWatched.value?.takeIf { it.season > 0 && it.episode > 0 }?.let { return it }
+        val season = _selectedSeason.value ?: item.seasonsData.first().number
+        return SeasonEpisode(season, firstEpisodeNumber(season))
+    }
+
+    private fun loadRecommendations(item: MediaItemDto) {
+        _recommendations.value = RecommendationsState.Loading
+        viewModelScope.launch {
+            contentRepository.recommendations(type, item.id).fold(
+                onSuccess = { items ->
+                    _recommendations.value = RecommendationsState.Loaded(items.take(12))
+                },
+                onFailure = { _recommendations.value = RecommendationsState.Error },
+            )
+        }
     }
 
     // ------------------------------------------------------------------
-    // PHASE 3 (Part D) — One Click downloads
+    // One Click downloads (R1.2)
     // ------------------------------------------------------------------
 
     /** One resolved, ready-to-enqueue download. */
@@ -90,7 +241,11 @@ class DetailViewModel @Inject constructor(
         data object Loading : DownloadSheetState
         /** 404 — the One Click provider is disabled in the admin registry. */
         data object Disabled : DownloadSheetState
-        data class Error(val message: String) : DownloadSheetState
+        /**
+         * A rejected/failed request. `debugUrl` carries the EXACT outgoing
+         * URL — rendered by the sheet in DEBUG builds ONLY (R1.2).
+         */
+        data class Error(val message: String, val debugUrl: String? = null) : DownloadSheetState
         data class Available(
             val response: OneClickResponse,
             val season: Int?,
@@ -107,48 +262,44 @@ class DetailViewModel @Inject constructor(
     /** Stale-response guard for the sheet's re-fetches. */
     private var downloadRequestId = 0
 
-    /** Opens the sheet: movies fetch immediately; series pick S/E first. */
-    fun openDownloadSheet() {
+    /** The last requested season/episode pair — what "Retry" re-requests. */
+    private var lastDownloadSeason: Int? = null
+    private var lastDownloadEpisode: Int? = null
+
+    /**
+     * Opens the sheet: movies fetch immediately (NO season/episode — the
+     * server 400s a movie request that carries them); series/anime are
+     * per-episode downloads (R1.1.5 — no top-level button) opened either from
+     * the sheet's pickers or from an episode row's Download icon, always with
+     * BOTH season+episode.
+     */
+    fun openDownloadSheet(season: Int? = null, episode: Int? = null) {
         val item = (_state.value as? DetailState.Loaded)?.item ?: return
         if (item.seasonsData.isEmpty()) {
             fetchDownloads(season = null, episode = null)
         } else {
-            val season = _selectedSeason.value
-                ?: item.seasonsData.firstOrNull()?.number
-                ?: return
-            val episode = item.seasonsData
-                .firstOrNull { it.number == season }
-                ?.episodes
-                ?.minByOrNull { it.number }
-                ?.number
-                // Seasons with no listed episodes still default to E1 — the
-                // endpoint REQUIRES season+episode together for tv.
-                ?: 1
-            fetchDownloads(season = season, episode = episode)
+            val s = season ?: _selectedSeason.value ?: item.seasonsData.firstOrNull()?.number ?: return
+            val e = episode ?: firstEpisodeNumber(s)
+            ensureSeasonGuide(s) // feed the sheet's season/episode chips
+            fetchDownloads(season = s, episode = e)
         }
     }
 
     fun selectDownloadSeason(season: Int) {
-        val item = (_state.value as? DetailState.Loaded)?.item ?: return
-        val episode = item.seasonsData
-            .firstOrNull { it.number == season }
-            ?.episodes
-            ?.minByOrNull { it.number }
-            ?.number
-            ?: 1
-        fetchDownloads(season = season, episode = episode)
+        ensureSeasonGuide(season)
+        fetchDownloads(season = season, episode = firstEpisodeNumber(season))
     }
 
     fun selectDownloadEpisode(episode: Int) {
         val current = _downloadState.value as? DownloadSheetState.Available ?: return
-        fetchDownloads(season = current.season, episode = episode)
+        val season = current.season ?: return
+        fetchDownloads(season = season, episode = episode)
     }
 
     fun retryDownloads() {
-        val current = _downloadState.value
-        when (current) {
+        when (val current = _downloadState.value) {
             is DownloadSheetState.Available -> fetchDownloads(season = current.season, episode = current.episode)
-            is DownloadSheetState.Error -> fetchDownloads(season = null, episode = null)
+            is DownloadSheetState.Error -> fetchDownloads(season = lastDownloadSeason, episode = lastDownloadEpisode)
             is DownloadSheetState.Disabled -> openDownloadSheet()
             else -> openDownloadSheet()
         }
@@ -156,10 +307,12 @@ class DetailViewModel @Inject constructor(
 
     private fun fetchDownloads(season: Int?, episode: Int?) {
         val id = ++downloadRequestId
+        lastDownloadSeason = season
+        lastDownloadEpisode = episode
         _downloadState.value = DownloadSheetState.Loading
         viewModelScope.launch {
             contentRepository.oneClick(
-                tmdbId = tmdbId,
+                tmdbId = numericId,
                 appType = type,
                 season = season,
                 episode = episode,
@@ -167,12 +320,12 @@ class DetailViewModel @Inject constructor(
                 onSuccess = { outcome ->
                     if (id != downloadRequestId) return@launch
                     _downloadState.value = when (outcome) {
-                        is com.mavero.app.data.content.OneClickOutcome.Available ->
+                        is OneClickOutcome.Available ->
                             DownloadSheetState.Available(outcome.response, season, episode)
-                        com.mavero.app.data.content.OneClickOutcome.ProviderDisabled ->
+                        OneClickOutcome.ProviderDisabled ->
                             DownloadSheetState.Disabled
-                        is com.mavero.app.data.content.OneClickOutcome.Unavailable ->
-                            DownloadSheetState.Error(outcome.message)
+                        is OneClickOutcome.Unavailable ->
+                            DownloadSheetState.Error(outcome.message, outcome.debugUrl)
                     }
                 },
                 onFailure = { throwable ->

@@ -53,6 +53,36 @@ class ProgressRepository @Inject constructor(
     }
 
     /**
+     * R1.1 (POLISH) — the most recent EPISODE record of one series/anime
+     * (contentId "series-1396" / "anime-30984" — the detail payload's id).
+     * Feeds the Detail Play button ("resume the last-watched episode").
+     *
+     * Local records first (one preference key per record — scanned by the
+     * "progress/" prefix, so nothing is ever invented); when signed in and
+     * nothing local matches, the cloud sync answer is searched the same way.
+     * Null = the series was never watched.
+     */
+    suspend fun latestEpisodeRecord(contentId: String): WatchProgressRecordDto? {
+        val local = runCatching {
+            dataStore.data.first()
+                .asMap().values
+                .filterIsInstance<String>()
+                .mapNotNull { raw ->
+                    runCatching { json.decodeFromString(WatchProgressRecordDto.serializer(), raw) }.getOrNull()
+                }
+        }.getOrNull().orEmpty()
+        local.filter {
+            it.contentId == contentId && it.season != null && it.episode != null
+        }.maxByOrNull { it.lastWatchedAt }?.let { return it }
+        if (!authRepository.isSignedIn()) return null
+        return runCatching {
+            api.pullSync().progress
+                .filter { it.contentId == contentId && it.season != null && it.episode != null }
+                .maxByOrNull { it.lastWatchedAt }
+        }.getOrNull()
+    }
+
+    /**
      * Resume position in ms. Local record first; signed-in fallback to the
      * cloud record. Returns 0 when nothing usable is stored.
      */

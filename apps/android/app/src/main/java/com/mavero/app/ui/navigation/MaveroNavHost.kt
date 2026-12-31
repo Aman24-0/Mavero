@@ -145,6 +145,10 @@ fun MaveroNavHost() {
                     type = type,
                     tmdbId = tmdbId,
                     onBack = { navController.popBackStack() },
+                    // R2.8 — "You may like" rail taps push ANOTHER detail.
+                    onRelatedClick = { relatedType, relatedTmdbId ->
+                        navController.navigate("detail/$relatedType/$relatedTmdbId")
+                    },
                     onPlayClick = { season, episode ->
                         val query = buildString {
                             if (season != null) append("?season=$season")

@@ -13,12 +13,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,19 +41,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mavero.app.ui.components.EmptyState
 import com.mavero.app.ui.components.ErrorState
-import com.mavero.app.ui.components.LoadingState
 import com.mavero.app.ui.components.MediaCardData
 import com.mavero.app.ui.components.MediaRail
 import com.mavero.app.ui.components.MaveroChip
 import com.mavero.app.ui.components.ScreenScaffold
+import com.mavero.app.ui.components.SkeletonRail
+import com.mavero.app.ui.theme.Spacing
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
- * ANDROID PHASE 2 (C2) — the REAL Discover screen.
+ * R3.2 (POLISH) — the REAL Discover screen, rebuilt like the web home:
  *
- * Type chips (Movies · TV Shows · Anime) switch the {type} path of
- * GET /api/content/discover/{type}. The first ranked item renders as a simple
- * hero (backdrop + title + Play / Details); the rest render as MediaRails.
- * Tap a card → detail/{type}/{id}. Every control is clickable → D-pad focusable.
+ *  - HERO CAROUSEL: the top 3–5 discover items, swipeable (HorizontalPager),
+ *    auto-advancing every ~6 s (paused while the user is dragging), with a
+ *    dots indicator; each page is backdrop + gradient + title + short meta
+ *    + Play / Details;
+ *  - RAILS below (MediaRail + SectionHeader): "Popular now" (page 1 beyond
+ *    the hero), "More to explore" (page 2), "Discover more" (page 3) —
+ *    honest labels over REAL endpoint pages only;
+ *  - type chips (Movies · TV Shows · Anime) on top, white selected state;
+ *  - skeleton shimmer while loading; error + retry; empty state.
+ *
+ * Tap a card → detail/{type}/{tmdbId} (numeric id — R1 fix). Every control
+ * is clickable → D-pad focusable.
  */
 @Composable
 fun DiscoverScreen(
@@ -59,50 +79,133 @@ fun DiscoverScreen(
 
     ScreenScaffold(title = "Discover", modifier = modifier) {
         when (val current = state) {
-            is DiscoverViewModel.DiscoverState.Loading -> LoadingState("Loading the catalog…")
+            is DiscoverViewModel.DiscoverState.Loading -> SkeletonDiscover()
             is DiscoverViewModel.DiscoverState.Error -> ErrorState("Could not load the catalog.", onRetry = viewModel::load)
             is DiscoverViewModel.DiscoverState.Loaded -> {
                 LazyColumn(Modifier.fillMaxSize()) {
                     item {
                         // Type chips — single line, white selected state.
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            modifier = Modifier.padding(horizontal = Spacing.lg),
                         ) {
                             MaveroChip(label = "Movies", selected = type == "movie", onClick = { viewModel.selectType("movie") })
                             MaveroChip(label = "TV Shows", selected = type == "series", onClick = { viewModel.selectType("series") })
                             MaveroChip(label = "Anime", selected = type == "anime", onClick = { viewModel.selectType("anime") })
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(Spacing.md))
                     }
 
-                    // Hero — first item of the payload (keep it simple).
-                    current.hero?.let { hero ->
+                    // Hero carousel (3–5 items).
+                    if (current.hero.isNotEmpty()) {
                         item(key = "hero") {
-                            DiscoverHero(
-                                hero = hero,
-                                onPlay = { onPlayClick(hero.type, hero.tmdbId) },
-                                onDetails = { onTitleClick(hero.type, hero.tmdbId) },
+                            DiscoverHeroCarousel(
+                                hero = current.hero,
+                                onPlay = { onPlayClick(it.type, it.tmdbId) },
+                                onDetails = { onTitleClick(it.type, it.tmdbId) },
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(Spacing.sm))
                         }
                     }
 
-                    current.rails.forEach { (railTitle, railItems) ->
-                        item(key = railTitle) {
+                    current.rails.forEach { rail ->
+                        item(key = rail.title) {
                             MediaRail(
-                                title = railTitle,
-                                items = railItems,
+                                title = rail.title,
+                                items = rail.items,
                                 onItemClick = { onTitleClick(it.type, it.tmdbId) },
                             )
                         }
                     }
 
-                    if (current.hero == null && current.rails.isEmpty()) {
+                    if (current.hero.isEmpty() && current.rails.isEmpty()) {
                         item { EmptyState("Nothing to show right now.") }
                     }
-                    item { Spacer(Modifier.height(24.dp)) }
+                    item { Spacer(Modifier.height(Spacing.xl)) }
                 }
+            }
+        }
+    }
+}
+
+/** Skeleton loading state: chip row + two shimmer rails. */
+@Composable
+private fun SkeletonDiscover() {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        ) {
+            com.mavero.app.ui.components.ShimmerBox(modifier = Modifier.width(72.dp).height(34.dp), cornerRadius = 10.dp)
+            com.mavero.app.ui.components.ShimmerBox(modifier = Modifier.width(84.dp).height(34.dp), cornerRadius = 10.dp)
+            com.mavero.app.ui.components.ShimmerBox(modifier = Modifier.width(64.dp).height(34.dp), cornerRadius = 10.dp)
+        }
+        com.mavero.app.ui.components.ShimmerBox(
+            modifier = Modifier
+                .padding(horizontal = Spacing.lg)
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f),
+            cornerRadius = 0.dp,
+        )
+        Spacer(Modifier.height(Spacing.xl))
+        SkeletonRail()
+        SkeletonRail()
+    }
+}
+
+/**
+ * The hero carousel — swipeable pages + dots + ~6 s auto-advance that pauses
+ * while the user drags.
+ */
+@Composable
+private fun DiscoverHeroCarousel(
+    hero: List<MediaCardData>,
+    onPlay: (MediaCardData) -> Unit,
+    onDetails: (MediaCardData) -> Unit,
+) {
+    val pagerState = rememberPagerState(pageCount = { hero.size })
+    val scope = rememberCoroutineScope()
+
+    // Auto-advance every ~6 s — paused whenever the pager is scrolled by the
+    // user (drag) or a page animation is running; restarts when it settles.
+    LaunchedEffect(pagerState, hero.size) {
+        snapshotFlow { pagerState.isScrollInProgress }
+            .collectLatest { dragging ->
+                if (!dragging) {
+                    delay(6_000)
+                    if (hero.isNotEmpty()) {
+                        val next = (pagerState.currentPage + 1) % hero.size
+                        pagerState.animateScrollToPage(next)
+                    }
+                }
+            }
+    }
+
+    Column {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val item = hero[page]
+            DiscoverHero(hero = item, onPlay = { onPlay(item) }, onDetails = { onDetails(item) })
+        }
+        // Dots indicator.
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.sm, bottom = Spacing.xs),
+        ) {
+            repeat(hero.size) { index ->
+                val selected = pagerState.currentPage == index
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .size(width = if (selected) 16.dp else 6.dp, height = 6.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) Color.White else Color.White.copy(alpha = 0.35f))
+                        .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
+                )
             }
         }
     }
@@ -117,7 +220,7 @@ private fun DiscoverHero(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9.5f)
+            .aspectRatio(16f / 9f)
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         val imageUrl = hero.backdropUrl.ifBlank { hero.posterUrl }
@@ -129,7 +232,7 @@ private fun DiscoverHero(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // Bottom scrim + title + actions (web hero treatment).
+        // Bottom scrim + title + short meta + actions (web hero treatment).
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -137,7 +240,7 @@ private fun DiscoverHero(
                 .background(
                     Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))),
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         ) {
             Text(
                 text = hero.title,
@@ -146,7 +249,17 @@ private fun DiscoverHero(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(8.dp))
+            hero.meta?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = it,
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(Spacing.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroButton(label = "Play", filled = true, onClick = onPlay)
                 HeroButton(label = "Details", filled = false, onClick = onDetails)

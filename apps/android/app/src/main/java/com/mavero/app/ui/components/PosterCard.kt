@@ -28,18 +28,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mavero.app.ui.theme.Outline
+import com.mavero.app.ui.theme.Spacing
 import com.mavero.app.ui.theme.TextMuted
 
 /**
- * ANDROID PHASE 2 (C1) — one poster card, shared by Discover / Search /
- * Upcoming rails and grids.
- *
- * - 2:3 poster (Coil), title (maxLines 1), meta line (year · rating).
- * - D-pad focusable with a VISIBLE WHITE focus ring (the web app's focus
- *   treatment) — `clickable` makes DPAD_CENTER / ENTER activate the card.
+ * R3.1 (POLISH) — the ONE poster card every rail and grid uses (the old
+ * MediaCard, upgraded to the design contract):
+ *  - 2:3 poster (width comes from the CALLER — rails pass
+ *    `Modifier.width(Rail.cardWidth)` ≈116 dp; grids let the cell size it);
+ *  - 10 dp corner radius;
+ *  - title 1 line (14sp medium), meta 1 line (12sp muted);
+ *  - D-pad focusable with a VISIBLE WHITE focus ring (the web focus look);
+ *  - `clickable` makes DPAD_CENTER / ENTER activate the card.
  */
 @Composable
-fun MediaCard(
+fun PosterCard(
     title: String,
     posterUrl: String,
     meta: String?,
@@ -47,14 +50,15 @@ fun MediaCard(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .border(
                 width = if (focused) 2.dp else 1.dp,
                 color = if (focused) Color.White else Outline,
-                shape = RoundedCornerShape(12.dp),
+                shape = shape,
             )
             .clickable(onClick = onClick)
             .focusable()
@@ -95,7 +99,7 @@ fun MediaCard(
         Text(
             text = title,
             color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp),
@@ -104,7 +108,7 @@ fun MediaCard(
             Text(
                 text = meta,
                 color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
