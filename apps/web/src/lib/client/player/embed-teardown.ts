@@ -1,7 +1,7 @@
 // Production-hardening round — INSTANT embed-iframe teardown on navigation.
 //
 // THE PROBLEM (user report): with a heavy cross-origin provider embed
-// (VidRift / VidCore / vidsrc / cineverse …) playing in the watch page,
+// (VidRift / VidCore / legacy / cineverse …) playing in the watch page,
 // pressing Back took 3-4 seconds. Teardown of the watch route itself is
 // already clean (the progress writer flushes are fire-and-forget and
 // PlaybackManager.dispose() is synchronous — nothing in the route awaits

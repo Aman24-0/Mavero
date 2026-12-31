@@ -35,44 +35,44 @@
  * and `Referer: https://jioplus2plugx.lovable.app/` — the Worker now sends
  * exactly those on every jio.com request (REFERER_BY_HOST + ORIGIN_BY_HOST).
  *
- * 2026-11 round 35 — VIDSRC/VIDCORE FORCED IDENTITY: VidSrc's CDN started
+ * 2026-11 round 35 — LEGACY SCRAPER FORCED IDENTITY: the legacy's CDN started
  * blocking the Worker (403) and VidCore manifests surfaced "Stream Expired".
- * Both providers pin the identity their OWN site uses — vidsrc.party for the
- * whole VidSrc family (the API and every stream CDN it hands out) and
+ * Both providers pin the identity their OWN site uses — legacy.party for the
+ * whole legacy family (the API and every stream CDN it hands out) and
  * vidcore.org for VidCore — and the identity is now FORCED (it wins over the
  * `&r=` passthrough, so a stale/foreign referer can never leak upstream).
  */
 
 // 2026-10 round 13 — DirectStream VOD scraper: added cloudnestra.com (the
-// vidsrc stream CDN) with Referer: https://cloudnestra.com/ (verified by
-// @definisi/vidsrc-scraper + CinePro reference implementations). The
+// legacy stream CDN) with Referer: https://cloudnestra.com/ (verified by
+// @definisi/legacy-scraper + CinePro reference implementations). The
 // existing manifest rewriter + &r= passthrough handles the rest — no new
 // Worker logic, just config entries.
-// 2026-10 round 14 — added stellarconductornexus.com (another vidsrc stream
+// 2026-10 round 14 — added stellarconductornexus.com (another legacy stream
 // CDN observed in production). Same Referer as cloudnestra (the prorcp
 // page's origin is cloudnestra.com; the CDN domains rotate).
-// 2026-10 round 15 — added vidsrc.sh (the embed front domain). The scraper
+// 2026-10 round 15 — added legacy.sh (the embed front domain). The scraper
 // routes its embed/rcp/prorcp fetches through the Worker to bypass
 // Cloudflare's 403 on Netlify's AWS egress IPs. The Worker's edge IPs are
-// not on Cloudflare's blocklist. vidsrc.sh uses no special Referer (the
+// not on Cloudflare's blocklist. legacy.sh uses no special Referer (the
 // scraper sets the embed origin as the Referer per hop).
-// 2026-10 round 18 — PURGED vidsrc.sh/to/net/xyz/in + vsembed.ru + 2embed.cc
-// (the old 3-hop scraper is gone). Added vidsrc.party (the new API domain —
+// 2026-10 round 18 — PURGED legacy.sh/to/net/xyz/in + vsembed.ru + 2embed.cc
+// (the old 3-hop scraper is gone). Added legacy.party (the new API domain —
 // the manifest is served from here) + cookiebakers23blog.xyz + cno.to (CDN
 // domains that appear in the base64-encoded segment URLs inside the
-// manifest). The Referer for vidsrc.party is itself; for the CDNs it's
-// vidsrc.party (the segment proxy runs on vidsrc.party, but if the Worker
-// ever fetches a raw CDN URL, it sends vidsrc.party as the Referer).
-// 2026-11 round 36 — Rivestream (Vidstream) CDN hosts: the HLS + VTT
-// origins the Rivestream API hands out (observed: hscow.com, fcxmb.com,
+// manifest). The Referer for legacy.party is itself; for the CDNs it's
+// legacy.party (the segment proxy runs on legacy.party, but if the Worker
+// ever fetches a raw CDN URL, it sends legacy.party as the Referer).
+// 2026-11 round 36 — legacy (legacy) CDN hosts: the HLS + VTT
+// origins the legacy API hands out (observed: hscow.com, fcxmb.com,
 // fodcyy.com, fhxod.com — the sub-domains rotate, the suffixes don't).
 // 2026-11 round 37 — VidPlay (NovaHD) REMOVED: the NovaHD API is behind
 // Cloudflare's JS challenge and returns 403 server-side; the NovaHD
 // allowlist entries are dropped (the deployed Worker will be rolled back
 // to match by the user).
 // 2026-11 round 38 — VidPlay (ThugTV): api.thugtv.online is the VidPlay API (called
-// server-side through this proxy, like scrapper.rivestream.app). Media/subtitle CDNs are
-// the same four Rivestream hosts. aapanel.devcorp.me serves the movie's non-English VTTs.
+// server-side through this proxy, like scrapper.legacy.app). Media/subtitle CDNs are
+// the same four legacy hosts. aapanel.devcorp.me serves the movie's non-English VTTs.
 // 2026-11 round 45 — api.thugtv.online REMOVED from the allowlist: the VidPlay API is
 // permanently behind a Cloudflare challenge (the adapter is deleted); aapanel.devcorp.me
 // stays (the subtitle host).
@@ -94,13 +94,13 @@
 // the HLS signal rides the query (`?f=.m3u8`), so the host must be proxied for
 // both the manifest AND its segments. No forced identity: the signed token is
 // in the path and the request's own `&r=` passthrough is correct here.
-// 2026-12-25 — the vidsrc family (vidsrc.party + its four CDN hosts) is
-// REMOVED from the allowlist together with the vidsrc adapter/scraper (dead
+// 2026-12-25 — the legacy family (legacy.party + its four CDN hosts) is
+// REMOVED from the allowlist together with the legacy adapter/scraper (dead
 // in production). 2026-12-26 — one embed-group's JSON route + its three
 // hosts were REMOVED COMPLETELY (the caption CDN rejected every server-side
 // fetch, so that group could never render its subtitles).
 
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz', 'darkbright6.top', 'vidrift.net', 'corsflix.net', 'hakunaymatata.com', 'cyneva.space'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -110,10 +110,7 @@ const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'jio.com', referer: 'https://jioplus2plugx.lovable.app/' },
         { suffix: 'jiocinema.com', referer: 'https://www.jiocinema.com/' },
         { suffix: 'premiumplugx.com', referer: 'https://premiumplugx.com/' },
-        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' },
-        // 2026-12-31 — VidBang (BigBang): the vidrift embed page expects the
-        // provider site's Referer.
-        { suffix: 'vidrift.net', referer: 'https://vidrift.net/' }
+        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' }
 ];
 
 /**
@@ -158,61 +155,7 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
 const BROWSER_UA =
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-/**
- * 2026-12-31 — VidBang (BigBang / vidrift.net): the embed page's Cloudflare
- * gate rejects desktop user agents (403). This per-host UA override sends the
- * mobile UA for those hosts; every other host keeps BROWSER_UA.
- */
-const MOBILE_UA =
-        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36';
 
-const UA_BY_HOST: ReadonlyArray<{ suffix: string; ua: string }> = [
-        { suffix: 'vidrift.net', ua: MOBILE_UA }
-];
-
-/**
- * 2026-12-31 — VidBang (BigBang): the vidrift embed page answered 403 to the
- * generic document-navigation header set (which sends an `Origin` header and
- * sec-fetch-site: same-origin — neither matches a real browser navigation).
- * For this host the Worker now sends a browser-accurate mobile navigation
- * header set instead (no Origin, sec-fetch-site: same-site, sec-ch-ua mobile).
- */
-const NAV_HEADERS_BY_HOST: ReadonlyArray<{ suffix: string; headers: Record<string, string> }> = [
-        {
-                suffix: 'vidrift.net',
-                headers: {
-                        'user-agent': MOBILE_UA,
-                        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                        'accept-language': 'en-US,en;q=0.9',
-                        'accept-encoding': 'gzip, deflate, br',
-                        'sec-ch-ua': '"Chromium";v="125", "Not.A/Brand";v="24"',
-                        'sec-ch-ua-mobile': '?1',
-                        'sec-ch-ua-platform': '"Android"',
-                        'sec-fetch-dest': 'document',
-                        'sec-fetch-mode': 'navigate',
-                        'sec-fetch-site': 'same-site',
-                        'sec-fetch-user': '?1',
-                        'upgrade-insecure-requests': '1',
-                        referer: 'https://vidrift.net/'
-                }
-        }
-];
-
-function navHeadersFor(hostname: string): Record<string, string> | null {
-        const host = hostname.toLowerCase().replace(/\.$/, '');
-        for (const entry of NAV_HEADERS_BY_HOST) {
-                if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return entry.headers;
-        }
-        return null;
-}
-
-function uaFor(hostname: string): string | null {
-        const host = hostname.toLowerCase().replace(/\.$/, '');
-        for (const entry of UA_BY_HOST) {
-                if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return entry.ua;
-        }
-        return null;
-}
 
 /**
  * Phase 1 (security) — the CORS origin is decided per request:
@@ -509,7 +452,7 @@ function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string
         const manifestUrl = new URL(baseUrl);
         // 2026-12-31 — the DASH rewrite used to drop the session token: every
         // rewritten segment/manifest URL went to the Worker WITHOUT `&t=` and
-        // the token gate answered 401 (seen live: Vidstream/vaultis DASH rows
+        // the token gate answered 401 (seen live: legacy/vaultis DASH rows
         // resolved, the manifest loaded, then every segment 401'd). The token
         // is a session token (expiry-only signature), so re-attaching the same
         // token to the rewritten URLs is correct — same as rewriteManifest().
@@ -641,7 +584,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // owner deleted the ingest worker/route/DNS separately). Note
                 // the historical ordering lesson kept below: every path-based
                 // route MUST be declared AFTER `const url = …` — an earlier
-                // placement once 502'd Vidsrc/Vidstream/Vidmovies via a
+                // placement once 502'd legacy/legacy/Vidmovies via a
                 // temporal-dead-zone ReferenceError.
                 if (request.method !== 'GET' && request.method !== 'HEAD') {
                         return jsonError(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are supported.');
@@ -650,7 +593,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
 
                 // 2026-11 round 36 — opaque target param: ?e=<base64url(url)>
                 // keeps the real upstream URL out of plain sight in DevTools
-                // (Rivestream/CDN URLs). ?u= (plain) is unchanged.
+                // (legacy/CDN URLs). ?u= (plain) is unchanged.
                 const encodedTarget = url.searchParams.get('e') ?? '';
                 const raw = url.searchParams.get('u') ?? (encodedTarget ? decodeBase64Url(encodedTarget) : '');
                 if (!raw || raw.length > MAX_URL_LENGTH) {
@@ -675,7 +618,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         return jsonError(403, 'URL_NOT_ALLOWED', 'This media host is not allowed.');
                 }
 
-                // Round 35 — the FORCED identity wins FIRST (VidSrc/VidCore pin
+                // Round 35 — the FORCED identity wins FIRST (legacy/VidCore pin
                 // their own site's identity; a foreign `&r=` must never leak).
                 // Then the explicit per-host Origin map (Jio's CDN validates
                 // Origin against the provider site's exact origin), then the
@@ -702,12 +645,12 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         // 2026-11 round 53 — extensionless playlist proxy shape
                         // (?f=.m3u8 in the query) is a media path too.
                         || hasHlsQuerySignal(target);
-                // 2026-10 round 23 — detect API paths (e.g. vidsrc.party/api/play/...)
+                // 2026-10 round 23 — detect API paths (e.g. legacy.party/api/play/...)
                 // and send AJAX headers (Accept: application/json, sec-fetch-dest: empty)
                 // instead of document-navigation headers. Cloudflare's bot detection
                 // treats API calls differently from page navigations.
                 const isApiPath = pathLower.includes('/api/');
-                const upstreamUa = uaFor(target.hostname) ?? BROWSER_UA;
+                const upstreamUa = BROWSER_UA;
                 const headers: Record<string, string> = isMediaPath
                         ? {
                                 referer,
@@ -752,15 +695,6 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // streams that require the __hdnea__ session cookie. Set BEFORE
                 // the HEAD probe so availability probes see the same DRM
                 // identity as the real GET.
-                // 2026-12-31 — per-host browser-accurate navigation headers (VidBang).
-                if (!isMediaPath && !isApiPath) {
-                        const navOverride = navHeadersFor(target.hostname);
-                        if (navOverride) {
-                                for (const key of Object.keys(headers)) delete headers[key];
-                                Object.assign(headers, navOverride);
-                        }
-                }
-
                 const livetvCookie = request.headers.get('x-livetv-cookie');
                 if (livetvCookie) headers.cookie = livetvCookie;
 
@@ -787,7 +721,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 if (range) headers.range = range;
 
                 // 2026-10 round 16 — 10s hard timeout on the upstream fetch.
-                // If VidSrc/2embed takes longer than 10s, abort and return a
+                // If legacy/2embed takes longer than 10s, abort and return a
                 // 504 Gateway Timeout so the scraper can fall back fast
                 // (instead of hanging until the Worker's own runtime limit).
                 const UPSTREAM_TIMEOUT_MS = 10_000;
@@ -920,7 +854,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // 2026-10 round 6 — Task 2: DASH (.mpd) manifest rewriting.
                 if (isDashManifest) {
                         // 2026-12-24 — CACHE THE DASH MANIFEST (60s), like the HLS
-                        // master. vidsrc.party's dash-proxy rate-limits hard (429)
+                        // master. legacy.party's dash-proxy rate-limits hard (429)
                         // and the player re-requests the manifest on every reload /
                         // quality switch — without a cache each one hit the origin
                         // and the stream sat on "PREPARING STREAM" / buffered.

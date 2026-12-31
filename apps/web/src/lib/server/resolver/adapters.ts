@@ -3,7 +3,7 @@ import { resolveTemplate, templateForContext } from './template';
 import { validatePlaybackUrl, allowedEmbedOriginsFromCapabilities, allowDynamicEmbedOriginsFromCapabilities, protocolForUrl } from './safe-url';
 import type { AdapterResult, ProviderAdapter, ResolverContext } from './types';
 import type { IntegrationType } from '$lib/server/streaming/types';
-import { vidsrcScrapeProviderAdapter, VIDSRC_SCRAPE_ADAPTER_ID } from './vidsrc-scrape';
+import { directStreamProviderAdapter, DIRECT_STREAM_ADAPTER_ID } from './direct-stream';
 import type { Json } from '$lib/server/supabase/database.types';
 
 function resultTypeFromCapabilities(context: ResolverContext): 'direct' | 'embed' {
@@ -91,12 +91,12 @@ export function createDefaultAdapters(): Record<IntegrationType, ProviderAdapter
 }
 
 export function createDefaultAdapterIds(): Record<string, ProviderAdapter> {
-  // The registry covers the DirectStream shared adapter only. The vidsrc-embed
-  // adapter was REMOVED (2026-12-25) together with the vidsrc provider. The
-  // per-source groups (Vidstream / VidMovies) run INSIDE the
+  // The registry covers the DirectStream shared adapter only. The legacy-embed
+  // adapter was REMOVED (2026-12-25) together with the legacy provider. The
+  // per-source groups (legacy / VidMovies) run INSIDE the
   // DirectStream adapter's fan-out — they have no registry entry of their own.
   return {
-    [VIDSRC_SCRAPE_ADAPTER_ID]: vidsrcScrapeProviderAdapter,
+    [DIRECT_STREAM_ADAPTER_ID]: directStreamProviderAdapter,
   };
 }
 

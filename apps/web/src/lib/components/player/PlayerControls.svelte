@@ -278,11 +278,11 @@
   let serverKind: 'split' | 'hls';
   $: serverKind = audioTracks.length > 1 ? 'hls' : 'split';
   // Part 1 — the pill name is the ADAPTER of the currently-playing source
-  // row (servers[].server: Vidstream, VidMovies, …). Falls back to the
+  // row (servers[].server: legacy, VidMovies, …). Falls back to the
   // provider name (activeSourceOption) when no adapter is resolved yet, then
   // to 'Server'. NEVER 'DirectStream' (that is the native player name).
   // Item 5 fix (Dec-21): when the resolve returned EXACTLY ONE server, the
-  // pill uses that SERVER's name ("Vidstream") even though the primary URL
+  // pill uses that SERVER's name ("legacy") even though the primary URL
   // plays without an explicit `selectedServer` pick — the old chain fell
   // straight through to `activeSourceOption?.name` ("DirectStream") because
   // `selectedServer` was ''. Multi-server titles keep the existing fallback

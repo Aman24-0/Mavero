@@ -11,7 +11,7 @@
  *        of the active entry, a hung stream through the 20s watchdog) —
  *        including PRE-ESTABLISHMENT failures, which round 45 previously
  *        sent straight to the terminal error card. Playback moves to the
- *        next untried entry in `servers` order (Vidsrc → Vidstream →
+ *        next untried entry in `servers` order (legacy → legacy →
  *        VidMovies as merged) and a small non-blocking notice
  *        ("<server> unavailable — switched to <server>") fades after
  *        ~4s. Only when EVERY entry has been tried does the existing error
@@ -85,7 +85,7 @@ console.log('\n§1 — J1: source auto-fallback, no dead-end errors');
   ok(/function tryServerFallbackWalk\(\): boolean \{/.test(shell), '1f. the walk is ONE extracted helper (tryServerFallbackWalk)');
   ok(/if \(source\?\.type !== 'direct' \|\| servers\.length <= 1\) return false;/.test(shell), '1g. single-server sources NEVER enter the walk (their behaviour is unchanged)');
   ok(/const failedUrl = selectedServer \|\| source\.url \|\| '';\s*\n\s*if \(!serverFallbackTried\.includes\(failedUrl\)\) serverFallbackTried\.push\(failedUrl\);/.test(shell), '1h. the failed URL joins the ledger — a URL is never re-tried within a streak');
-  ok(/const nextServer = servers\.find\(\(server\) => server\.url && !serverFallbackTried\.includes\(server\.url\) && serverHealthLedger\[server\.url\] !== 'red'\);/.test(shell), '1i. the next entry is the first UNTRIED one in servers order that is not health-ledger RED (Vidsrc → Vidstream → VidMovies as merged)');
+  ok(/const nextServer = servers\.find\(\(server\) => server\.url && !serverFallbackTried\.includes\(server\.url\) && serverHealthLedger\[server\.url\] !== 'red'\);/.test(shell), '1i. the next entry is the first UNTRIED one in servers order that is not health-ledger RED (legacy → legacy → VidMovies as merged)');
   ok(/serverFallbackTried = \[\];\s*\n\s*return false;/.test(shell), '1j. an exhausted ledger resets and falls through (the existing re-resolve / error paths)');
   ok(/state = playbackEstablished \? 'switching-source' : 'preparing';/.test(shell), '1k. the walk keeps the session alive: switching mid-playback, preparing pre-establishment (the loading card stays — no error flash)');
   ok(/if \(currentTime > 0\) capturePendingSeek\(pendingSeekState, currentTime, Date\.now\(\)\);/.test(shell), '1l. the playhead is preserved only when one exists (a pre-establishment walk keeps the session resume position)');

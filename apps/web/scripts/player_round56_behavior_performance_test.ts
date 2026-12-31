@@ -26,13 +26,13 @@
  *      utility chip row. Vertical placement and the portrait rules are
  *      unchanged.
  *
- *   §3 H3 — DIRECTSTREAM PARALLEL SCRAPE: the Vidsrc scrape runs INSIDE the
- *      same Promise.allSettled as the Rivestream groups
+ *   §3 H3 — DIRECTSTREAM PARALLEL SCRAPE: the legacy scrape runs INSIDE the
+ *      same Promise.allSettled as the legacy groups
  *      adapter resolves — all three run CONCURRENTLY (the old form awaited
  *      the 2–4s scrape first, then started the adapters: serial
  *      scrape→adapters, ~2–3s slower on every resolve). firstSource /
- *      resultReferer, the error mapping, the append order (Vidsrc →
- *      Vidstream → VidMovies under the 28 cap), the subtitles
+ *      resultReferer, the error mapping, the append order (legacy →
+ *      legacy → VidMovies under the 28 cap), the subtitles
  *      concat, the defaultServer clamp and the diagnostic line are all
  *      preserved exactly.
  *
@@ -58,7 +58,7 @@ const root = resolve(fileURLToPath(import.meta.url), '../..');
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8');
 
 const controls = read('src/lib/components/player/PlayerControls.svelte');
-const vidsrcScrape = read('src/lib/server/resolver/vidsrc-scrape.ts');
+const legacyScrape = read('src/lib/server/resolver/direct-stream.ts');
 const progressService = read('src/lib/client/progress/service.ts');
 
 let passed = 0;
@@ -115,30 +115,30 @@ console.log('\n§2 — H2: header-zone RETIRED (v3 chrome — title lives in the
 console.log('\n§3 — H3: all three DirectStream resolves run concurrently (2026-12-24 contract)');
 {
   // 2026-12-24 — the three dead providers were removed: the fan-out is EXACTLY
-  // vidsrc + Vidstream + VidMovies (three members). The contract they encode —
+  // legacy + legacy + VidMovies (three members). The contract they encode —
   // one concurrent allSettled, no serial scrape await, each adapter gated by its
   // own toggle — is unchanged; only the membership was updated.
-  ok(/const \[vidsrcOut, rivOut, vmvOut\] = await Promise\.allSettled\(\[/.test(vidsrcScrape), '3a. ONE Promise.allSettled settles all outputs (vidsrc + the two adapter groups — Vidstream, VidMovies)');
-  const settleBlock = vidsrcScrape.slice(vidsrcScrape.indexOf('const [vidsrcOut, rivOut, vmvOut'), vidsrcScrape.indexOf('if (vidsrcOut.status'));
-  ok(/vidsrcEnabled\s*\?\s*timed\('vidsrc',\s*withBudget\(scrapeVidsrc\(\s*tmdbId,/.test(settleBlock), '3b. the Vidsrc scrape runs INSIDE the same allSettled (wrapped in timed/withBudget per the per-adapter budget, no serial await before it)');
-  ok(/vidstreamEnabled \? timed\('vidstream',\s*withBudget\(rivestreamAdapter\.resolve\(context\),\s*'vidstream'\)\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidmoviesEnabled \? timed\('vidmovies',\s*withBudget\(vidmoviesAdapter\.resolve\(context\),\s*'vidmovies'\)\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled (each wrapped in timed/withBudget per the per-adapter budget), each still gated by its own toggle');
+  ok(/const \[legacyOut, rivOut, vmvOut\] = await Promise\.allSettled\(\[/.test(legacyScrape), '3a. ONE Promise.allSettled settles all outputs (legacy + the two adapter groups — legacy, VidMovies)');
+  const settleBlock = legacyScrape.slice(legacyScrape.indexOf('const [legacyOut, rivOut, vmvOut'), legacyScrape.indexOf('if (legacyOut.status'));
+  ok(/legacyEnabled\s*\?\s*timed\('legacy',\s*withBudget\(scrapelegacy\(\s*tmdbId,/.test(settleBlock), '3b. the legacy scrape runs INSIDE the same allSettled (wrapped in timed/withBudget per the per-adapter budget, no serial await before it)');
+  ok(/legacyEnabled \? timed\('legacy',\s*withBudget\(legacyAdapter\.resolve\(context\),\s*'legacy'\)\) : Promise\.resolve\(null\)/.test(settleBlock) && /vidmoviesEnabled \? timed\('vidmovies',\s*withBudget\(vidmoviesAdapter\.resolve\(context\),\s*'vidmovies'\)\) : Promise\.resolve\(null\)/.test(settleBlock), '3c. the adapter resolves ride the SAME allSettled (each wrapped in timed/withBudget per the per-adapter budget), each still gated by its own toggle');
   // Exactly three timed() fan-out members — no fourth group exists.
-  const timedCalls = (vidsrcScrape.match(/timed\('([a-z]+)'/g) ?? []).map((m) => m.slice(7, -1));
-  ok(JSON.stringify(timedCalls) === JSON.stringify(['vidsrc', 'vidstream', 'vidmovies']), '3c2. the fan-out contains EXACTLY three timed() members (vidsrc, vidstream, vidmovies)', `got ${JSON.stringify(timedCalls)}`);
-  ok(!/result = await scrapeVidsrc\(/.test(vidsrcScrape), '3d. the old serial `await scrapeVidsrc(...)` (before the adapters) is GONE');
+  const timedCalls = (legacyScrape.match(/timed\('([a-z]+)'/g) ?? []).map((m) => m.slice(7, -1));
+  ok(JSON.stringify(timedCalls) === JSON.stringify(['legacy', 'legacy', 'vidmovies']), '3c2. the fan-out contains EXACTLY three timed() members (legacy, legacy, vidmovies)', `got ${JSON.stringify(timedCalls)}`);
+  ok(!/result = await scrapelegacy\(/.test(legacyScrape), '3d. the old serial `await scrapelegacy(...)` (before the adapters) is GONE');
 
   // Behaviour preservation pins.
-  ok(/if \(vidsrcOut\.status === 'fulfilled'\) \{[\s\S]*?result = vidsrcOut\.value;[\s\S]*?firstSource = result\.sources\[0\]!;[\s\S]*?resultReferer = result\.referer \?\? '';[\s\S]*?\}/.test(vidsrcScrape), '3e. firstSource / resultReferer come from the FULFILLED vidsrc result only');
-  ok(/const error = vidsrcOut\.reason;[\s\S]*?if \(!vidstreamEnabled\) \{[\s\S]*?if \(error instanceof ScraperError\) throw mapScraperError\(error\);[\s\S]*?throw new ResolverError\('RESOLUTION_UNAVAILABLE', error\);[\s\S]*?\}/.test(vidsrcScrape), '3f. a rejected scrape maps to the SAME typed error exactly when Vidstream is disabled (mapScraperError / RESOLUTION_UNAVAILABLE)');
-  ok(/if \(!firstSource && !vidstreamEnabled\) \{[\s\S]*?throw new ResolverError\('RESOLUTION_UNAVAILABLE'\);[\s\S]*?\}/.test(vidsrcScrape), '3g. the disabled-everywhere guard is byte-identical');
-  const vidsrcMergeAt = vidsrcScrape.indexOf("servers.push({ url: candidateUrl, label, server: 'Vidsrc' });");
-  const rivestreamMergeAt = vidsrcScrape.indexOf('for (const srv of rivestreamResult.metadata.servers)');
-  ok(vidsrcMergeAt > -1 && rivestreamMergeAt > vidsrcMergeAt, '3h. the server append order is unchanged: Vidsrc entries first, then Vidstream (VidMovies follows in its block)');
-  ok(/servers\.length >= 28/.test(vidsrcScrape), '3i. the 28-entry cap survives every merge loop');
-  ok(/\[direct-stream\] resolve complete — servers:/.test(vidsrcScrape), '3j. the diagnostic line is unchanged');
-  ok(/const mergedSubtitles = \[\.\.\.\(rivestreamSubtitles \?\? \[\]\)\];/.test(vidsrcScrape), '3k. the subtitles concat is unchanged (VidBox captions removed with the group)');
+  ok(/if \(legacyOut\.status === 'fulfilled'\) \{[\s\S]*?result = legacyOut\.value;[\s\S]*?firstSource = result\.sources\[0\]!;[\s\S]*?resultReferer = result\.referer \?\? '';[\s\S]*?\}/.test(legacyScrape), '3e. firstSource / resultReferer come from the FULFILLED legacy result only');
+  ok(/const error = legacyOut\.reason;[\s\S]*?if \(!legacyEnabled\) \{[\s\S]*?if \(error instanceof ScraperError\) throw mapScraperError\(error\);[\s\S]*?throw new ResolverError\('RESOLUTION_UNAVAILABLE', error\);[\s\S]*?\}/.test(legacyScrape), '3f. a rejected scrape maps to the SAME typed error exactly when legacy is disabled (mapScraperError / RESOLUTION_UNAVAILABLE)');
+  ok(/if \(!firstSource && !legacyEnabled\) \{[\s\S]*?throw new ResolverError\('RESOLUTION_UNAVAILABLE'\);[\s\S]*?\}/.test(legacyScrape), '3g. the disabled-everywhere guard is byte-identical');
+  const legacyMergeAt = legacyScrape.indexOf("servers.push({ url: candidateUrl, label, server: 'legacy' });");
+  const vidmoviesMergeAt = legacyScrape.indexOf('for (const srv of vidmoviesResult.metadata.servers)');
+  ok(legacyMergeAt > -1 && vidmoviesMergeAt > -1 && vidmoviesMergeAt > legacyMergeAt, '3h. the server append order is unchanged: legacy entries first, then legacy (VidMovies follows in its block)');
+  ok(/servers\.length >= 28/.test(legacyScrape), '3i. the 28-entry cap survives every merge loop');
+  ok(/\[direct-stream\] resolve complete — servers:/.test(legacyScrape), '3j. the diagnostic line is unchanged');
+  ok(/const mergedSubtitles = \[\.\.\.\(legacySubtitles \?\? \[\]\)\];/.test(legacyScrape), '3k. the subtitles concat is unchanged (VidBox captions removed with the group)');
   // Phase 4b: the defaultServer clamp was removed — the default-source concept is gone.
-  ok(!/defaultServer: \(\(\) => \{/.test(vidsrcScrape), '3l. Phase 4b: the defaultServer clamp is removed');
+  ok(!/defaultServer: \(\(\) => \{/.test(legacyScrape), '3l. Phase 4b: the defaultServer clamp is removed');
 }
 
 // ===========================================================================

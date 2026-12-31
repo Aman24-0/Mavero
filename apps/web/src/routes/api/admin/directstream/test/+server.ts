@@ -4,9 +4,7 @@ import { requireAdmin } from '$lib/server/streaming/admin-auth';
 import { getDetail } from '$lib/server/content/service';
 import { normalizeContentIdentifiers } from '$lib/server/resolver/identifiers';
 import { asResolverError } from '$lib/server/resolver/errors';
-import { rivestreamAdapter } from '$lib/server/resolver/rivestream';
 import { vidmoviesAdapter } from '$lib/server/resolver/vidmovies';
-import { vidbangAdapter } from '$lib/server/resolver/vidbang';
 import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, TrustedResolutionConfig } from '$lib/server/resolver/types';
 
 /**
@@ -17,7 +15,7 @@ import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, 
  * reports each adapter's health without polluting ANY production state:
  *
  *   * the individual member adapters are called DIRECTLY (the same resolve
- *     the player's fan-out runs) — the vidsrc-scrape MERGE is deliberately
+ *     the player's fan-out runs) — the DirectStream MERGE is deliberately
  *     NOT invoked, so the per-play Telegram alert never fires;
  *   * no resolveSource() → no negative-cache write, no provider-health or
  *     cooldown write;
@@ -35,18 +33,14 @@ import type { AdapterResult, ProviderAdapter, ResolverContext, ResolverRequest, 
  * No DB table: the result is ephemeral in the page.
  */
 
-type TestAdapterKey = 'vidstream' | 'vidmovies' | 'vidbang';
+type TestAdapterKey = 'vidmovies';
 
 const TEST_ADAPTERS: Record<TestAdapterKey, ProviderAdapter> = {
-  vidstream: rivestreamAdapter,
   vidmovies: vidmoviesAdapter,
-  vidbang: vidbangAdapter,
 };
 
 const TEST_ADAPTER_LABELS: Record<TestAdapterKey, string> = {
-  vidstream: 'Vidstream',
   vidmovies: 'VidMovies',
-  vidbang: 'VidBang',
 };
 
 /** The fabricated DirectStream config the test context carries (the real
@@ -58,7 +52,7 @@ const TEST_CONFIG = {
     status: 'active',
     enabled: true,
     integration_type: 'api',
-    adapter_id: 'vidsrc-scrape',
+    adapter_id: 'direct-stream',
     capabilities: null,
   },
   source: {

@@ -22,9 +22,9 @@ window.mountControls = (props) => {
     selectedInternalQuality: PLAYER_AUTO_QUALITY_ID,
     audioTracks: [], selectedAudioTrack: null,
     servers: [
-      { url: 'https://v1.example.com/m1.m3u8', label: 'English', server: 'Vidsrc', language: 'English' },
-      { url: 'https://v2.example.com/m2.m3u8', label: 'Hindi', server: 'Vidsrc', language: 'Hindi' },
-      { url: 'https://v3.example.com/m3.m3u8', label: 'Auto', server: 'Vidstream' },
+      { url: 'https://v1.example.com/m1.m3u8', label: 'English', server: 'legacy', language: 'English' },
+      { url: 'https://v2.example.com/m2.m3u8', label: 'Hindi', server: 'legacy', language: 'Hindi' },
+      { url: 'https://v3.example.com/m3.m3u8', label: 'Auto', server: 'legacy' },
     ],
     selectedServer: '',
     sourceOptions: [

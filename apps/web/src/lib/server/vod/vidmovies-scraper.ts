@@ -63,7 +63,7 @@
 
 /**
  * The scraper error vocabulary — previously shared with the (now removed)
- * vidsrc scraper module. VidMovies is the only scraper left, so the class
+ * legacy scraper module. VidMovies is the only scraper left, so the class
  * lives here. Codes map 1:1 to the resolver's typed error vocabulary
  * (vidmovies.ts `mapScraperError`).
  */

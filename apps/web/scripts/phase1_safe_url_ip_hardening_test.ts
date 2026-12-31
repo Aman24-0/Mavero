@@ -113,7 +113,7 @@ ok(true, '2. addon stream boundary rejects the same private-address set');
 // ============================================================
 
 const ALLOWED_URLS: Array<[string, string]> = [
-  ['https://vidsrc.wiki/embed/movie/8633518/', 'real provider embed origin'],
+  ['https://legacy.wiki/embed/movie/8633518/', 'real provider embed origin'],
   ['https://example.com/video.m3u8', 'public DNS host'],
   ['https://93.184.216.34/video.m3u8', 'PUBLIC IPv4 literal (allowed — not private)'],
   ['https://8.8.8.8/video.m3u8', 'public DNS resolver IP literal'],

@@ -318,7 +318,7 @@
   // records the servers a fatal error already fell back through (reset on
   // 'playing' and on source change) so the fallback walk is finite.
   let selectedServer = '';
-  // Round 36 D — per-server-entry qualities (for Vidstream language entries).
+  // Round 36 D — per-server-entry qualities (for legacy language entries).
   // Round 42 — optional per-entry protocol: 'dash' for DASH rows, absent
   // ('hls') for every pre-existing group. Round 50 — 'mp4' added for VidMovies
   // rows (direct MP4 — the NATIVE playback path; never hls.js, never the VOD DASH engine).
@@ -912,7 +912,7 @@
   // Round 36 D — derive the selected server entry + its per-language qualities
   // from `selectedServer` + `servers`. Without this, `serverQualities` stayed
   // at its empty initial value forever and the quality menu could never show
-  // a Vidstream language's qualities (720p + 480p for Korean, only 720p for
+  // a legacy language's qualities (720p + 480p for Korean, only 720p for
   // Hindi, etc.). Selecting a quality loads that quality's URL via the
   // existing `mediaUrl` derivation below — no re-resolve.
   $: selectedServerEntry = servers.find((s) => s.url === selectedServer) ?? undefined;
@@ -2695,7 +2695,7 @@
   }
 
   // 2026-10 round 22 — auto-retry on HLS fatal error (token expiry / CDN death).
-  // vidsrc.party tokens expire after ~30s and CDNs sometimes 404. When the
+  // legacy.party tokens expire after ~30s and CDNs sometimes 404. When the
   // HLS engine fires a fatal error, re-resolve the source (get a fresh token
   // + potentially a different CDN) and restart playback from the current
   // position. Bounded to 3 auto-retries with a 1s delay between them.
@@ -2743,8 +2743,8 @@
     markServerRed(failedUrl);
     // A) Skip servers that are already RED in the ledger.
     // The walk is GROUP-AWARE: it first tries the next untried row of the
-    // FAILED row's own server group (a Vidstream 'English' row falls to the
-    // other-language Vidstream rows BEFORE any other group is touched), then
+    // FAILED row's own server group (a legacy 'English' row falls to the
+    // other-language legacy rows BEFORE any other group is touched), then
     // any other untried non-red row. Rows key on their URL — every group row
     // is a distinct url, so the ledger and the tried-list never collapse rows.
     const failedGroup = servers.find((server) => server.url === failedUrl)?.server ?? '';
@@ -2780,7 +2780,7 @@
     // Round 58 (J1) — the SERVER WALK runs FIRST for EVERY failure (a fatal
     // engine error, STREAM_NOT_FOUND / expired-token manifests, a failed
     // resolve of the active entry): while untried entries remain in `servers`
-    // order (Vidstream → VidMovies as merged), playback
+    // order (legacy → VidMovies as merged), playback
     // moves to the next one and NO terminal error renders — this now covers
     // pre-establishment failures too (round 45 previously went straight to
     // the error card there, dead-ending a player whose other groups were
@@ -2863,7 +2863,7 @@
   //
   // Reveal conditions (whichever arrives first):
   //   1. First provider playback signal — normalized 'play' (VidRift,
-  //      VidSrc) or 'timeupdate'/'ready' (the
+  //      legacy) or 'timeupdate'/'ready' (the
   //      timeupdate-only adapters: Viduki, VidApiQzz). Fully event-driven; no timer decides the reveal.
   //   2. An observable tap into the embed (the cross-origin-safe window
   //      blur/focus signal) — the user interacting with the provider UI
@@ -4827,7 +4827,7 @@
   {/if}
 
   <!-- Player redesign: slim vertical source chip on the right edge, attached
-       around the vertical centre of the viewport (Rivestream reference).
+       around the vertical centre of the viewport (legacy reference).
        MAVP-2 Phase 2: the CLOSED chip is only the ~6px visible bar — the
        dark translucent surface is carried by the BAR (and the hover label
        pill), NOT by a wide slab behind them; the button itself is a
@@ -5175,7 +5175,7 @@
   .control-fab.custom-size :global(svg) { width: calc(var(--landscape-fab-size, 37px) * 0.4583); height: calc(var(--landscape-fab-size, 37px) * 0.4583); }
 
   /* Source chip — slim vertical control attached to the right edge around the
-     vertical centre (Rivestream reference). MAVP-2 Phase 2: the CLOSED chip
+     vertical centre (legacy reference). MAVP-2 Phase 2: the CLOSED chip
      paints ONLY the ~5px bar — the dark translucent surface lives on the BAR
      (and the hover label pill), not on the button, so there is no wide
      translucent slab beside the edge. The button stays a transparent ≥44×64

@@ -3,7 +3,7 @@ import type { ProviderPlaybackCapabilities } from './capabilities';
 
 /**
  * Normalized playback events that flow from a ProviderAdapter to the
- * PlaybackManager. Provider-specific adapters (VidSrc, VidAPI.qzz.io,
+ * PlaybackManager. Provider-specific adapters (legacy, VidAPI.qzz.io,
  * Viduki, etc. — see the capability matrix)
  * translate their provider-specific postMessage payloads into this common
  * shape.
@@ -211,7 +211,7 @@ export interface PlayerProviderAdapter {
 
   /**
    * Phase 4: the URL query parameter name this provider uses for startAt
-   * (e.g. 'startAt' for VidSrc/VidAPI.qzz.io,
+   * (e.g. 'startAt' for legacy/VidAPI.qzz.io,
    * 'progress' for providers that seed the resume position that way). Returns `null` if the provider does not
    * support startAt. The manager uses this to append `?param=N` to the resolved
    * embed URL when a resume position exists and the adapter supports it.

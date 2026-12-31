@@ -31,13 +31,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   // Compute DirectStream source count from live data — the ENABLED member
   // toggles in app_config (one per adapter in the DirectStream fan-out:
-  // vidstream, vidmovies, vidbang). Keep this list in sync with the members
-  // in $lib/server/resolver/vidsrc-scrape.ts.
+  // vidmovies). Keep this list in sync with the members in
+  // $lib/server/resolver/direct-stream.ts.
   const cfg = dsConfigResult.data as Record<string, unknown> | null;
   const DIRECT_STREAM_ADAPTER_TOGGLES = [
-    'direct_stream_vidstream_enabled',
     'direct_stream_vidmovies_enabled',
-    'direct_stream_vidbang_enabled',
   ] as const;
   const adapterCount = DIRECT_STREAM_ADAPTER_TOGGLES.filter((key) => cfg?.[key] === true).length;
 

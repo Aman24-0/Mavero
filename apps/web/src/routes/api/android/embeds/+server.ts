@@ -12,7 +12,7 @@ import {
   validatePlaybackUrl,
 } from '$lib/server/resolver/safe-url';
 import { ResolverError } from '$lib/server/resolver/errors';
-import { VIDSRC_SCRAPE_ADAPTER_ID } from '$lib/server/resolver/vidsrc-scrape';
+import { DIRECT_STREAM_ADAPTER_ID } from '$lib/server/resolver/direct-stream';
 import type { IntegrationType } from '$lib/server/streaming/types';
 import type { Json } from '$lib/server/supabase/database.types';
 import type { ResolverContext, ResolverRequest, TrustedResolutionConfig } from '$lib/server/resolver/types';
@@ -83,7 +83,7 @@ function capabilitiesResultType(capabilities: Json): string | undefined {
 /**
  * The template-driven integration types — exactly the adapters whose
  * playback URL IS the resolved template (mirrors createDefaultAdapters()).
- * Scraper-backed sources (DirectStream / vidsrc-scrape adapter) are skipped:
+ * Scraper-backed sources (DirectStream / direct-stream adapter) are skipped:
  * their real playback URL comes from a scrape, not the template, so a
  * template URL would be a lie.
  */
@@ -177,7 +177,7 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
 
       // Scraper-backed providers resolve through a scrape adapter, not the
       // template — a template URL would NOT be the real playback page.
-      if (provider.adapter_id === VIDSRC_SCRAPE_ADAPTER_ID) continue;
+      if (provider.adapter_id === DIRECT_STREAM_ADAPTER_ID) continue;
 
       // Only template-driven integration types can produce a template URL.
       const integrationType = (source.integration_type ?? provider.integration_type) as IntegrationType | null;

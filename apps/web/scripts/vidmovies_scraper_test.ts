@@ -500,25 +500,25 @@ console.log('§7 pure unit tests — adapter labelling rule');
 console.log('§8 structural test — DirectStream merge source file');
 // ============================================================
 
-// Read the vidsrc-scrape.ts source file and verify the VidMovies group tag
+// Read the direct-stream.ts source file and verify the VidMovies group tag
 // is present and the 28-row cap guards are intact (matching how the repo's
 // other structural tests work).
 {
   const here = dirname(fileURLToPath(import.meta.url));
-  const mergePath = resolve(here, '../src/lib/server/resolver/vidsrc-scrape.ts');
+  const mergePath = resolve(here, '../src/lib/server/resolver/direct-stream.ts');
   const mergeSrc = readFileSync(mergePath, 'utf8');
 
   // The VidMovies group is referenced in the merge.
-  ok(mergeSrc.includes('vidmoviesAdapter'), '§8.1 vidsrc-scrape.ts imports vidmoviesAdapter');
-  ok(mergeSrc.includes("'VidMovies'"), '§8.2 vidsrc-scrape.ts contains the VidMovies server tag');
-  ok(mergeSrc.includes('vidmoviesEnabled'), '§8.3 vidsrc-scrape.ts reads the vidmoviesEnabled toggle');
-  ok(mergeSrc.includes('direct_stream_vidmovies_enabled'), '§8.4 vidsrc-scrape.ts reads the app_config column');
-  ok(mergeSrc.includes("'vidmovies'"), '§8.5 vidsrc-scrape.ts recognises the vidmovies default-server key');
+  ok(mergeSrc.includes('vidmoviesAdapter'), '§8.1 direct-stream.ts imports vidmoviesAdapter');
+  ok(mergeSrc.includes("'VidMovies'"), '§8.2 direct-stream.ts contains the VidMovies server tag');
+  ok(mergeSrc.includes('vidmoviesEnabled'), '§8.3 direct-stream.ts reads the vidmoviesEnabled toggle');
+  ok(mergeSrc.includes('direct_stream_vidmovies_enabled'), '§8.4 direct-stream.ts reads the app_config column');
+  ok(mergeSrc.includes("'vidmovies'"), '§8.5 direct-stream.ts recognises the vidmovies default-server key');
 
   // The 28-row cap is intact (count the guards — should be at least 5: one
   // per group including VidMovies).
   const capMatches = mergeSrc.match(/servers\.length >= 28/g) ?? [];
-  ok(capMatches.length >= 3, '§8.6 servers.length >= 28 guards remain (≥3 — Vidsrc/Vidstream/VidMovies, the 2026-12-24 three-adapter contract)', `got ${capMatches.length}`);
+  ok(capMatches.length >= 3, '§8.6 servers.length >= 28 guards remain (≥3 — legacy/legacy/VidMovies, the 2026-12-24 three-adapter contract)', `got ${capMatches.length}`);
 
   // The 3rd Promise.allSettled member is the vidmoviesAdapter (3-adapter contract).
   ok(mergeSrc.includes('vmvOut'), '§8.7 the 3rd Promise.allSettled slot is vmvOut (VidMovies)');

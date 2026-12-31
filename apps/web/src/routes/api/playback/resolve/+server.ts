@@ -10,7 +10,7 @@ import { RESOLVER_OVERALL_DEADLINE_MS } from '$lib/server/resolver/deadline';
 import { maybeAlertFailureRate, recordResolveOutcome, recordResolveExcluded } from '$lib/server/alerts/metrics';
 import { resolveEmbedFast } from '$lib/server/resolver/service';
 import type { ResolverRequest } from '$lib/server/resolver/types';
-import { lastAdapterTimings } from '$lib/server/resolver/vidsrc-scrape';
+import { lastAdapterTimings } from '$lib/server/resolver/direct-stream';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
   // Part A — prefetch/warm requests carry a header so the resolve route can

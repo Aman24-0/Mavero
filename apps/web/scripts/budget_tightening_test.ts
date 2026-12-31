@@ -4,10 +4,10 @@
  * Verifies the deadline/budget constants were tightened from the baseline:
  *   overall deadline 8s → 5.5s   (deadline.ts)
  *   fast path        6.5s → 4.5s (resolve +server.ts)
- *   per-adapter      3.2s → 2.5s (vidsrc-scrape.ts ADAPTER_BUDGET_MS)
+ *   per-adapter      3.2s → 2.5s (direct-stream.ts ADAPTER_BUDGET_MS)
  *
  * 2026-12-24 — UPDATED TO THE NEW CONTRACT: the three dead providers were
- * removed, so the resolver fan-out is EXACTLY vidsrc + vidstream + vidmovies
+ * removed, so the resolver fan-out is EXACTLY legacy + legacy + vidmovies
  * and the per-label budget map (ADAPTER_BUDGET_BY_LABEL) is gone — every
  * adapter shares the single 2.5s ADAPTER_BUDGET_MS.
  */
@@ -28,7 +28,7 @@ function ok(condition: unknown, label: string) {
 
 const deadline = read('src/lib/server/resolver/deadline.ts');
 const resolveEndpoint = read('src/routes/api/playback/resolve/+server.ts');
-const vidsrc = read('src/lib/server/resolver/vidsrc-scrape.ts');
+const legacy = read('src/lib/server/resolver/direct-stream.ts');
 
 // ===========================================================================
 console.log('\n§1 — Overall deadline: 8s → 5.5s');
@@ -51,32 +51,32 @@ console.log('\n§2 — Fast path: 6.5s → 4.5s');
 console.log('\n§3 — Per-adapter: 3.2s → 2.5s');
 // ===========================================================================
 {
-  ok(vidsrc.includes('ADAPTER_BUDGET_MS = 2_500'), '3a. ADAPTER_BUDGET_MS = 2_500');
-  ok(!vidsrc.includes('ADAPTER_BUDGET_MS = 3_200'), '3b. old 3_200 value removed');
-  ok(!vidsrc.includes('ADAPTER_BUDGET_BY_LABEL'), '3c. per-label budget map removed (single shared budget)');
+  ok(legacy.includes('ADAPTER_BUDGET_MS = 2_500'), '3a. ADAPTER_BUDGET_MS = 2_500');
+  ok(!legacy.includes('ADAPTER_BUDGET_MS = 3_200'), '3b. old 3_200 value removed');
+  ok(!legacy.includes('ADAPTER_BUDGET_BY_LABEL'), '3c. per-label budget map removed (single shared budget)');
 }
 
 // ===========================================================================
 console.log('\n§4 — Fan-out is EXACTLY the three live adapters (new contract)');
 // ===========================================================================
 {
-  ok(vidsrc.includes('vidsrcEnabled'), '4a. Vidsrc toggle preserved');
-  ok(vidsrc.includes('vidstreamEnabled'), '4b. Vidstream toggle preserved');
-  ok(vidsrc.includes('vidmoviesEnabled'), '4c. VidMovies toggle preserved');
+  ok(legacy.includes('legacyEnabled'), '4a. legacy toggle preserved');
+  ok(legacy.includes('legacyEnabled'), '4b. legacy toggle preserved');
+  ok(legacy.includes('vidmoviesEnabled'), '4c. VidMovies toggle preserved');
   // The removed adapters must be gone from the fan-out AND the file entirely.
-  ok(vidsrc.includes("const [vidsrcOut, rivOut, vmvOut] = await Promise.allSettled("), '4d. fan-out destructures exactly three settle results');
+  ok(legacy.includes("const [legacyOut, rivOut, vmvOut] = await Promise.allSettled("), '4d. fan-out destructures exactly three settle results');
   // Exactly three timed() fan-out members — the removed groups are gone.
-  const timedCalls = (vidsrc.match(/timed\('([a-z]+)'/g) ?? []).map((m) => m.slice(7, -1));
-  ok(JSON.stringify(timedCalls) === JSON.stringify(['vidsrc', 'vidstream', 'vidmovies']), '4e. fan-out members are EXACTLY vidsrc/vidstream/vidmovies', `got ${JSON.stringify(timedCalls)}`);
-  ok(vidsrc.includes('Promise.allSettled'), '4f. Promise.allSettled fan-out preserved');
+  const timedCalls = (legacy.match(/timed\('([a-z]+)'/g) ?? []).map((m) => m.slice(7, -1));
+  ok(JSON.stringify(timedCalls) === JSON.stringify(['legacy', 'legacy', 'vidmovies']), '4e. fan-out members are EXACTLY legacy/legacy/vidmovies', `got ${JSON.stringify(timedCalls)}`);
+  ok(legacy.includes('Promise.allSettled'), '4f. Promise.allSettled fan-out preserved');
 }
 
 // ===========================================================================
 console.log('\n§5 — Play OK summary lists exactly the three groups');
 // ===========================================================================
 {
-  ok(vidsrc.includes('(Vidsrc:${vidsrcCount} Vidstream:${vidstreamCount} VidMovies:${vidmoviesCount})'), '5a. Telegram payload lists Vidsrc/Vidstream/VidMovies only');
-  ok(vidsrc.includes("'(Vidsrc:', vidsrcCount, 'Vidstream:', vidstreamCount, 'VidMovies:', vidmoviesCount, ')'"), '5b. resolve-complete log lists the three groups only');
+  ok(legacy.includes('(legacy:${legacyCount} legacy:${legacyCount} VidMovies:${vidmoviesCount})'), '5a. Telegram payload lists legacy/legacy/VidMovies only');
+  ok(legacy.includes("'(legacy:', legacyCount, 'legacy:', legacyCount, 'VidMovies:', vidmoviesCount, ')'"), '5b. resolve-complete log lists the three groups only');
 }
 
 console.log(`\nBudget tightening test: ${passed} passed, ${failed} failed (of ${passed + failed})`);

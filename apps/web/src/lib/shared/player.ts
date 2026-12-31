@@ -9,7 +9,7 @@ export type PlayerSubtitleTrack = {
   url: string;
   language?: string;
   label?: string;
-  /** Round 36 E — origin tag ('vidstream' for Rivestream captions). */
+  /** Round 36 E — origin tag ('legacy' for legacy captions). */
   origin?: string;
 };
 
@@ -148,8 +148,8 @@ export type PlayerSource = {
     protocol?: PlayerProtocol;
     note?: string;
     /**
-     * The hosting adapter_id that produced this source ('vidstream' for the
-     * DirectStream Vidstream member, etc.). Lets downstream consumers
+     * The hosting adapter_id that produced this source ('legacy' for the
+     * DirectStream legacy member, etc.). Lets downstream consumers
      * identify the producing adapter by exact id instead of fragile
      * providerName substring matching.
      */

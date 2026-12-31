@@ -29,7 +29,7 @@ import type { AdapterLoadContext, PlayerEvent, PlayerEventHandler, PlayerProvide
  * provider's own player to enter fullscreen). Every other capability is
  * `false` until a provider-specific adapter (Phase 3) overrides it.
  *
- * Provider-specific embed adapters (VidSrc, VidAPI.qzz.io, Viduki) are
+ * Provider-specific embed adapters (legacy, VidAPI.qzz.io, Viduki) are
  * registered ahead of this generic adapter in
  * the registry; `canHandle()` will match by source URL origin.
  */

@@ -1490,8 +1490,6 @@ export type Database = {
           telegram_url: string | null
           discord_url: string | null
           updated_at: string
-          scraper_vidsrc_embed_domain: string | null
-          scraper_vidsrc_cdn_domains: string | null
           scraper_enabled: boolean
           livetv_indian_proxy_url: string | null
         }
@@ -1500,8 +1498,6 @@ export type Database = {
           telegram_url?: string | null
           discord_url?: string | null
           updated_at?: string
-          scraper_vidsrc_embed_domain?: string | null
-          scraper_vidsrc_cdn_domains?: string | null
           scraper_enabled?: boolean
           livetv_indian_proxy_url?: string | null
         }
@@ -1510,8 +1506,6 @@ export type Database = {
           telegram_url?: string | null
           discord_url?: string | null
           updated_at?: string
-          scraper_vidsrc_embed_domain?: string | null
-          scraper_vidsrc_cdn_domains?: string | null
           scraper_enabled?: boolean
           livetv_indian_proxy_url?: string | null
         }

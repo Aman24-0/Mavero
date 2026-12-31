@@ -84,9 +84,9 @@
   })();
 
   // Round 36 E / Round 42/45/53 — subtitle source labels: the origin tag
-  // stamped by the adapter that produced the track ('vidstream' for the
-  // Rivestream captions).
-  const subtitleSourceLabels: Record<string, string> = { vidstream: 'Vidstream' };
+  // stamped by the adapter that produced the track. No source tags tracks
+  // today (the caption-producing groups were removed), so the map is empty.
+  const subtitleSourceLabels: Record<string, string> = {};
   $: subtitleSources = [...new Set(tracks.map((t) => t.origin ?? 'default'))];
   let activeSubtitleSource = 'all';
   $: filteredTracks = activeSubtitleSource === 'all'

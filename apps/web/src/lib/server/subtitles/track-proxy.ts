@@ -12,7 +12,7 @@
  * native-HLS providers — see external-subtitles.ts), so EVERY cross-origin
  * caption URL must travel through a SAME-ORIGIN path to ever render.
  * Verified against the live providers:
- *   * Vidstream captions (Citadel): img1.fodcyy.com serves the VTT with NO
+ *   * legacy captions (Citadel): img1.fodcyy.com serves the VTT with NO
  *     Access-Control-Allow-Origin header at all — unfixable browser-side;
  *   * VDRK already used its own same-origin proxy (vdrk.ts) and works.
  * CSP media-src is a SECOND independent gate for the raw hosts — routing the
@@ -119,7 +119,7 @@ function cacheSet(key: string, text: string): void {
  * 2026-12-26 — UPSTREAM IDENTITY + SAFE REDIRECT FOLLOW.
  *
  * The bare fetch (only an Accept header, `redirect: 'error'`) works for the
- * Vidstream captions (img1.fodcyy.com → 200) but caption CDNs that gate on
+ * legacy captions (img1.fodcyy.com → 200) but caption CDNs that gate on
  * the player's identity REJECT it (verified live: a caption host answered
  * 502 for every proxied track while the file itself was a valid WebVTT).
  * Caption CDNs gate on the browser identity (User-Agent + the player's

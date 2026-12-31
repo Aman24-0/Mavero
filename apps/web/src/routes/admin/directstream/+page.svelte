@@ -11,9 +11,7 @@
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
   const nativeAdapters = $derived([
-    { name: 'Vidstream', key: 'vidstreamEnabled', enabled: data.dsConfig.vidstreamEnabled, meta: 'Direct adapter · per-language URLs' },
     { name: 'VidMovies', key: 'vidmoviesEnabled', enabled: data.dsConfig.vidmoviesEnabled, meta: 'Direct adapter · MP4' },
-    { name: 'VidBang', key: 'vidbangEnabled', enabled: data.dsConfig.vidbangEnabled, meta: 'Direct adapter · HLS' },
   ]);
 
   const enabledAdapters = $derived(nativeAdapters.filter(a => a.enabled).length);
@@ -119,9 +117,7 @@
     const current = adapterToggle.states[key] ?? false;
     await adapterToggle.run(key, current, async () => {
       const form = new FormData();
-      form.set('ds_vidstream_enabled', String(adapterToggle.states.vidstreamEnabled ?? data.dsConfig.vidstreamEnabled));
       form.set('ds_vidmovies_enabled', String(adapterToggle.states.vidmoviesEnabled ?? data.dsConfig.vidmoviesEnabled));
-      form.set('ds_vidbang_enabled', String(adapterToggle.states.vidbangEnabled ?? data.dsConfig.vidbangEnabled));
       const res = await fetch('?/saveConfig', { method: 'POST', body: form });
       return unwrapAction(res);
     });
@@ -159,7 +155,7 @@
   let testTmdbId = $state<number | null>(null);
   let testSeason = $state<number | null>(1);
   let testEpisode = $state<number | null>(1);
-  let testAdapter = $state<'all' | 'vidstream' | 'vidmovies' | 'vidbang'>('all');
+  let testAdapter = $state<'all' | 'vidmovies'>('all');
   let testRunning = $state(false);
   let testError = $state('');
   let testResults = $state<TestAdapterReport[]>([]);
@@ -390,9 +386,7 @@
         <span>Adapter</span>
         <select bind:value={testAdapter} disabled={testRunning}>
           <option value="all">All</option>
-          <option value="vidstream">Vidstream</option>
           <option value="vidmovies">VidMovies</option>
-          <option value="vidbang">VidBang</option>
         </select>
       </label>
     </div>

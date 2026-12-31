@@ -96,8 +96,8 @@ export async function getLivetvIndianProxyUrl(client: SupabaseClient<Database>):
  * @returns `{ enabled: boolean }` — the global on/off toggle
  *          (app_config.scraper_enabled). The per-adapter toggles
  *          (direct_stream_*_enabled) are read by the DirectStream adapter
- *          itself; the vidsrc scraper config columns are retired with the
- *          vidsrc adapter (2026-12-25).
+ *          itself; the legacy scraper config columns are retired with the
+ *          legacy adapter (2026-12-25).
  */
 export async function getScraperConfig(client: SupabaseClient<Database>): Promise<{ enabled: boolean }> {
         try {

@@ -126,11 +126,11 @@ function createSourceSelectionStateMachine() {
 // Test 1: movie default — no progress, default = VidY → VidY selected
 {
   const sm = createSourceSelectionStateMachine();
-  sm.setSourceOptions(['vidsrc', 'vidy', 'vidphantom']);
+  sm.setSourceOptions(['legacy', 'vidy', 'vidphantom']);
   sm.setDefaultSource('vidy');
   sm.setProgressReady(true);
   sm.trySelect();
-  assert.strictEqual(sm.getSelected(), 'vidy', 'Test 1: movie default VidY selected, not VidSrc');
+  assert.strictEqual(sm.getSelected(), 'vidy', 'Test 1: movie default VidY selected, not legacy');
 }
 
 // Test 2: series default — no progress, default = FilmU → FilmU selected
@@ -146,7 +146,7 @@ function createSourceSelectionStateMachine() {
 // Test 3: saved source beats default — saved = VidPhantom, default = VidY → VidPhantom
 {
   const sm = createSourceSelectionStateMachine();
-  sm.setSourceOptions(['vidsrc', 'vidy', 'vidphantom']);
+  sm.setSourceOptions(['legacy', 'vidy', 'vidphantom']);
   sm.setSavedSource('vidphantom');
   sm.setDefaultSource('vidy');
   sm.setProgressReady(true);
@@ -157,7 +157,7 @@ function createSourceSelectionStateMachine() {
 // Test 4: invalid saved source — saved = deleted, default = VidY → VidY
 {
   const sm = createSourceSelectionStateMachine();
-  sm.setSourceOptions(['vidsrc', 'vidy', 'vidphantom']);
+  sm.setSourceOptions(['legacy', 'vidy', 'vidphantom']);
   sm.setSavedSource('deleted-source');
   sm.setDefaultSource('vidy');
   sm.setProgressReady(true);
@@ -168,16 +168,16 @@ function createSourceSelectionStateMachine() {
 // Test 5: no saved, no default → sourceOptions[0]
 {
   const sm = createSourceSelectionStateMachine();
-  sm.setSourceOptions(['vidsrc', 'vidy', 'vidphantom']);
+  sm.setSourceOptions(['legacy', 'vidy', 'vidphantom']);
   sm.setProgressReady(true);
   sm.trySelect();
-  assert.strictEqual(sm.getSelected(), 'vidsrc', 'Test 5: no saved/default → sourceOptions[0]');
+  assert.strictEqual(sm.getSelected(), 'legacy', 'Test 5: no saved/default → sourceOptions[0]');
 }
 
 // Test 6: selection does NOT fire before progressReady — the root cause of BUG 1
 {
   const sm = createSourceSelectionStateMachine();
-  sm.setSourceOptions(['vidsrc', 'vidy', 'vidphantom']);
+  sm.setSourceOptions(['legacy', 'vidy', 'vidphantom']);
   sm.setDefaultSource('vidy');
   // progressReady is still false — selection must NOT happen
   sm.trySelect();
@@ -216,7 +216,7 @@ function createProgressWriterMock(sourceId: string) {
 
 // Test 9: source switch flushes old writer before dispose
 {
-  const oldWriter = createProgressWriterMock('vidsrc');
+  const oldWriter = createProgressWriterMock('legacy');
   oldWriter.update(56, 3600, false);
   // Simulate source switch: flush → dispose → new writer
   await oldWriter.flush();
@@ -230,7 +230,7 @@ function createProgressWriterMock(sourceId: string) {
 
 // Test 10: old source event cannot write to new writer
 {
-  const oldWriter = createProgressWriterMock('vidsrc');
+  const oldWriter = createProgressWriterMock('legacy');
   const newWriter = createProgressWriterMock('vidphantom');
   oldWriter.update(56, 3600, false);
   // Switch: flush old, dispose old, create new

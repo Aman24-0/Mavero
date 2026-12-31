@@ -79,20 +79,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   // Round 36 C / Round 41/42/45/50/53 — read DirectStream per-source settings from
   // app_config. (Round 60 — the OLD Stremio-addon third group was removed
   // entirely; 2026-12-27 — the group that had rejoined on 2026-12-26 was
-  // removed again, so only the vidstream + vidmovies toggles remain,
-  // read below with the same default-true semantics.)
+  // removed again, so only the vidmovies toggle remains, read below with the
+  // same default-true semantics.)
   // Round 50 — VidMovies (ski245raja MP4) toggle + base domain +
   // language list join the same read; 'vidmovies' is a default-server
   // option. The dead VidPlay columns were dropped in round 53.
   // 2026-12-24 — the three dead-provider entries were removed from this
   // read (their toggles/columns are retired with the adapters).
   const dsConfig: {
-    vidstreamEnabled: boolean;
     vidmoviesEnabled: boolean;
     vidmoviesBaseDomain: string;
     vidmoviesLanguages: string;
   } = {
-    vidstreamEnabled: true,
     vidmoviesEnabled: true,
     vidmoviesBaseDomain: 'https://ski245raja.bar',
     vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
@@ -101,7 +99,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     const { data: cfg } = await locals.supabase.from('app_config').select('*').eq('id', 1).single();
     const cfgAny = cfg as Record<string, unknown> | null;
     if (cfgAny) {
-      if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') dsConfig.vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') dsConfig.vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
       if (typeof cfgAny.direct_stream_vidmovies_base_domain === 'string' && cfgAny.direct_stream_vidmovies_base_domain.trim()) {
         dsConfig.vidmoviesBaseDomain = cfgAny.direct_stream_vidmovies_base_domain.trim();
@@ -284,7 +281,6 @@ export const actions: Actions = {
       // Uses the service-role admin client because the user-bound SSR client
       // may lack RLS write permissions on app_config.
       if (form.get('ds_settings') === 'true') {
-        const vidstream = form.get('ds_vidstream_enabled') === 'true';
         const vidmovies = form.get('ds_vidmovies_enabled') === 'true';
         // Phase 4b: the ds_default_server form field was removed from the admin
         // UI. The default-source concept is gone — the resolver fires all
@@ -325,7 +321,6 @@ export const actions: Actions = {
           const { error: dsError } = await adminClient
             .from('app_config')
             .update({
-              direct_stream_vidstream_enabled: vidstream,
               direct_stream_vidmovies_enabled: vidmovies,
               direct_stream_vidmovies_base_domain: vidmoviesBaseDomain,
               direct_stream_vidmovies_languages: vidmoviesLanguages,
@@ -500,7 +495,7 @@ export const actions: Actions = {
       const form = await request.formData();
       const key = String(form.get('key') ?? '');
       const enabled = String(form.get('enabled')) === 'true';
-      const validKeys = new Set(['vidstream', 'vidmovies']);
+      const validKeys = new Set(['vidmovies']);
       if (!validKeys.has(key)) return fail(400, { message: 'Invalid DirectStream server key.' });
       const adminClient = createSupabaseAdminClient();
       await adminClient.from('app_config').update({ [`direct_stream_${key}_enabled`]: enabled } as never).eq('id', 1);

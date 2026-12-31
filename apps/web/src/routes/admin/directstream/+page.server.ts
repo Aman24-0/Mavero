@@ -8,9 +8,7 @@ import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 import type { Actions, PageServerLoad } from './$types';
 
 const DEFAULT_DS_CONFIG = {
-  vidstreamEnabled: true,
   vidmoviesEnabled: true,
-  vidbangEnabled: true,
   vidmoviesBaseDomain: 'https://ski245raja.bar',
   vidmoviesLanguages: 'Hindi,English,Tamil,Telugu,Kannada,Malayalam',
 };
@@ -26,9 +24,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   const dsConfig = { ...DEFAULT_DS_CONFIG };
   const cfgAny = cfgResult.data as Record<string, unknown> | null;
   if (cfgAny) {
-    if (typeof cfgAny.direct_stream_vidstream_enabled === 'boolean') dsConfig.vidstreamEnabled = cfgAny.direct_stream_vidstream_enabled;
     if (typeof cfgAny.direct_stream_vidmovies_enabled === 'boolean') dsConfig.vidmoviesEnabled = cfgAny.direct_stream_vidmovies_enabled;
-    if (typeof cfgAny.direct_stream_vidbang_enabled === 'boolean') dsConfig.vidbangEnabled = cfgAny.direct_stream_vidbang_enabled;
   }
 
   return {
@@ -45,9 +41,7 @@ export const actions: Actions = {
     const { error: e } = await adminClient
       .from('app_config')
       .update({
-        direct_stream_vidstream_enabled: form.get('ds_vidstream_enabled') === 'true',
         direct_stream_vidmovies_enabled: form.get('ds_vidmovies_enabled') === 'true',
-        direct_stream_vidbang_enabled: form.get('ds_vidbang_enabled') === 'true',
         updated_at: new Date().toISOString(),
       } as Record<string, unknown> as never)
       .eq('id', 1);

@@ -3,15 +3,15 @@
   // server pill. Part 1 data mapping (2026-12):
   //
   //   ┌ SERVER ─────┬ SOURCE ──────┬ QUALITY ─────┐
-  //   │ Vidstream ● │ Auto         │ Auto (1080p) │
-  //   │ Vidstream ● │ English      │ 1080p        │
+  //   │ legacy ● │ Auto         │ Auto (1080p) │
+  //   │ legacy ● │ English      │ 1080p        │
   //   │ VidMovies ● │ Hindi        │ 720p …       │
   //   └─────────────┴──────────────┴──────────────┘
   //
   //   * SERVER  — the actual ADAPTERS that produced URLs for this title, flat
   //     (NO group headers, NEVER "DirectStream" — that is the native player's
-  //     name, not a source). Derived from `servers[].server` (Vidstream,
-  //     Vidstream, VidMovies — the resolver's merged groups).
+  //     name, not a source). Derived from `servers[].server` (legacy,
+  //     legacy, VidMovies — the resolver's merged groups).
   //     The field already exists on the resolver result — no hardcoded list,
   //     no resolver change needed. Choosing an adapter switches playback to
   //     that adapter's first URL (the shell's EXISTING setServer — no
@@ -182,7 +182,7 @@
      (calc(100vw - 32px) portrait / calc(100vw - 20px) landscape) while the
      glass sheet itself is inset + has its own 14px padding, so the grid
      was wider than the sheet's CONTENT box and the right-hand source label
-     (e.g. "Vidstream") spilled past the sheet's right edge. The grid now
+     (e.g. "legacy") spilled past the sheet's right edge. The grid now
      fills the sheet's content box (width: 100%) and every flex child can
      shrink (min-width: 0) with overflow hidden + ellipsis, so nothing ever
      leaves the sheet in portrait or landscape. */
@@ -205,7 +205,7 @@
   .row:focus-visible { outline: 2px solid var(--pg-accent-ink, #c81f52); outline-offset: 1px; }
   .row[aria-selected='true'] { background: rgba(255, 77, 125, 0.13); color: var(--pg-accent-ink, #c81f52); font-weight: 650; }
   .rn { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  /* FIX 6 — the right-hand meta label ("Vidstream", "Auto") may shrink too:
+  /* FIX 6 — the right-hand meta label ("legacy", "Auto") may shrink too:
      without it the label forced the row past the sheet edge in portrait. */
   .rm { margin-left: auto; font-family: 'Azeret Mono', ui-monospace, monospace; font-size: 9.5px; color: var(--pg-ink-deep, #8b95a3); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; }
   .dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: rgba(12, 16, 24, 0.16); box-shadow: none; }

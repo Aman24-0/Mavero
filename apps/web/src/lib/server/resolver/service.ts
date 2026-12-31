@@ -33,8 +33,8 @@ export type ResolverClient = SupabaseClient<Database>;
  * Resolves ONLY the requested source, and ONLY when that source's own
  * adapter is a zero-network template adapter (integration types 'template',
  * 'direct', 'embed' — the provider templates render by string substitution
- * and return instantly). The DirectStream fan-out (the 'api'/'vidsrc-scrape'
- * adapters — vidstream / vidmovies) is NEVER attempted here, and
+ * and return instantly). The DirectStream fan-out (the 'api'/'direct-stream'
+ * adapter — vidmovies) is NEVER attempted here, and
  * neither is the fallback walk: those belong to the slow phase (the existing
  * full `resolveSource` call, which stays unchanged).
  *
@@ -86,7 +86,7 @@ export async function resolveEmbedFast(
 
   // Template-only: the adapter the full resolve would pick must be a
   // zero-network template adapter. Anything else (api / custom / the
-  // vidsrc-scrape DirectStream fan-out) → null → the caller answers
+  // direct-stream DirectStream fan-out) → null → the caller answers
   // `pending` and the player waits for the slow phase.
   const adapter = adapterFor(config, dependencies);
   const integrationType = adapter?.integrationType;

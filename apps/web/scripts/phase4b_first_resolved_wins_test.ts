@@ -9,7 +9,7 @@
  *      ordering functions.
  *   3. The admin api-sources page no longer has the `dsDefaultServer` field
  *      or the `ds_default_server` form input.
- *   4. The vidsrc-scrape resolver no longer reads `direct_stream_default_server`
+ *   4. The legacy-scrape resolver no longer reads `direct_stream_default_server`
  *      from app_config or stamps `defaultServer` into the result metadata.
  *   5. The player types no longer carry the `defaultServer` field.
  *
@@ -43,11 +43,11 @@ ok(!service.includes('applyOrderedDefaultSourceOrdering('), '§1b. service.ts do
 ok(!service.includes('defaultSourceIds'), '§1c. service.ts does NOT reference defaultSourceIds');
 ok(!service.includes('const defaultId ='), '§1d. service.ts does NOT read defaultSourceId from the request');
 
-// === §2 The vidsrc-scrape resolver does NOT read or stamp defaultServer ===
-const scrape = read('src/lib/server/resolver/vidsrc-scrape.ts');
-ok(!scrape.includes('defaultServerPref'), '§2a. vidsrc-scrape.ts does NOT reference defaultServerPref');
-ok(!scrape.includes("direct_stream_default_server"), '§2b. vidsrc-scrape.ts does NOT read direct_stream_default_server from app_config');
-ok(!scrape.includes('defaultServer:'), '§2c. vidsrc-scrape.ts does NOT stamp defaultServer into the result metadata');
+// === §2 The legacy-scrape resolver does NOT read or stamp defaultServer ===
+const scrape = read('src/lib/server/resolver/direct-stream.ts');
+ok(!scrape.includes('defaultServerPref'), '§2a. direct-stream.ts does NOT reference defaultServerPref');
+ok(!scrape.includes("direct_stream_default_server"), '§2b. direct-stream.ts does NOT read direct_stream_default_server from app_config');
+ok(!scrape.includes('defaultServer:'), '§2c. direct-stream.ts does NOT stamp defaultServer into the result metadata');
 
 // === §3 The admin api-sources page does NOT have the dsDefaultServer field ===
 const pageSvelte = read('src/routes/admin/embed/+page.svelte');

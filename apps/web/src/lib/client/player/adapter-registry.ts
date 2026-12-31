@@ -24,7 +24,7 @@ import { BingeApiPlayerAdapter } from './providers/bingeapi-adapter';
  * VidVault, and the generic EmbedPlayerAdapter fallback.
  * (2026-12-24 — the three embed adapters of the providers deleted from the
  * DB in the same round were REMOVED together with them; 2026-12-25 — the
- * VidSrc embed adapter was REMOVED with the vidsrc provider.)
+ * legacy embed adapter was REMOVED with the legacy provider.)
  *
  * Registration order:
  *   1. DirectPlayerAdapter — handles `source.type === 'direct'`.

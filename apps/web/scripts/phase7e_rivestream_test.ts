@@ -7,7 +7,7 @@ import type { TrustedResolutionConfig } from '$lib/server/resolver/types';
 
 const providerId = '00000000-0000-4000-8000-0000000007e5';
 const sourceId = '00000000-0000-4000-8000-0000000007e6';
-const riveStreamOrigin = 'https://www.rivestream.app';
+const riveStreamOrigin = 'https://www.legacy.app';
 
 const capabilities = {
   movie: true,

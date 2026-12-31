@@ -14,7 +14,7 @@
  *     burst guard) are untouched.
  *
  * KNOWN EXCEPTION: src/lib/shared/livetv-proxy.ts carries Live TV proxy
- * allowlist hostnames (hotstar.com, vidsrc.party, etc.) in the client bundle.
+ * allowlist hostnames (hotstar.com, legacy.party, etc.) in the client bundle.
  * This is the Live TV in-app proxy allowlist (client-side by design — the
  * proxy checks host eligibility before forwarding). It is SEPARATE from the
  * playback resolve flow and does not expose media URLs or API keys.
@@ -34,22 +34,21 @@ function ok(condition: unknown, label: string) {
   else { failed += 1; console.log(`  FAIL - ${label}`); }
 }
 
-const vidsrc = read('src/lib/server/resolver/vidsrc-scrape.ts');
-const rivestream = read('src/lib/server/resolver/rivestream.ts');
+const legacy = read('src/lib/server/resolver/direct-stream.ts');
 const workerUrl = read('src/lib/server/stream/worker-url.ts');
 const csp = read('netlify.toml');
 
 // Provider hostnames that must NEVER appear in the resolve response
 const PROVIDER_HOSTS = [
-  'vidsrc.party', 'rivestream.app', 'ski245raja',
+  'legacy.party', 'legacy.app', 'ski245raja',
 ];
 
 // ===========================================================================
-console.log('\n§1 — Every rivestream media URL goes through workerProxyUrl');
+console.log('\n§1 — Every legacy media URL goes through workerProxyUrl');
 // ===========================================================================
 {
-  ok(rivestream.includes('workerProxyUrl'), '1a. the rivestream adapter wraps media URLs through workerProxyUrl');
-  ok(rivestream.includes("import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url'"), '1b. workerProxyUrl imported from the stream module');
+  ok(legacy.includes('workerProxyUrl'), '1a. the legacy adapter wraps media URLs through workerProxyUrl');
+  ok(legacy.includes("import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url'"), '1b. workerProxyUrl imported from the stream module');
 }
 
 // ===========================================================================
@@ -77,12 +76,12 @@ console.log('\n§3 — CSP only allows worker host in media-src');
 }
 
 // ===========================================================================
-console.log('\n§4 — vidsrc-scrape.ts forwards per-entry qualities in the merge');
+console.log('\n§4 — direct-stream.ts forwards per-entry qualities in the merge');
 // ===========================================================================
 {
-  // The rivestream merge passes the per-language quality variants through
+  // The legacy merge passes the per-language quality variants through
   // (each quality URL is already workerProxyUrl-wrapped by the adapter).
-  ok(vidsrc.includes('qualities: srv.qualities'), '4a. the Vidstream merge forwards the per-entry qualities (wrapped by the adapter)');
+  ok(legacy.includes('qualities: srv.qualities'), '4a. the legacy merge forwards the per-entry qualities (wrapped by the adapter)');
 }
 
 // ===========================================================================
@@ -112,8 +111,8 @@ console.log('\n§7 — Known exception: Live TV proxy allowlist');
   const livetv = read('src/lib/shared/livetv-proxy.ts');
   ok(livetv.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7a. Live TV proxy has a client-side allowlist (by design — separate from resolve)');
   // This is NOT in the resolve flow — it's for the in-app /api/livetv/stream-proxy
-  ok(!rivestream.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7b. the rivestream adapter does NOT reference the Live TV allowlist');
-  ok(!vidsrc.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7c. vidsrc-scrape does NOT reference the Live TV allowlist');
+  ok(!legacy.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7b. the legacy adapter does NOT reference the Live TV allowlist');
+  ok(!legacy.includes('LIVETV_PROXY_HOST_SUFFIXES'), '7c. legacy-scrape does NOT reference the Live TV allowlist');
 }
 
 console.log(`\nSecurity test: ${passed} passed, ${failed} failed (of ${passed + failed})`);

@@ -1,7 +1,7 @@
 /**
  * DirectStream benchmark — measures the REAL production resolve path.
  *
- * Why this exists: the adapter budgets in vidsrc-scrape.ts (2.5s default
+ * Why this exists: the adapter budgets in direct-stream.ts (2.5s default
  * per adapter) and the player's hung-stream watchdog were tuned by hand. This
  * module runs the actual resolver against a fixed set of titles and reports,
  * per run:
@@ -19,7 +19,7 @@
  */
 
 import { resolveSource } from './service';
-import { lastAdapterTimings } from './vidsrc-scrape';
+import { lastAdapterTimings } from './direct-stream';
 import { preflightUrl } from './preflight';
 
 export type BenchmarkTitle = {

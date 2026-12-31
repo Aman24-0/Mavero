@@ -2,7 +2,7 @@
   import { browser } from '$app/environment';
   // Production-hardening round — beforeNavigate powers the INSTANT embed
   // iframe teardown: heavy cross-origin provider frames (VidRift / VidCore
-  // / vidsrc …) are neutralized (about:blank swap) the moment a navigation
+  // / legacy …) are neutralized (about:blank swap) the moment a navigation
   // away from the player is confirmed, so the browser never blocks the
   // back transition on a multi-second browsing-context destruction.
   import { beforeNavigate, goto } from '$app/navigation';
@@ -673,7 +673,7 @@
   // ── Production-hardening round: INSTANT back-navigation from the player ──
   //
   // SYMPTOM (user report): with a heavy cross-origin provider embed
-  // (VidRift / VidCore / vidsrc …) playing, Back took 3-4 seconds.
+  // (VidRift / VidCore / legacy …) playing, Back took 3-4 seconds.
   //
   // DIAGNOSIS: everything in this route's teardown is already
   // non-blocking (progress flushes are fire-and-forget IndexedDB,
@@ -873,7 +873,7 @@
     resumeApplied = false;
     // Phase 4: pass the current playback position as startPosition so the
     // manager can append startAt URL params for embed providers that
-    // support it (VidSrc, VidAPI.qzz.io).
+    // support it (legacy, VidAPI.qzz.io).
     // For the INITIAL load, startPosition = resumeTime (from saved progress).
     // For MANUAL source switches, startPosition = currentPlaybackTime
     // (the position the user was at in the previous source).

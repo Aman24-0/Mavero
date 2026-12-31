@@ -3,7 +3,7 @@
  *
  * PROVEN CAUSE: a cold resolve at 6010ms exceeded the 4.5s fast deadline.
  * The resolve was HEALTHY (succeeded ~2s after the deadline). The parallel
- * fan-out (vidsrc 2.5s + vidstream 2.5s + vidmovies 2.5s) fits in 7s; 5.5s was
+ * fan-out (legacy 2.5s + legacy 2.5s + vidmovies 2.5s) fits in 7s; 5.5s was
  * too tight for a cold Lambda that also pays boot + DB + Redis connect.
  *
  * FIX:
@@ -32,7 +32,7 @@ function ok(condition: unknown, label: string) {
 
 const deadline = read('src/lib/server/resolver/deadline.ts');
 const resolveEndpoint = read('src/routes/api/playback/resolve/+server.ts');
-const vidsrc = read('src/lib/server/resolver/vidsrc-scrape.ts');
+const legacy = read('src/lib/server/resolver/direct-stream.ts');
 const manager = read('src/lib/client/player/PlaybackManager.ts');
 
 // ===========================================================================
@@ -57,9 +57,9 @@ console.log('\n§2 — Overall deadline: 7s → 9s');
 console.log('\n§3 — Per-adapter budgets UNCHANGED (2.5s)');
 // ===========================================================================
 {
-  ok(vidsrc.includes('ADAPTER_BUDGET_MS = 2_500'), '3a. ADAPTER_BUDGET_MS = 2_500 (unchanged)');
-  ok(!vidsrc.includes('ADAPTER_BUDGET_BY_LABEL'), '3b. per-label budget map stays removed (single shared budget)');
-  ok(!vidsrc.includes('ADAPTER_BUDGET_MS = 3_200'), '3c. old 3_200 NOT reintroduced');
+  ok(legacy.includes('ADAPTER_BUDGET_MS = 2_500'), '3a. ADAPTER_BUDGET_MS = 2_500 (unchanged)');
+  ok(!legacy.includes('ADAPTER_BUDGET_BY_LABEL'), '3b. per-label budget map stays removed (single shared budget)');
+  ok(!legacy.includes('ADAPTER_BUDGET_MS = 3_200'), '3c. old 3_200 NOT reintroduced');
 }
 
 // ===========================================================================

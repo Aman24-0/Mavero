@@ -74,7 +74,7 @@ function resultFromAdapter(result: Awaited<ReturnType<ProviderAdapter['resolve']
   // crossorigin attribute produced ZERO cues). Rewriting every absolute
   // cross-origin caption URL into the same-origin track-proxy path clears
   // BOTH gates (the browser CORS gate AND CSP media-src) for all adapters —
-  // the Vidstream captions (img1.fodcyy.com, which serves NO ACAO header at
+  // the legacy captions (img1.fodcyy.com, which serves NO ACAO header at
   // all) and any future source. Same-
   // origin tracks (VDRK proxy paths, relative URLs) pass through unchanged.
   const subtitles = result.subtitles?.map((track) => {

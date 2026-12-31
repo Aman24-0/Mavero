@@ -1,11 +1,11 @@
 /**
  * VidMovies (ski245raja MP4) resolver adapter — round 50 (2026-11).
  *
- * SECOND DirectStream server group (fan-out order: Vidstream → VidMovies).
+ * SECOND DirectStream server group (fan-out order: legacy → VidMovies).
  * Scrapes
  * `https://ski245raja.bar/fast/{imdbId}` for direct MP4 URLs and exposes ONE
  * SERVER ROW PER AUDIO LANGUAGE in the player's Server sheet — exactly the way
- * Vidstream already appears there.
+ * legacy already appears there.
  *
  * MOVIES and SERIES are scraped DIFFERENTLY (see vidmovies-scraper.ts §1):
  *   * MOVIE — one fetch (no query string), every language parsed from the
@@ -82,14 +82,14 @@ function requirePositiveInt(raw: number | undefined): number {
 
 /**
  * Builds the playback URL for a VidMovies MP4 — same shape as the DirectStream
- * adapter's `buildPlaybackUrl()` (in vidsrc-scrape.ts). When the Worker is
+ * adapter's `buildPlaybackUrl()` (in direct-stream.ts). When the Worker is
  * configured, the URL is wrapped server-side (the Worker adds CORS + the
  * forced Referer for ski245raja.site); when it is NOT, the raw URL is returned
  * and the client's wireHlsEngine routes it through the in-app
  * /api/livetv/stream-proxy via the isLivetvProxyUrl() check.
  *
- * Local copy of the helper — kept local on purpose (mirrors the rivestream.ts
- * convention) so the file has no import cycle with vidsrc-scrape.ts.
+ * Local copy of the helper — kept local on purpose (mirrors the legacy.ts
+ * convention) so the file has no import cycle with direct-stream.ts.
  */
 function buildPlaybackUrl(rawMp4Url: string, referer: string): string {
   const workerBase = (publicEnv.PUBLIC_STREAM_PROXY_URL ?? '').replace(/\/+$/, '');
@@ -102,7 +102,7 @@ function buildPlaybackUrl(rawMp4Url: string, referer: string): string {
 
 /**
  * Maps a `ScraperError` to the resolver's typed error vocabulary. Mirrors
- * `mapScraperError()` in vidsrc-scrape.ts but with a VidMovies-specific message
+ * `mapScraperError()` in direct-stream.ts but with a VidMovies-specific message
  * (so the player UI shows the right "try another source" wording).
  */
 function mapScraperError(error: ScraperError): ResolverError {
@@ -137,7 +137,7 @@ function mapScraperError(error: ScraperError): ResolverError {
   }
 }
 
-/** Overrides the `message` on a `ResolverError` (mirrors vidsrc-scrape.ts). */
+/** Overrides the `message` on a `ResolverError` (mirrors direct-stream.ts). */
 function overrideMessage(error: ResolverError, message: string): ResolverError {
   Object.defineProperty(error, 'message', { value: message, configurable: true, writable: true });
   return error;

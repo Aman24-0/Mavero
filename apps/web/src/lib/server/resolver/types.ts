@@ -64,7 +64,7 @@ export type SubtitleSource = {
   url: string;
   language?: string;
   label?: string;
-  /** Round 36 E — origin tag ('vidstream' for Rivestream captions). */
+  /** Round 36 E — origin tag ('legacy' for legacy captions). */
   origin?: string;
 };
 
@@ -117,7 +117,7 @@ export type SafeSourceMetadata = {
   /**
    * Round 36 — extended server entry. Backward-compatible: the old shape
    * { url, label } still works; the new optional fields add server name,
-   * language, and per-quality URLs for the Vidstream grouped server list.
+   * language, and per-quality URLs for the legacy grouped server list.
    * Round 42 — optional `protocol` ('hls' | 'dash'): DASH rows are DASH
    * (.mpd) manifests; absent means 'hls' (every pre-existing group).
    * Round 50 — `protocol` extended with 'mp4': VidMovies rows are direct MP4
