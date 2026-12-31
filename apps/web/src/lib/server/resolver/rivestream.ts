@@ -37,6 +37,7 @@ const MAX_SOURCES = 28;
  */
 const RIVESTREAM_FALLBACK_PROVIDERS = ['vaultis', 'citadel'];
 const RIVESTREAM_ATTEMPT_TIMEOUT_MS = 900;
+const RIVESTREAM_WAVE_SIZE = 6;
 const RIVESTREAM_TOTAL_BUDGET_MS = 2000;
 const RIVESTREAM_PROVIDER_LIST_TTL_MS = 10 * 60 * 1000;
 const RIVESTREAM_LAST_GOOD_TTL_MS = 10 * 60 * 1000;
@@ -149,6 +150,16 @@ interface ServerEntry {
   server: string;
   language: string;
   qualities: Array<{ label: string; url: string }>;
+  protocol?: 'hls' | 'dash';
+}
+
+/**
+ * 2026-12-31 — the API's `format` field says "hls" even when the URL is a DASH
+ * proxy (e.g. https://cors.corsflix.net/dash?url=…index.mpd). The player needs
+ * the REAL protocol: a DASH manifest handed to hls.js fails immediately.
+ */
+function protocolForSourceUrl(url: string): 'hls' | 'dash' {
+  return /\.mpd(\?|#|$)/i.test(url) || /\/dash\?/i.test(url) ? 'dash' : 'hls';
 }
 
 /** Base64url-encode a UTF-8 string (for the ?e= Worker param).
@@ -217,20 +228,40 @@ export const rivestreamAdapter: ProviderAdapter = {
 
     let payload: RivestreamPayload | null = null;
     let usedProvider = '';
-    for (const provider of candidates) {
+    const seriesSeason = mediaType === 'series' ? season : undefined;
+    const seriesEpisode = mediaType === 'series' ? episode : undefined;
+    // 2026-12-31 — providers are tried in PARALLEL waves (6 at a time): a dead
+    // provider answers fast, but a working one can be any of the ~25 in the
+    // list — the sequential walk ran out of budget before reaching it (seen
+    // live: The Odyssey — vaultis empty, citadel aborted, budget gone).
+    for (let i = 0; i < candidates.length && !payload; i += RIVESTREAM_WAVE_SIZE) {
       const remaining = deadline - Date.now();
       if (remaining <= 150) break;
-      const attempt = await fetchRivestreamProvider(
-        provider,
-        rawId,
-        mediaType === 'series' ? season : undefined,
-        mediaType === 'series' ? episode : undefined,
-        Math.min(RIVESTREAM_ATTEMPT_TIMEOUT_MS, remaining),
-      );
-      if (unwrapRivestreamPayload(attempt).sources.length > 0) {
-        payload = attempt;
-        usedProvider = provider;
-        break;
+      const wave = candidates.slice(i, i + RIVESTREAM_WAVE_SIZE);
+      const attemptTimeout = Math.min(RIVESTREAM_ATTEMPT_TIMEOUT_MS, remaining);
+      const hit = await new Promise<{ provider: string; payload: RivestreamPayload } | null>((resolve) => {
+        let pending = wave.length;
+        let settled = false;
+        for (const provider of wave) {
+          fetchRivestreamProvider(provider, rawId, seriesSeason, seriesEpisode, attemptTimeout)
+            .then((attempt) => {
+              if (!settled && unwrapRivestreamPayload(attempt).sources.length > 0) {
+                settled = true;
+                resolve({ provider, payload: attempt as RivestreamPayload });
+                return;
+              }
+              pending -= 1;
+              if (pending === 0 && !settled) resolve(null);
+            })
+            .catch(() => {
+              pending -= 1;
+              if (pending === 0 && !settled) resolve(null);
+            });
+        }
+      });
+      if (hit) {
+        payload = hit.payload;
+        usedProvider = hit.provider;
       }
     }
     if (!payload) {
@@ -275,6 +306,7 @@ export const rivestreamAdapter: ProviderAdapter = {
         server: 'Vidstream',
         language: lang,
         qualities: group.qualities,
+        protocol: protocolForSourceUrl(best.url),
       });
       if (servers.length >= MAX_SOURCES) break;
     }
@@ -305,7 +337,7 @@ export const rivestreamAdapter: ProviderAdapter = {
     return {
       type: 'direct',
       url: servers[0].url,
-      protocol: 'hls',
+      protocol: servers[0].protocol ?? 'hls',
       subtitles: subtitles.length > 0 ? subtitles : undefined,
       metadata: {
         adapterId: RIVESTREAM_ADAPTER_ID,

@@ -170,6 +170,42 @@ const UA_BY_HOST: ReadonlyArray<{ suffix: string; ua: string }> = [
         { suffix: 'vidrift.net', ua: MOBILE_UA }
 ];
 
+/**
+ * 2026-12-31 — VidBang (BigBang): the vidrift embed page answered 403 to the
+ * generic document-navigation header set (which sends an `Origin` header and
+ * sec-fetch-site: same-origin — neither matches a real browser navigation).
+ * For this host the Worker now sends a browser-accurate mobile navigation
+ * header set instead (no Origin, sec-fetch-site: same-site, sec-ch-ua mobile).
+ */
+const NAV_HEADERS_BY_HOST: ReadonlyArray<{ suffix: string; headers: Record<string, string> }> = [
+        {
+                suffix: 'vidrift.net',
+                headers: {
+                        'user-agent': MOBILE_UA,
+                        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                        'accept-language': 'en-US,en;q=0.9',
+                        'accept-encoding': 'gzip, deflate, br',
+                        'sec-ch-ua': '"Chromium";v="125", "Not.A/Brand";v="24"',
+                        'sec-ch-ua-mobile': '?1',
+                        'sec-ch-ua-platform': '"Android"',
+                        'sec-fetch-dest': 'document',
+                        'sec-fetch-mode': 'navigate',
+                        'sec-fetch-site': 'same-site',
+                        'sec-fetch-user': '?1',
+                        'upgrade-insecure-requests': '1',
+                        referer: 'https://vidrift.net/'
+                }
+        }
+];
+
+function navHeadersFor(hostname: string): Record<string, string> | null {
+        const host = hostname.toLowerCase().replace(/\.$/, '');
+        for (const entry of NAV_HEADERS_BY_HOST) {
+                if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return entry.headers;
+        }
+        return null;
+}
+
 function uaFor(hostname: string): string | null {
         const host = hostname.toLowerCase().replace(/\.$/, '');
         for (const entry of UA_BY_HOST) {
@@ -469,9 +505,15 @@ function rewriteManifest(body: string, baseUrl: string, workerOrigin: string, re
  *      URL on $...$ template tokens and percent-encodes ONLY the literal
  *      parts, leaving the tokens intact.
  */
-function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string, referer: string | null): string {
+function rewriteDashManifest(body: string, baseUrl: string, workerOrigin: string, referer: string | null, token: string | null = null): string {
         const manifestUrl = new URL(baseUrl);
-        const suffix = referer ? `&r=${encodeURIComponent(referer)}` : '';
+        // 2026-12-31 — the DASH rewrite used to drop the session token: every
+        // rewritten segment/manifest URL went to the Worker WITHOUT `&t=` and
+        // the token gate answered 401 (seen live: Vidstream/vaultis DASH rows
+        // resolved, the manifest loaded, then every segment 401'd). The token
+        // is a session token (expiry-only signature), so re-attaching the same
+        // token to the rewritten URLs is correct — same as rewriteManifest().
+        const suffix = (referer ? `&r=${encodeURIComponent(referer)}` : '') + (token ? `&t=${encodeURIComponent(token)}` : '');
         const decodeEntities = (value: string): string =>
                 value
                         .replace(/&amp;/g, '&')
@@ -710,6 +752,15 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // streams that require the __hdnea__ session cookie. Set BEFORE
                 // the HEAD probe so availability probes see the same DRM
                 // identity as the real GET.
+                // 2026-12-31 — per-host browser-accurate navigation headers (VidBang).
+                if (!isMediaPath && !isApiPath) {
+                        const navOverride = navHeadersFor(target.hostname);
+                        if (navOverride) {
+                                for (const key of Object.keys(headers)) delete headers[key];
+                                Object.assign(headers, navOverride);
+                        }
+                }
+
                 const livetvCookie = request.headers.get('x-livetv-cookie');
                 if (livetvCookie) headers.cookie = livetvCookie;
 
@@ -904,7 +955,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                         if (text.length > MANIFEST_SIZE_THRESHOLD) {
                                 console.warn(`[stream-proxy] DASH manifest over threshold (${text.length} bytes) — passing through unrewritten`);
                         } else {
-                                text = rewriteDashManifest(text, target.toString(), url.origin, referer);
+                                text = rewriteDashManifest(text, target.toString(), url.origin, referer, url.searchParams.get('t'));
                         }
                         const dashResp = new Response(text, {
                                 status: 200,

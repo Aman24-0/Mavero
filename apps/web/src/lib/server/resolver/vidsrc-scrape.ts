@@ -189,6 +189,9 @@ export const vidsrcScrapeProviderAdapter: ProviderAdapter = {
           server: srv.server,
           language: srv.language,
           qualities: srv.qualities,
+          // 2026-12-31 — Vidstream rows can be DASH (e.g. the vaultis provider
+          // serves a .mpd behind a dash proxy); keep the row's own protocol.
+          protocol: srv.protocol,
         });
       }
       rivestreamSubtitles = rivestreamResult.subtitles;
