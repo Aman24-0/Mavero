@@ -235,7 +235,7 @@ function codecClassFor(codec: string | undefined): DownloadCodec {
 }
 
 /** True when the URL/filename extension is clearly not a video file. */
-function isNonVideoFile(url: string, filename: string | undefined): boolean {
+export function isNonVideoFile(url: string, filename: string | undefined): boolean {
   for (const source of [filename, url.split('#')[0].split('?')[0]]) {
     if (!source) continue;
     const match = /\.([a-z0-9]{2,4})$/i.exec(source.trim());
@@ -644,6 +644,20 @@ export type DownloadStreamViewAll = {
    * subtitle URLs are NEVER fetched by Mavero (security boundary).
    */
   subtitles?: NormalizedStreamSubtitle[];
+  /**
+   * ANDROID PHASE 1: passthrough of the addon's behaviorHints.bingeGroup
+   * (already parsed on DownloaderStreamEntry). Internal-only: the web
+   * downloader view (toStreamViewAll) never copies it, so the public web API
+   * response is unchanged — only the Android streams endpoint serializes it.
+   */
+  bingeGroup?: string;
+  /**
+   * ANDROID PHASE 1: passthrough of behaviorHints.proxyHeaders.request (the
+   * request header VALUES the native player must send). Internal-only — see
+   * DownloaderStreamEntry.proxyHeadersRequest; never serialized by the web
+   * downloader view.
+   */
+  proxyHeadersRequest?: Record<string, string>;
   /** Position inside the addon's raw stream list (stable tiebreaker). */
   index: number;
   /** Presentation rank — LOWER IS BETTER (never excludes). */
@@ -743,6 +757,8 @@ export function buildDownloadCandidatesAll(entries: DownloaderStreamEntry[]): Bu
       hostClass,
       ...(host ? { host } : {}),
       ...(entry.subtitles?.length ? { subtitles: entry.subtitles } : {}),
+      ...(entry.bingeGroup ? { bingeGroup: entry.bingeGroup } : {}),
+      ...(entry.proxyHeadersRequest ? { proxyHeadersRequest: entry.proxyHeadersRequest } : {}),
       index: entry.index,
       score,
       confidence: confidenceFor(candidateForScore, score),

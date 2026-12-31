@@ -15,7 +15,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
  *
  * [isBottomBarDestination] distinguishes the five top-level tabs shown in the
  * Material 3 [androidx.compose.material3.NavigationBar] from pushed routes
- * (Detail and Player are pushed on top, never part of the bottom bar).
+ * (Detail, Player and Sign-in are pushed on top, never part of the bottom bar).
+ *
+ * ANDROID PHASE 1: Detail and Player carry their REAL route patterns with
+ * arguments (detail/{type}/{tmdbId}, player/{type}/{tmdbId}?season=&episode=).
  */
 enum class MaveroDestination(
     val route: String,
@@ -28,8 +31,9 @@ enum class MaveroDestination(
     Upcoming("upcoming", "Upcoming", Icons.Outlined.Event, true),
     Library("library", "Library", Icons.Outlined.VideoLibrary, true),
     Settings("settings", "Settings", Icons.Outlined.Settings, true),
-    Detail("detail", "Detail", Icons.Outlined.Info, false),
-    Player("player", "Player", Icons.Outlined.PlayCircle, false),
+    Detail("detail/{type}/{tmdbId}", "Detail", Icons.Outlined.Info, false),
+    Player("player/{type}/{tmdbId}?season={season}&episode={episode}", "Player", Icons.Outlined.PlayCircle, false),
+    SignIn("signin", "Sign in", Icons.Outlined.Settings, false),
     ;
 
     companion object {

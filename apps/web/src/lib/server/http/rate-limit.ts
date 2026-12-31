@@ -184,6 +184,12 @@ export const RATE_LIMIT_RULES = {
   // a 15-min in-memory cache. 20/min per identity covers rapid source
   // switching while bounding the upstream load (the cache absorbs repeats).
   vodScrape: { limit: 20, windowMs: 60_000 },
+  // ANDROID PHASE 1 — native app stream resolution (GET /api/android/streams).
+  // Same cost profile as the downloader batch (each call fans out to every
+  // enabled addon with a 30s-per-attempt budget), so the same 10/min ceiling.
+  // SEPARATE bucket (additive-only convention) so the native app can never
+  // lock out the web downloader panels.
+  androidStreams: { limit: 10, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitBucketName = keyof typeof RATE_LIMIT_RULES;

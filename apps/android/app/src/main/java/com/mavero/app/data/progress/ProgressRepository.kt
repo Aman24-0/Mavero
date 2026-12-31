@@ -1,0 +1,74 @@
+package com.mavero.app.data.progress
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.mavero.app.data.auth.AuthRepository
+import com.mavero.app.data.network.MaveroApi
+import com.mavero.app.data.network.dto.SyncRequestDto
+import com.mavero.app.data.network.dto.WatchProgressRecordDto
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.Json
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * ANDROID PHASE 1 — progress persistence (B4 resume + save).
+ *
+ * Writes go LOCAL first (DataStore, one JSON record per progress key) so
+ * resume works for GUESTS too; when a Supabase session exists the same record
+ * is pushed to the SAME endpoint the web app uses (PUT /api/account/sync with
+ * the bearer token attached by the OkHttp interceptor).
+ *
+ * Reads (resume position): local record first; when signed in and no local
+ * record exists, fall back to the cloud (GET /api/account/sync).
+ */
+@Singleton
+class ProgressRepository @Inject constructor(
+    private val api: MaveroApi,
+    private val dataStore: DataStore<Preferences>,
+    private val authRepository: AuthRepository,
+    private val json: Json,
+) {
+
+    private fun localKey(recordKey: String) = stringPreferencesKey("progress/$recordKey")
+
+    /** Saves one record locally (always) and to the cloud (when signed in). */
+    suspend fun save(record: WatchProgressRecordDto) {
+        runCatching {
+            dataStore.edit { it[localKey(record.key)] = json.encodeToString(WatchProgressRecordDto.serializer(), record) }
+        }
+        if (authRepository.isSignedIn()) {
+            // Fire-and-forget semantics: a failed sync must never break playback.
+            // The next ~10s tick / pause / stop will retry with a fresh record.
+            runCatching { api.syncProgress(SyncRequestDto(progress = listOf(record))) }
+        }
+    }
+
+    /** The locally stored record, when present. */
+    suspend fun localRecord(recordKey: String): WatchProgressRecordDto? {
+        val raw = runCatching { dataStore.data.first()[localKey(recordKey)] }.getOrNull() ?: return null
+        return runCatching { json.decodeFromString(WatchProgressRecordDto.serializer(), raw) }.getOrNull()
+    }
+
+    /**
+     * Resume position in ms. Local record first; signed-in fallback to the
+     * cloud record. Returns 0 when nothing usable is stored.
+     */
+    suspend fun resumePositionMs(recordKey: String): Long {
+        val record = localRecord(recordKey)
+            ?: (if (authRepository.isSignedIn()) cloudRecord(recordKey) else null)
+        val record2 = record ?: return 0L
+        val positionMs = (record2.currentTime * 1000).toLong()
+        val durationMs = (record2.duration * 1000).toLong()
+        // Never resume inside the first 10s or beyond 95% (task contract).
+        if (positionMs <= 10_000L) return 0L
+        if (durationMs > 0 && positionMs >= (durationMs * 95) / 100) return 0L
+        return positionMs
+    }
+
+    private suspend fun cloudRecord(recordKey: String): WatchProgressRecordDto? = runCatching {
+        api.pullSync().progress.firstOrNull { it.key == recordKey }
+    }.getOrNull()
+}

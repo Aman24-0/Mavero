@@ -1,4 +1,5 @@
 import { createServerClient, type SetAllCookies } from '@supabase/ssr';
+import type { Session } from '@supabase/supabase-js';
 import { env as publicEnv } from '$env/dynamic/public';
 import { env as privateEnv } from '$env/dynamic/private';
 import { error, type Handle } from '@sveltejs/kit';
@@ -202,6 +203,86 @@ export const handle: Handle = async ({ event, resolve }) => {
   const auth = await event.locals.safeGetSession();
   event.locals.session = auth.session;
   event.locals.user = auth.user;
+
+  // ============================================================
+  // ANDROID PHASE 1 — ADDITIVE Bearer-token auth for the native app.
+  //
+  // The Android app has no cookie jar; it authenticates with
+  //   Authorization: Bearer <supabase access token>
+  // The cookie path above is UNTOUCHED and stays FIRST: when it resolved a
+  // session this block is a no-op. Only when the cookie path resolved NO
+  // session and the request carries a bearer token do we resolve the user
+  // with `supabase.auth.getUser(token)` — a NETWORK verification against
+  // Supabase Auth, so a forged/malformed JWT cannot pass.
+  //
+  // On success, locals.user / locals.session are populated exactly like the
+  // cookie path does, so requireAdmin, rate limits (clientIdentity reads
+  // locals.user?.id), the adult guard and /api/account/* all work unchanged.
+  //
+  // Failure model: an invalid/expired token (or ANY exception) behaves
+  // exactly like "not authenticated" — locals stay null and the request is a
+  // guest. It NEVER 500s.
+  //
+  // Device sessions are deliberately NOT registered for bearer requests (no
+  // new device rows per API request): the revocation/registration blocks
+  // below key off `auth.session` (the cookie-path session, null here), so
+  // they skip bearer requests entirely.
+  //
+  // For the bearer path locals.supabase is rebuilt with the user's access
+  // token on the global Authorization header. supabase-js only applies its
+  // own session bearer when the request does NOT already carry an
+  // Authorization header, so this makes PostgREST evaluate RLS as THAT user —
+  // /api/account/* upserts behave exactly like the web app's
+  // cookie-authenticated calls instead of silently writing as anon.
+  // ============================================================
+  if (!event.locals.session) {
+    const authHeader = event.request.headers.get('authorization');
+    const bearerToken = authHeader?.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    if (bearerToken && bearerToken.length <= 4096) {
+      try {
+        const { data: bearerData, error: bearerError } = await event.locals.supabase.auth.getUser(bearerToken);
+        const bearerUser = bearerData.user ?? null;
+        if (!bearerError && bearerUser) {
+          // Session-shaped object mirroring the cookie path's Session.
+          // getUser(token) verifies the JWT but does not return the
+          // refreshable session — the native app refreshes its own tokens,
+          // so refresh_token is intentionally empty SERVER-SIDE. Expiry is
+          // parsed from the verified token's own exp claim (Supabase's 1h
+          // default when the claim is absent).
+          const nowSeconds = Math.floor(Date.now() / 1000);
+          const expiresAt = decodeJwtExpSeconds(bearerToken) ?? nowSeconds + 3600;
+          const bearerSession: Session = {
+            access_token: bearerToken,
+            token_type: 'bearer',
+            expires_in: Math.max(0, expiresAt - nowSeconds),
+            expires_at: expiresAt,
+            refresh_token: '',
+            user: bearerUser,
+          };
+          event.locals.user = bearerUser;
+          event.locals.session = bearerSession;
+          event.locals.supabase = createServerClient<Database>(supabaseUrl, publishableKey, {
+            cookies: {
+              getAll: () => event.cookies.getAll(),
+              setAll: (cookiesToSet: Parameters<SetAllCookies>[0]) => {
+                cookiesToSet.forEach(({ name, value, options }) => {
+                  event.cookies.set(name, value, { ...options, path: '/' });
+                });
+              },
+            },
+            global: {
+              fetch: event.fetch,
+              headers: { authorization: `Bearer ${bearerToken}` },
+            },
+          });
+        }
+      } catch {
+        // Invalid/expired bearer token or transient auth failure — treat the
+        // request as a guest (same contract as safeGetSession above). Never
+        // 500. No token material is ever logged.
+      }
+    }
+  }
 
   // Analytics: the Phase 1 anonymous_id cookie
   // issuance was REMOVED together with the rest of the custom analytics
@@ -417,6 +498,24 @@ export const handle: Handle = async ({ event, resolve }) => {
  * For non-HTML responses the header on the Response object is the
  * canonical surface; this transform is a no-op.
  */
+/**
+ * Decodes the `exp` (seconds since epoch) claim from a JWT payload without
+ * verifying the signature. The bearer token is ALREADY network-verified via
+ * `auth.getUser(token)` before this helper runs — expiry is read from the
+ * verified token purely to populate the session-shaped object for downstream
+ * consumers. Returns null when the token is malformed or has no exp claim.
+ */
+function decodeJwtExpSeconds(accessToken: string): number | null {
+  try {
+    const parts = accessToken.split('.');
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf-8')) as { exp?: unknown };
+    return typeof payload.exp === 'number' && Number.isFinite(payload.exp) ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}
+
 function appendRequestIdHeader(html: string, requestId: string): string {
   // Only inject into HTML responses (the transformPageChunk input is
   // the full HTML document for SSR routes). For non-HTML it's a no-op.

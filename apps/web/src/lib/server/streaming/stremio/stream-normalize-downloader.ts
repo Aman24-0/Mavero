@@ -82,6 +82,17 @@ export type DownloaderStreamEntry = {
   bingeGroup?: string;
   /** behaviorHints.proxyHeaders NAMES (never values) — for diagnostics. */
   requiredHeaderNames?: string[];
+  /**
+   * ANDROID PHASE 1: the ADDON-SUPPLIED request headers
+   * (behaviorHints.proxyHeaders.request) — shape-checked string map. The
+   * native player needs these VALUES to fetch the media itself (the web app
+   * proxies header-dependent streams instead, which is why the downloader
+   * view only ever exposed the header NAMES). This field stays INTERNAL:
+   * `toStreamViewAll` (addon-download-service) never copies it into the
+   * public AddonDownloadStreamView, so the web downloader API response is
+   * unchanged — only the Android streams endpoint reads it.
+   */
+  proxyHeadersRequest?: Record<string, string>;
   /** The raw infoHash when the entry is P2P (preserved for magnet construction). */
   infoHash?: string;
   /** The raw sources array when the entry is P2P (trackers, for magnet). */
@@ -193,6 +204,30 @@ function proxyHeaderNames(hints: Record<string, unknown>): string[] {
     .slice(0, 20);
 }
 
+/**
+ * ANDROID PHASE 1: shape-checks behaviorHints.proxyHeaders.request into a
+ * bounded string→string map (the request headers the native player must send
+ * with the media URL). Never throws; returns undefined when absent/malformed.
+ * Bounded like proxyHeaderNames: ≤ 20 headers, keys ≤ 100 chars, values ≤ 500
+ * chars (header values can carry auth tokens — never logged, only relayed to
+ * the native app that will send them back to the addon's own media host).
+ */
+function proxyHeadersRequestOf(hints: Record<string, unknown> | undefined): Record<string, string> | undefined {
+  if (!hints) return undefined;
+  const value = hints.proxyHeaders;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const request = (value as Record<string, unknown>).request;
+  if (!request || typeof request !== 'object' || Array.isArray(request)) return undefined;
+  const entries: Array<[string, string]> = [];
+  for (const [key, headerValue] of Object.entries(request as Record<string, unknown>)) {
+    if (key.trim().length === 0 || key.length > 100 || typeof headerValue !== 'string' || headerValue.length > 500) continue;
+    entries.push([key, headerValue]);
+    if (entries.length >= 20) break;
+  }
+  if (!entries.length) return undefined;
+  return Object.fromEntries(entries);
+}
+
 function declaredStreamType(record: Record<string, unknown>): { declared: boolean; http: boolean; value?: string } {
   const value = textField(record.type)?.slice(0, 40);
   if (!value) return { declared: false, http: false };
@@ -246,6 +281,7 @@ function classifyDownloaderEntry(entry: unknown, index: number): DownloaderStrea
   const videoSize = typeof rawVideoSize === 'number' && Number.isSafeInteger(rawVideoSize) && rawVideoSize > 0 ? rawVideoSize : undefined;
   const bingeGroup = hints && typeof hints.bingeGroup === 'string' ? hints.bingeGroup.slice(0, FIELD_TEXT_MAX_LENGTH) : undefined;
   const headerNames = hints ? proxyHeaderNames(hints) : [];
+  const proxyHeadersRequest = proxyHeadersRequestOf(hints);
 
   // Preserve the raw torrent fields for magnet construction + diagnostics.
   // Phase 1 (audit SEC-011/STM-08): the infoHash is accepted ONLY in a
@@ -382,8 +418,9 @@ function classifyDownloaderEntry(entry: unknown, index: number): DownloaderStrea
     ...(tag ? { tag } : {}),
     ...(filename ? { filename } : {}),
     ...(videoSize !== undefined ? { videoSize } : {}),
-    ...(bingeGroup ? { bingeGroup } : {}),
+    ...(bingeGroup ? { bingeGroup: bingeGroup } : {}),
     ...(headerNames.length ? { requiredHeaderNames: headerNames } : {}),
+    ...(proxyHeadersRequest ? { proxyHeadersRequest: proxyHeadersRequest } : {}),
     ...(infoHash ? { infoHash } : {}),
     ...(sources?.length ? { sources } : {}),
     ...(magnetUri ? { magnetUri } : {}),

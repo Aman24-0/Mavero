@@ -27,6 +27,18 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+
+        // ANDROID PHASE 1 — server endpoints are configured through Gradle
+        // properties (overridable via -P or gradle.properties) so the API base
+        // can be repointed WITHOUT code edits. The defaults match the deployed
+        // production web app; the Supabase URL + publishable key are the
+        // PUBLIC credentials (the same values the web app ships in its bundle).
+        val apiBase = (project.findProperty("MAVERO_API_BASE_URL") as String? ?: "https://maveroweb.space").trim().trimEnd('/')
+        val supabaseUrl = (project.findProperty("MAVERO_SUPABASE_URL") as String? ?: "https://whekhqimzrafhsrmswbn.supabase.co").trim().trimEnd('/')
+        val supabaseKey = (project.findProperty("MAVERO_SUPABASE_ANON_KEY") as String? ?: "sb_publishable__Rki4VJ_ubFF4mrJMtphRQ_lp1kXoJh").trim()
+        buildConfigField("String", "MAVERO_API_BASE_URL", "\"$apiBase/\"")
+        buildConfigField("String", "MAVERO_SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "MAVERO_SUPABASE_ANON_KEY", "\"$supabaseKey\"")
     }
 
     buildTypes {
@@ -46,6 +58,9 @@ android {
 
     buildFeatures {
         compose = true
+        // ANDROID PHASE 1: BuildConfig fields carry the API base URL and the
+        // public Supabase configuration.
+        buildConfig = true
     }
 
     packaging {
