@@ -28,8 +28,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # 2026-12-31 — android-actions/setup-android@v3 FAILED on the runner
+      # ("Failed to find package 'tools'" — that SDK package no longer exists,
+      # so the action's sdkmanager call exits 1 and the job dies before Gradle).
+      # ubuntu-latest already ships the Android SDK + cmdline-tools under
+      # $ANDROID_HOME, so accept the licenses and install the compile platform
+      # directly. (AGP downloads anything else it needs once licenses exist.)
+      - name: Prepare Android SDK (platform 37.2)
+        run: |
+          set -e
+          SDKMANAGER="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          echo "sdkmanager: $SDKMANAGER"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37.2" "platform-tools"
 
       - name: Build debug APK
         working-directory: apps/android
