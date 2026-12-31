@@ -447,6 +447,21 @@ class PlayerViewModel @Inject constructor(
         _controller.value?.let { if (it.isPlaying) it.pause() else it.play() }
     }
 
+    /**
+     * PHASE 2 (B1): closing the player stops playback — the top-left back
+     * button and the system back both call this before popping the route.
+     * A stopped Media3 player KEEPS its position, so the progress save below
+     * still records the exact point the user left off at.
+     */
+    fun stopPlayback() {
+        val mediaController = _controller.value ?: return
+        mediaController.stop()
+        mediaController.clearMediaItems()
+        if (_currentStream.value != null) {
+            viewModelScope.launch { saveProgress() }
+        }
+    }
+
     fun seekBack() {
         _controller.value?.seekBack()
     }

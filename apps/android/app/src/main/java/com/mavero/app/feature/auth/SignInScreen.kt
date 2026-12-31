@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,13 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mavero.app.ui.theme.AmberHighlight
-import com.mavero.app.ui.theme.Surface
-import com.mavero.app.ui.theme.TextMuted
 
 /**
  * ANDROID PHASE 1 — the Sign in screen (B2, minimal).
@@ -67,9 +64,9 @@ fun SignInScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onClose) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text("Sign in", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text("Sign in", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
         }
 
         Column(
@@ -78,7 +75,7 @@ fun SignInScreen(
         ) {
             Text(
                 "Sign in to sync your library and progress. Browsing and playback also work as a guest.",
-                color = TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(20.dp))
@@ -87,6 +84,16 @@ fun SignInScreen(
                 onValueChange = { email = it },
                 label = { Text("Email") },
                 singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
@@ -95,15 +102,26 @@ fun SignInScreen(
                 onValueChange = { password = it },
                 label = { Text("Password") },
                 singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(20.dp))
+            // PART A: primary button = white fill + dark ink.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (inFlight) Surface else AmberHighlight)
-                    .border(1.dp, AmberHighlight, RoundedCornerShape(12.dp))
+                    .background(if (inFlight) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.primary)
+                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
                     .clickable(enabled = !inFlight && email.isNotBlank() && password.isNotBlank()) {
                         viewModel.signIn(email.trim(), password)
                     }
@@ -112,13 +130,13 @@ fun SignInScreen(
             ) {
                 Text(
                     if (inFlight) "Signing in…" else "Sign in",
-                    color = if (inFlight) TextMuted else Color.Black,
+                    color = if (inFlight) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary,
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
             if (message.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
-                Text(message, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

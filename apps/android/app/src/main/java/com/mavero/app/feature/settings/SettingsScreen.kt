@@ -28,9 +28,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mavero.app.data.prefs.AudioLanguagePref
 import com.mavero.app.data.prefs.QualityPref
 import com.mavero.app.data.prefs.SubtitleLanguagePref
-import com.mavero.app.ui.theme.AmberHighlight
-import com.mavero.app.ui.theme.Border
-import com.mavero.app.ui.theme.Surface
 import com.mavero.app.ui.theme.TextMuted
 
 /**
@@ -58,13 +55,13 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
-        Text("Settings", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text("Settings", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(16.dp))
 
         // ---- Account ----
         SectionCard(title = "Account") {
             if (signedInEmail != null) {
-                Text("Signed in as ${signedInEmail}", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Text("Signed in as ${signedInEmail}", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Chip(label = "Sign out", onClick = { viewModel.signOut() }, highlighted = false)
@@ -133,11 +130,11 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Surface)
-            .border(1.dp, Border, RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
             .padding(16.dp),
     ) {
-        Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
         content()
     }
@@ -145,19 +142,21 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun Chip(label: String, highlighted: Boolean, onClick: () -> Unit) {
+    // PART A: selected/active = white fill + dark ink. No orange anywhere.
     Text(
         text = label,
-        color = when {
-            highlighted -> Color.Black
-            else -> Color.White
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
         },
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (highlighted) AmberHighlight else Color.White.copy(alpha = 0.06f))
+            .background(if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer)
             .border(
                 width = 1.dp,
-                color = if (highlighted) AmberHighlight else Border,
+                color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 shape = RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)

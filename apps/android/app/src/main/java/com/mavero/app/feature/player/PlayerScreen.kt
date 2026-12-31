@@ -1,5 +1,8 @@
 package com.mavero.app.feature.player
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,9 +35,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -43,9 +51,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
@@ -53,21 +67,28 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.mavero.app.data.network.dto.AddonSummaryDto
 import com.mavero.app.data.network.dto.StreamDto
-import com.mavero.app.ui.theme.AmberHighlight
+import com.mavero.app.ui.theme.OutlineVariant
 import com.mavero.app.ui.theme.Surface
 import com.mavero.app.ui.theme.TextMuted
 import java.util.Locale
 
 /**
- * ANDROID PHASE 1 — the native player screen (B4).
+ * The native player screen — ANDROID PHASE 2 (PART B): same playback engine
+ * and source-selection logic as Phase 1 (NOT redesigned), with a cleaned-up,
+ * ordered UI:
  *
- * Media3 [PlayerView] (no built-in controller) + custom Compose controls:
- * top bar (back/title), bottom bar (play/pause, ±10s, seek bar, time), and
- * the Source · Audio · Quality · Subtitles · Speed buttons with their
- * overlay panels. Every control is clickable → D-pad focusable.
- *
- * The player surface is visible IMMEDIATELY; streams load behind a loading
- * state and the best candidate starts automatically.
+ *  B1  full-screen route (rendered outside the bottom-nav scaffold by the
+ *      NavHost), edge-to-edge, black background; system bars hidden while
+ *      playing, shown when the controls are up. Back (top-left or system)
+ *      closes the player AND stops playback.
+ *  B2  one ordered control overlay: top bar (back · title · muted source
+ *      name), centre (big play/pause when paused, buffering spinner, ±10s in
+ *      the centre row), bottom block (seek bar → one-line time → a row of 5
+ *      equal Source/Audio/Quality/Subtitles/Speed buttons that NEVER wrap).
+ *      Auto-hides after ~3s of no interaction; a tap on the video toggles.
+ *  B3  the Source sheet keeps the EXACT Phase 1 UX (left addons, right
+ *      quality tabs + streams), laid out cleanly; all sheets use the theme
+ *      tokens with WHITE selected states (no orange anywhere).
  */
 @Composable
 fun PlayerScreen(
@@ -79,9 +100,13 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
-    BackHandler { onBack() }
+    BackHandler {
+        viewModel.stopPlayback()
+        onBack()
+    }
 
     val context = LocalContext.current
+    val view = LocalView.current
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val currentStream by viewModel.currentStream.collectAsStateWithLifecycle()
     val loadingStreams by viewModel.loadingStreams.collectAsStateWithLifecycle()
@@ -91,6 +116,42 @@ fun PlayerScreen(
 
     var controlsVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(PlayerSheet.NONE) }
+    // Bumped on every user interaction so the auto-hide timer restarts.
+    var interactionTick by remember { mutableIntStateOf(0) }
+
+    fun userActivity() {
+        controlsVisible = true
+        interactionTick += 1
+    }
+
+    // Immersive system bars: hidden while playing/controls hidden, shown when
+    // the controls are up. Restored when the screen goes away.
+    DisposableEffect(context, view) {
+        val insetsController = context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
+        onDispose {
+            insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    LaunchedEffect(controlsVisible) {
+        val insetsController = context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
+            ?: return@LaunchedEffect
+        insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (controlsVisible) {
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // B2: auto-hide after ~3s of no interaction — never while a sheet is open
+    // or a seek drag is in progress.
+    LaunchedEffect(controlsVisible, activeSheet, interactionTick) {
+        if (controlsVisible && activeSheet == PlayerSheet.NONE) {
+            kotlinx.coroutines.delay(3_000)
+            controlsVisible = false
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         // Player surface — always present so playback "feels instant".
@@ -110,40 +171,45 @@ fun PlayerScreen(
         // States -------------------------------------------------------
         when {
             loadingStreams -> CenterOverlay {
-                CircularProgressIndicator(color = AmberHighlight)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = detail?.title?.let { "Loading streams for $it…" } ?: "Finding streams…",
-                    color = Color.White,
+                    text = "Loading sources…",
+                    color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
             loadError != null -> CenterOverlay {
                 ErrorPanel(
                     message = loadError ?: "Something went wrong.",
-                    onRetry = { viewModel.retryStreams() },
+                    onRetry = { viewModel.retryStreams(); userActivity() },
                     onOtherSource = { activeSheet = PlayerSheet.SOURCE },
                 )
             }
             noPlayableSource -> CenterOverlay {
                 ErrorPanel(
                     message = "No playable source. Every direct source failed on this device.",
-                    onRetry = { viewModel.retryStreams() },
+                    onRetry = { viewModel.retryStreams(); userActivity() },
                     onOtherSource = { activeSheet = PlayerSheet.SOURCE },
                 )
             }
             else -> {
                 if (controlsVisible) {
                     ControlsOverlay(
-                        title = currentStream?.title ?: detail?.title ?: "Mavero",
-                        addonName = currentStream?.addonName ?: "",
+                        title = detail?.title ?: currentStream?.title ?: "Mavero",
+                        sourceName = currentStream?.addonName ?: "",
                         viewModel = viewModel,
-                        onBack = onBack,
+                        onBack = {
+                            viewModel.stopPlayback()
+                            onBack()
+                        },
                         onShowSheet = { activeSheet = it },
+                        onUserActivity = ::userActivity,
                         onHideControls = { controlsVisible = false },
                     )
                 } else {
-                    // Tap (or D-pad center) restores the controls.
+                    // Tap (or D-pad center) on the video toggles the controls
+                    // (same contract as the web player).
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -158,12 +224,12 @@ fun PlayerScreen(
             PlayerSheet.NONE -> Unit
             PlayerSheet.SOURCE -> SourceSheet(
                 viewModel = viewModel,
-                onDismiss = { activeSheet = PlayerSheet.NONE },
-                onPicked = { activeSheet = PlayerSheet.NONE },
+                onDismiss = { activeSheet = PlayerSheet.NONE; userActivity() },
+                onPicked = { activeSheet = PlayerSheet.NONE; userActivity() },
             )
             PlayerSheet.AUDIO -> OptionSheet(
                 title = "Audio",
-                onDismiss = { activeSheet = PlayerSheet.NONE },
+                onDismiss = { activeSheet = PlayerSheet.NONE; userActivity() },
             ) {
                 val tracks = viewModel.audioTracks()
                 if (tracks.isEmpty()) {
@@ -175,14 +241,17 @@ fun PlayerScreen(
                             selected = controller?.currentTracks?.groups?.any { group ->
                                 group.type == C.TRACK_TYPE_AUDIO && group.isSelected && group.mediaTrackGroup == track.groupMediaId
                             } ?: false,
-                            onSelect = { viewModel.selectAudioTrack(track) },
+                            onSelect = {
+                                viewModel.selectAudioTrack(track)
+                                userActivity()
+                            },
                         )
                     }
                 }
             }
             PlayerSheet.QUALITY -> OptionSheet(
                 title = "Quality",
-                onDismiss = { activeSheet = PlayerSheet.NONE },
+                onDismiss = { activeSheet = PlayerSheet.NONE; userActivity() },
             ) {
                 if (!viewModel.hasVideoRenditions()) {
                     SheetRow(text = "Auto (source)", selected = true, enabled = false, onSelect = {})
@@ -190,7 +259,10 @@ fun PlayerScreen(
                     SheetRow(
                         text = "Auto",
                         selected = controller?.trackSelectionParameters?.overrides?.isEmpty() == true,
-                        onSelect = { viewModel.selectQualityAuto() },
+                        onSelect = {
+                            viewModel.selectQualityAuto()
+                            userActivity()
+                        },
                     )
                     viewModel.videoTracks().filter { (it.height ?: 0) > 0 }.forEach { track ->
                         SheetRow(
@@ -198,19 +270,25 @@ fun PlayerScreen(
                             selected = controller?.currentTracks?.groups?.any { group ->
                                 group.type == C.TRACK_TYPE_VIDEO && group.isSelected && group.mediaTrackGroup == track.groupMediaId
                             } ?: false,
-                            onSelect = { viewModel.selectVideoTrack(track) },
+                            onSelect = {
+                                viewModel.selectVideoTrack(track)
+                                userActivity()
+                            },
                         )
                     }
                 }
             }
             PlayerSheet.SUBTITLES -> OptionSheet(
                 title = "Subtitles",
-                onDismiss = { activeSheet = PlayerSheet.NONE },
+                onDismiss = { activeSheet = PlayerSheet.NONE; userActivity() },
             ) {
                 SheetRow(
                     text = "Off",
                     selected = controller?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true,
-                    onSelect = { viewModel.setSubtitlesOff() },
+                    onSelect = {
+                        viewModel.setSubtitlesOff()
+                        userActivity()
+                    },
                 )
                 val subtitleStreams = currentStream?.subtitles.orEmpty()
                 subtitleStreams.forEach { subtitle ->
@@ -218,20 +296,26 @@ fun PlayerScreen(
                     SheetRow(
                         text = subtitle.label.ifBlank { subtitle.lang.ifBlank { "Subtitle" } },
                         selected = controller?.trackSelectionParameters?.preferredTextLanguages?.contains(languageCode) == true,
-                        onSelect = { viewModel.selectSubtitleLanguage(languageCode) },
+                        onSelect = {
+                            viewModel.selectSubtitleLanguage(languageCode)
+                            userActivity()
+                        },
                     )
                 }
             }
             PlayerSheet.SPEED -> OptionSheet(
                 title = "Speed",
-                onDismiss = { activeSheet = PlayerSheet.NONE },
+                onDismiss = { activeSheet = PlayerSheet.NONE; userActivity() },
             ) {
                 val currentSpeed = controller?.playbackParameters?.speed ?: 1f
                 listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
                     SheetRow(
                         text = "${speed}x",
                         selected = Math.abs(currentSpeed - speed) < 0.01f,
-                        onSelect = { viewModel.setPlaybackSpeed(speed) },
+                        onSelect = {
+                            viewModel.setPlaybackSpeed(speed)
+                            userActivity()
+                        },
                     )
                 }
             }
@@ -242,7 +326,7 @@ fun PlayerScreen(
 private enum class PlayerSheet { NONE, SOURCE, AUDIO, QUALITY, SUBTITLES, SPEED }
 
 // ---------------------------------------------------------------------------
-// Overlays + controls
+// Overlays + controls (B2 — one clean, ordered layout)
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -259,8 +343,13 @@ private fun CenterOverlay(content: @Composable () -> Unit) {
 
 @Composable
 private fun ErrorPanel(message: String, onRetry: () -> Unit, onOtherSource: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(message, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+        Text(
+            message,
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SheetButton(label = "Try again", onClick = onRetry)
@@ -272,10 +361,11 @@ private fun ErrorPanel(message: String, onRetry: () -> Unit, onOtherSource: () -
 @Composable
 private fun ControlsOverlay(
     title: String,
-    addonName: String,
+    sourceName: String,
     viewModel: PlayerViewModel,
     onBack: () -> Unit,
     onShowSheet: (PlayerSheet) -> Unit,
+    onUserActivity: () -> Unit,
     onHideControls: () -> Unit,
 ) {
     val controller = viewModel.controller.collectAsStateWithLifecycle().value
@@ -292,6 +382,7 @@ private fun ControlsOverlay(
         }
     }
     val isPlaying = controller?.isPlaying == true
+    val isBuffering = controller?.playbackState == androidx.media3.common.Player.STATE_BUFFERING
 
     var dragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableStateOf(0L) }
@@ -299,10 +390,9 @@ private fun ControlsOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f))
-            .clickable(enabled = false) { },
+            .background(Color.Black.copy(alpha = 0.35f)),
     ) {
-        // Top bar -------------------------------------------------------
+        // Top bar (single row): back · content title (muted source name below).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -311,31 +401,79 @@ private fun ControlsOverlay(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.primary)
             }
             Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (addonName.isNotBlank()) {
-                    Text(addonName, color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (sourceName.isNotBlank()) {
+                    Text(
+                        text = sourceName,
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
 
-        Spacer(Modifier.weight(1f))
+        // Centre: big play/pause (only when paused) + buffering spinner, with
+        // the ±10s buttons in the SAME centre row (never scattered).
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clickable { onHideControls() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (isBuffering) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 3.dp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                ) {
+                    IconButton(onClick = { viewModel.seekBack(); onUserActivity() }) {
+                        Icon(Icons.Filled.Replay10, contentDescription = "Back 10s", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                    }
+                    // Play/pause lives in the centre row with the ±10s buttons.
+                    // BIG while paused (invite to resume); regular-size pause
+                    // while playing so pausing is always one tap away.
+                    IconButton(onClick = { viewModel.togglePlayPause(); onUserActivity() }) {
+                        Icon(
+                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(if (isPlaying) 48.dp else 64.dp),
+                        )
+                    }
+                    IconButton(onClick = { viewModel.seekForward(); onUserActivity() }) {
+                        Icon(Icons.Filled.Forward10, contentDescription = "Forward 10s", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                    }
+                }
+            }
+        }
 
-        // Bottom bar ----------------------------------------------------
+        // Bottom block: seek bar → one-line time → 5 equal buttons.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.55f))
+                .background(Color.Black.copy(alpha = 0.45f))
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
-            Text(
-                text = "${formatTime(position)} / ${formatTime(duration)}",
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
             Slider(
                 value = if (duration > 0) {
                     ((if (dragging) dragPosition else position).toFloat()) / duration.toFloat()
@@ -345,49 +483,73 @@ private fun ControlsOverlay(
                 onValueChange = { fraction ->
                     dragging = true
                     dragPosition = (fraction * duration).toLong()
+                    onUserActivity()
                 },
                 onValueChangeFinished = {
                     dragging = false
                     viewModel.seekTo(dragPosition)
                 },
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.outline,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text(
+                text = "${formatTime(position)} / ${formatTime(duration)}",
+                color = TextMuted,
+                style = MaterialTheme.typography.labelSmall.merge(
+                    TextStyle(fontFeatureSettings = "tnum"), // tabular numbers
+                ),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { viewModel.seekBack() }) {
-                    Icon(Icons.Filled.Replay10, contentDescription = "Back 10s", tint = Color.White)
-                }
-                IconButton(onClick = { viewModel.togglePlayPause() }) {
-                    Icon(
-                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                IconButton(onClick = { viewModel.seekForward() }) {
-                    Icon(Icons.Filled.Forward10, contentDescription = "Forward 10s", tint = Color.White)
-                }
-                Spacer(Modifier.width(8.dp))
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SheetButton(label = "Source", onClick = { onShowSheet(PlayerSheet.SOURCE) })
-                    SheetButton(label = "Audio", onClick = { onShowSheet(PlayerSheet.AUDIO) })
-                    SheetButton(label = "Quality", onClick = { onShowSheet(PlayerSheet.QUALITY) })
-                    SheetButton(label = "Subtitles", onClick = { onShowSheet(PlayerSheet.SUBTITLES) })
-                    SheetButton(label = "Speed", onClick = { onShowSheet(PlayerSheet.SPEED) })
-                }
+                // Five EQUAL buttons — weight(1f) each, single line, never
+                // wrapping on any phone width.
+                ControlButton("Source", Modifier.weight(1f)) { onShowSheet(PlayerSheet.SOURCE); onUserActivity() }
+                ControlButton("Audio", Modifier.weight(1f)) { onShowSheet(PlayerSheet.AUDIO); onUserActivity() }
+                ControlButton("Quality", Modifier.weight(1f)) { onShowSheet(PlayerSheet.QUALITY); onUserActivity() }
+                ControlButton("Subtitles", Modifier.weight(1f)) { onShowSheet(PlayerSheet.SUBTITLES); onUserActivity() }
+                ControlButton("Speed", Modifier.weight(1f)) { onShowSheet(PlayerSheet.SPEED); onUserActivity() }
             }
         }
     }
 }
 
+/**
+ * One control pill: dark translucent background (rgba(0,0,0,0.55)), white
+ * 13sp label, single line, ellipsis — NEVER wraps or stacks vertically.
+ */
+@Composable
+private fun ControlButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------
-// Sheets
+// Sheets (B3 — clean layout, theme tokens, white selected states)
 // ---------------------------------------------------------------------------
 
 /** Source sheet (owner's exact UX): addons on the left, quality tabs + streams on the right. */
@@ -404,17 +566,22 @@ private fun SourceSheet(
     var selectedAddon by remember(addons) { mutableStateOf(addons.firstOrNull()) }
     val addonStreams = candidates.filter { it.addonId == selectedAddon?.id }
     val addonQualities = remember(addonStreams) {
+        // The payload's own quality order (already ranked server-side) — the
+        // tabs never re-order the streams; "Auto" sits in front.
         addonStreams.map { it.quality }.distinct()
     }
     var selectedQuality by remember(selectedAddon) { mutableStateOf<String?>(null) }
     val shownStreams = if (selectedQuality == null) addonStreams else addonStreams.filter { it.quality == selectedQuality }
 
     SheetScaffold(title = "Source", onDismiss = onDismiss) {
-        Row(Modifier.fillMaxWidth().height(320.dp)) {
-            // Left column: addon list with counts.
-            LazyColumn(Modifier.width(132.dp)) {
+        Row(Modifier.fillMaxWidth().height(340.dp)) {
+            // Left column: fixed ~120dp, addon chips with counts.
+            LazyColumn(
+                modifier = Modifier.width(120.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 items(addons, key = { it.id }) { addon: AddonSummaryDto ->
-                    SheetRow(
+                    AddonChip(
                         text = "${addon.name} (${addon.count})",
                         selected = addon.id == selectedAddon?.id,
                         onSelect = {
@@ -425,20 +592,25 @@ private fun SourceSheet(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            // Right side: quality tabs + stream rows.
+            // Right side: quality tabs (horizontally scrollable, never wrap) + stream rows.
             Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SheetButton(label = "Auto", onClick = { selectedQuality = null }, highlighted = selectedQuality == null)
-                    addonQualities.forEach { quality ->
-                        SheetButton(
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        SheetChip(label = "Auto", highlighted = selectedQuality == null, onClick = { selectedQuality = null })
+                    }
+                    items(addonQualities.drop(1), key = { it }) { quality ->
+                        SheetChip(
                             label = quality,
-                            onClick = { selectedQuality = quality },
                             highlighted = quality == selectedQuality,
+                            onClick = { selectedQuality = quality },
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.weight(1f)) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     items(shownStreams, key = { it.id }) { stream: StreamDto ->
                         SheetRow(
                             text = stream.title,
@@ -462,10 +634,14 @@ private fun SourceSheet(
 @Composable
 private fun OptionSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     SheetScaffold(title = title, onDismiss = onDismiss) {
-        Column(Modifier.height(280.dp)) { content() }
+        Column(Modifier.height(300.dp)) { content() }
     }
 }
 
+/**
+ * Sheet chrome: #080B0D surface, #1A1E21 border, 20dp radius, WHITE title and
+ * Close (never amber) — PART A token rules.
+ */
 @Composable
 private fun SheetScaffold(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Box(
@@ -480,15 +656,17 @@ private fun SheetScaffold(title: String, onDismiss: () -> Unit, content: @Compos
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 .background(Surface)
+                .border(1.dp, OutlineVariant, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 .clickable(enabled = false) { }
+                .navigationBarsPadding()
                 .padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "Close",
-                    color = AmberHighlight,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -500,6 +678,53 @@ private fun SheetScaffold(title: String, onDismiss: () -> Unit, content: @Compos
             content()
         }
     }
+}
+
+/** Left-column addon chip: selected = white border + white text, maxLines 1. */
+@Composable
+private fun AddonChip(text: String, selected: Boolean, onSelect: () -> Unit) {
+    Text(
+        text = text,
+        color = if (selected) MaterialTheme.colorScheme.onSurface else TextMuted,
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        softWrap = false,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                width = 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+    )
+}
+
+/** Right-side quality tab chip: sized to content in a LazyRow — never wraps. */
+@Composable
+private fun SheetChip(label: String, highlighted: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(
+                width = 1.dp,
+                color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -514,10 +739,10 @@ private fun SheetRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.04f))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(
                 width = 1.dp,
-                color = if (selected) AmberHighlight else Color.Transparent,
+                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                 shape = RoundedCornerShape(12.dp),
             )
             .clickable(enabled = enabled, onClick = onSelect)
@@ -525,17 +750,19 @@ private fun SheetRow(
     ) {
         Text(
             text = text,
-            color = if (enabled) {
-                if (selected) AmberHighlight else Color.White
-            } else {
-                TextMuted
-            },
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else TextMuted,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (subText != null) {
-            Text(subText, color = TextMuted, style = MaterialTheme.typography.labelSmall)
+        if (subText != null && subText.isNotBlank()) {
+            Text(
+                subText,
+                color = TextMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -544,19 +771,32 @@ private fun SheetRow(
 private fun SheetButton(label: String, onClick: () -> Unit, highlighted: Boolean = false) {
     Text(
         text = label,
-        color = if (highlighted) AmberHighlight else Color.White,
+        color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(
                 width = 1.dp,
-                color = if (highlighted) AmberHighlight else Color.Transparent,
+                color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 shape = RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     )
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Unwraps the Compose context chain to the hosting Activity (immersive mode). */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 // ---------------------------------------------------------------------------

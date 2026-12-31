@@ -2,13 +2,16 @@ package com.mavero.app.ui.navigation
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -29,17 +32,18 @@ import com.mavero.app.feature.upcoming.UpcomingScreen
  * App scaffold: bottom bar (Discover / Search / Upcoming / Library / Settings)
  * plus the pushed Detail, Player and Sign-in routes.
  *
- * ANDROID PHASE 1 wiring (B6):
- *   - Detail loads REAL data: detail/{type}/{tmdbId};
- *   - Player plays addon streams: player/{type}/{tmdbId}?season=&episode=;
- *   - Sign-in is reachable from Settings; browsing/playback stay guest-first.
- *
- * Discover / Search / Upcoming / Library remain Phase 0 placeholders and
- * navigate to a sample detail route until their real data lands (next phase).
+ * ANDROID PHASE 2 wiring:
+ *  - PART B1: the Player route renders OUTSIDE the bottom-nav scaffold —
+ *    full-screen, edge-to-edge, no bottom bar, no app chrome. The NavHost
+ *    padding is dropped for that route so the video surface owns the window.
+ *  - PART C6: all five bottom-nav destinations are REAL screens now, every
+ *    one navigating to detail/{type}/{tmdbId} with the payload's canonical
+ *    identity. The Detail season/episode → Play flow is unchanged.
  *
  * TV / D-pad notes:
  *  - NavigationBarItems and every interactive element on the real screens use
- *    `clickable`, which makes them focusable with DPAD_CENTER activation.
+ *    `clickable`/`focusable`, which makes them focusable with DPAD_CENTER
+ *    activation out of the box.
  */
 @Composable
 fun MaveroNavHost() {
@@ -47,24 +51,41 @@ fun MaveroNavHost() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
+    // PART B1: the player is full-screen — no bottom nav while it is visible.
+    val isFullScreenRoute = currentRoute == MaveroDestination.Player.route
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar {
-                MaveroDestination.bottomBarDestinations.forEach { destination ->
-                    NavigationBarItem(
-                        selected = currentRoute == destination.route,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (!isFullScreenRoute) {
+                // PART A: dark surface, active icon+label WHITE, inactive
+                // #A7A29A — explicit tokens (no M3 pill behind the active item).
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    MaveroDestination.bottomBarDestinations.forEach { destination ->
+                        NavigationBarItem(
+                            selected = currentRoute == destination.route,
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = Color.Transparent,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(destination.icon, contentDescription = destination.label) },
-                        label = { Text(destination.label) },
-                    )
+                            },
+                            icon = { Icon(destination.icon, contentDescription = destination.label) },
+                            label = { Text(destination.label) },
+                        )
+                    }
                 }
             }
         },
@@ -72,20 +93,39 @@ fun MaveroNavHost() {
         NavHost(
             navController = navController,
             startDestination = MaveroDestination.Discover.route,
-            modifier = Modifier.padding(innerPadding),
+            // The player takes the whole window (edge-to-edge); every other
+            // route sits above the bottom bar.
+            modifier = if (isFullScreenRoute) Modifier else Modifier.padding(innerPadding),
         ) {
             composable(MaveroDestination.Discover.route) {
-                // Placeholder — next phase. Navigates to a sample title.
-                DiscoverScreen(onTitleClick = { navController.navigate("detail/movie/27205") })
+                DiscoverScreen(
+                    onTitleClick = { type, tmdbId -> navController.navigate("detail/$type/$tmdbId") },
+                    onPlayClick = { type, tmdbId ->
+                        // Movies go straight to the player; series/anime need a
+                        // season+episode context — route through Detail.
+                        if (type == "movie") {
+                            navController.navigate("player/$type/$tmdbId")
+                        } else {
+                            navController.navigate("detail/$type/$tmdbId")
+                        }
+                    },
+                )
             }
             composable(MaveroDestination.Search.route) {
-                SearchScreen(onTitleClick = { navController.navigate("detail/movie/27205") })
+                SearchScreen(
+                    onTitleClick = { type, tmdbId -> navController.navigate("detail/$type/$tmdbId") },
+                )
             }
             composable(MaveroDestination.Upcoming.route) {
-                UpcomingScreen(onTitleClick = { navController.navigate("detail/movie/27205") })
+                UpcomingScreen(
+                    onTitleClick = { type, tmdbId -> navController.navigate("detail/$type/$tmdbId") },
+                )
             }
             composable(MaveroDestination.Library.route) {
-                LibraryScreen(onTitleClick = { navController.navigate("detail/movie/27205") })
+                LibraryScreen(
+                    onTitleClick = { type, tmdbId -> navController.navigate("detail/$type/$tmdbId") },
+                    onSignInClick = { navController.navigate(MaveroDestination.SignIn.route) },
+                )
             }
             composable(MaveroDestination.Settings.route) {
                 SettingsScreen(

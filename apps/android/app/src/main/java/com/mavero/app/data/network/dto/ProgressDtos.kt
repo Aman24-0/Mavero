@@ -31,11 +31,39 @@ data class SyncOkDto(
     val message: String? = null,
 )
 
-/** Response of GET /api/account/sync (favorites/deletions ignored on the app). */
+/**
+ * Response of GET /api/account/sync.
+ *
+ * NOTE: favorites ride on THIS endpoint — /api/account/favorites is
+ * DELETE-only (tombstone removal). The server maps every `favorites` row
+ * through favoriteFromRow → FavoriteRecord (apps/web/src/lib/shared/
+ * progress-records.ts), so the shape below mirrors that record exactly.
+ */
 @Serializable
 data class SyncResponseDto(
     val progress: List<WatchProgressRecordDto> = emptyList(),
+    val favorites: List<FavoriteRecordDto> = emptyList(),
 )
+
+/**
+ * The user's library entry. `status` is the web watchlist state:
+ * 'watching' | 'planned' | 'completed' (absent on old records — treat as
+ * 'planned', mirroring the server's normalizeWatchlistStatus default).
+ */
+@Serializable
+data class FavoriteRecordDto(
+    val key: String,
+    val contentType: String,
+    val contentId: String,
+    val snapshot: ContentSnapshotDto,
+    val status: String? = null,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+) {
+    /** watching | planned | completed (server default for missing status). */
+    val normalizedStatus: String
+        get() = if (status == "watching" || status == "planned" || status == "completed") status else "planned"
+}
 
 @Serializable
 data class SourceRuntimeDto(
