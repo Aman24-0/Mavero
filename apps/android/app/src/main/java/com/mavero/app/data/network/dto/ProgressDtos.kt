@@ -20,9 +20,19 @@ import kotlinx.serialization.Serializable
  *    "<contentType>:<contentId>:<season ??->:<episode ??->" — built in
  *    [progressKey].
  */
+/**
+ * R4 — the FULL sync body the web client sends (apps/web/src/lib/client/
+ * progress/cloud.ts → writeCloud): progress + favorites + favoriteDeletions.
+ * Every field is optional server-side (undefined → [] → no-op), so the app
+ * can push ONLY favourites without touching its progress rows.
+ *
+ *   PUT /api/account/sync   { progress, favorites, favoriteDeletions }
+ */
 @Serializable
 data class SyncRequestDto(
     val progress: List<WatchProgressRecordDto> = emptyList(),
+    val favorites: List<FavoriteRecordDto> = emptyList(),
+    val favoriteDeletions: List<FavoriteDeletionRecordDto> = emptyList(),
 )
 
 @Serializable
@@ -43,6 +53,8 @@ data class SyncOkDto(
 data class SyncResponseDto(
     val progress: List<WatchProgressRecordDto> = emptyList(),
     val favorites: List<FavoriteRecordDto> = emptyList(),
+    /** R4 — the deletion tombstones the server keeps (newest first, ≤300). */
+    val favoriteDeletions: List<FavoriteDeletionRecordDto> = emptyList(),
 )
 
 /**
@@ -64,6 +76,21 @@ data class FavoriteRecordDto(
     val normalizedStatus: String
         get() = if (status == "watching" || status == "planned" || status == "completed") status else "planned"
 }
+
+/**
+ * The deletion tombstone (server `FavoriteDeletionRecord`): `key` must equal
+ * favoriteKey(contentType, contentId) — "<contentType>:<contentId>". A record
+ * whose deletedAt >= the favourite's updatedAt is suppressed on both sides
+ * (the server's PUT rejects stale deletions; the web merge treats the
+ * deletion family-wide).
+ */
+@Serializable
+data class FavoriteDeletionRecordDto(
+    val key: String,
+    val contentType: String,
+    val contentId: String,
+    val deletedAt: Long,
+)
 
 @Serializable
 data class SourceRuntimeDto(
@@ -120,6 +147,13 @@ fun progressKey(
     season?.toString() ?: "-",
     episode?.toString() ?: "-",
 ).joinToString(":")
+
+/**
+ * The canonical server favorite key. Byte-identical to `favoriteKey()` in
+ * apps/web/src/lib/shared/progress-records.ts — the server validator REJECTS
+ * a favourite whose key does not match this (R4).
+ */
+fun favoriteKey(contentType: String, contentId: String): String = "$contentType:$contentId"
 
 /** The server's COMPLETION_TAIL_SECONDS rule (progress-records.ts): 180s. */
 const val COMPLETION_TAIL_SECONDS: Double = 180.0

@@ -25,12 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,26 +46,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
-import com.mavero.app.BuildConfig
 import com.mavero.app.data.content.detailWebPath
 import com.mavero.app.data.network.dto.EpisodeDto
 import com.mavero.app.data.network.dto.MediaItemDto
 import com.mavero.app.feature.discover.toCard
 import com.mavero.app.ui.components.ErrorState
+import com.mavero.app.ui.components.MaveroImage
 import com.mavero.app.ui.components.MediaRail
 import com.mavero.app.ui.components.MaveroChip
 import com.mavero.app.ui.components.SectionHeader
 import com.mavero.app.ui.components.SkeletonDetailHero
 import com.mavero.app.ui.components.SkeletonEpisodeRows
 import com.mavero.app.ui.theme.Background
-import com.mavero.app.ui.theme.Rail
 import com.mavero.app.ui.theme.SectionGap
 import com.mavero.app.ui.theme.Spacing
 import com.mavero.app.ui.theme.TextMuted
@@ -98,6 +96,7 @@ fun DetailScreen(
     val seasonGuides by viewModel.seasonGuides.collectAsStateWithLifecycle()
     val recommendations by viewModel.recommendations.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
+    val libraryState by viewModel.library.collectAsStateWithLifecycle()
 
     Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (val current = state) {
@@ -114,6 +113,7 @@ fun DetailScreen(
                 selectedSeason = selectedSeason,
                 seasonGuides = seasonGuides,
                 recommendations = recommendations,
+                libraryState = libraryState,
                 onSelectSeason = { viewModel.selectSeason(it) },
                 onRetrySeasonGuide = { viewModel.retrySeasonGuide(it) },
                 onPlay = { season, episode -> onPlayClick(season, episode) },
@@ -123,6 +123,7 @@ fun DetailScreen(
                 },
                 onDownloadClick = { viewModel.openDownloadSheet() },
                 onEpisodeDownloadClick = { season, episode -> viewModel.openDownloadSheet(season, episode) },
+                onToggleLibrary = { viewModel.toggleLibrary() },
                 onRelatedClick = onRelatedClick,
             )
         }
@@ -182,12 +183,14 @@ private fun DetailBody(
     selectedSeason: Int?,
     seasonGuides: Map<Int, DetailViewModel.SeasonGuideState>,
     recommendations: DetailViewModel.RecommendationsState,
+    libraryState: DetailViewModel.LibraryState,
     onSelectSeason: (Int) -> Unit,
     onRetrySeasonGuide: (Int) -> Unit,
     onPlay: (Int?, Int?) -> Unit,
     onPlaySeries: () -> Unit,
     onDownloadClick: () -> Unit,
     onEpisodeDownloadClick: (Int, Int) -> Unit,
+    onToggleLibrary: () -> Unit,
     onRelatedClick: (type: String, tmdbId: String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -227,14 +230,12 @@ private fun DetailBody(
                     .background(MaterialTheme.colorScheme.surfaceContainer),
             ) {
                 val heroArt = item.backdropHero ?: item.backdrop
-                if (heroArt.isNotBlank()) {
-                    AsyncImage(
-                        model = heroArt,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                // R6.3 — shimmer while the hero loads, neutral fallback.
+                MaveroImage(
+                    url = heroArt,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 // Gradient into the page background (web hero treatment).
                 Box(
                     modifier = Modifier
@@ -250,7 +251,11 @@ private fun DetailBody(
                 DetailTopBar(
                     onBack = { onBack() },
                     transparent = true,
-                    modifier = Modifier.align(Alignment.TopStart),
+                    // R6.4 — the hero is full-bleed: keep the Back button below
+                    // the status bar (the Loading branch pads its own column).
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding(),
                 )
             }
         }
@@ -259,17 +264,15 @@ private fun DetailBody(
         item(key = "title-block") {
             Column(Modifier.padding(horizontal = Spacing.lg)) {
                 Row(verticalAlignment = Alignment.Top) {
-                    if (item.poster.isNotBlank()) {
-                        AsyncImage(
-                            model = item.poster,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .width(110.dp)
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(10.dp)),
-                        )
-                    }
+                    // R6.3 — the 2:3 poster: shimmer placeholder, no jumps.
+                    MaveroImage(
+                        url = item.poster,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .width(110.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
                     Spacer(Modifier.width(Spacing.md))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -338,6 +341,18 @@ private fun DetailBody(
                             onClick = onDownloadClick,
                         )
                     }
+                    // R4.1.2 — Add to Library (EVERY type; guests save too).
+                    // In-library = filled bookmark, out = outline.
+                    ActionIconButton(
+                        icon = {
+                            Icon(
+                                if (libraryState.inLibrary) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = if (libraryState.inLibrary) "In your library" else "Add to library",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        onClick = onToggleLibrary,
+                    )
                     ActionIconButton(
                         icon = { Icon(Icons.Filled.Share, contentDescription = "Share", tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = { share() },
@@ -538,10 +553,9 @@ private fun CastCard(member: com.mavero.app.data.network.dto.CastMemberDto) {
     ) {
         val photo = member.photo
         if (!photo.isNullOrBlank()) {
-            AsyncImage(
-                model = photo,
+            MaveroImage(
+                url = photo,
                 contentDescription = member.name,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(64.dp)
                     .clip(CircleShape)
@@ -601,10 +615,9 @@ private fun EpisodeRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (episode.still?.isNotBlank() == true) {
-            AsyncImage(
-                model = episode.still,
+            MaveroImage(
+                url = episode.still ?: "",
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .width(96.dp)
                     .aspectRatio(16f / 9f)

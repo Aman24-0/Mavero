@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,27 +17,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /**
- * ANDROID PHASE 2 (C1) — shared loading / empty / error states, styled with
- * the theme tokens (white spinner, white "Retry" button with dark ink).
+ * ANDROID PHASE 2 (C1) — shared empty / error states, styled with the theme
+ * tokens (white "Retry" button with dark ink).
+ *
+ * R6 (POLISH) — LoadingState was REMOVED: every content screen now loads as
+ * skeleton shimmer (R3.1) instead of a bare spinner.
  */
-@Composable
-fun LoadingState(message: String = "Loading…", modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(12.dp))
-        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
 @Composable
 fun EmptyState(message: String, modifier: Modifier = Modifier) {
     Column(

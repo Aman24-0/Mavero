@@ -28,7 +28,11 @@ import javax.inject.Inject
  *    returned items (a failed page 2/3 simply hides its rail; a failed
  *    page 1 is the Error state).
  *
- * The Movies / TV Shows / Anime chips switch {type} and reload.
+ * R5.1 (POLISH) — STALE-WHILE-REVALIDATE: the cached pages (memory +
+ * DataStore, 20 min display TTL) paint IMMEDIATELY on entry (with the
+ * refreshing spinner), then the network refresh runs; only a truly empty
+ * cache shows the skeleton. The Movies / TV Shows / Anime chips switch
+ * {type} and reload. R6.2 — pull-to-refresh re-runs the same flow.
  */
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
@@ -45,6 +49,8 @@ class DiscoverViewModel @Inject constructor(
             /** 3–5 hero carousel items (the top of the discover list). */
             val hero: List<MediaCardData>,
             val rails: List<DiscoverRail>,
+            /** True while the background network refresh runs (pull-to-refresh). */
+            val refreshing: Boolean = false,
         ) : DiscoverState
     }
 
@@ -54,6 +60,9 @@ class DiscoverViewModel @Inject constructor(
     /** movie | series | anime — the discover endpoint's type path param. */
     private val _type = MutableStateFlow("movie")
     val type: StateFlow<String> = _type.asStateFlow()
+
+    /** Stale-response guard (type switches can overlap loads). */
+    private var loadId = 0
 
     init {
         load()
@@ -66,29 +75,51 @@ class DiscoverViewModel @Inject constructor(
     }
 
     fun load() {
-        _state.value = DiscoverState.Loading
+        val id = ++loadId
+        val type = _type.value
         viewModelScope.launch {
-            // Pages 1–3 IN PARALLEL; a failed page 2/3 hides its rail, a
-            // failed page 1 is the screen error (retry available).
-            val page1 = coroutineScope {
-                val p1 = async { contentRepository.discover(_type.value, 1) }
-                val p2 = async { contentRepository.discover(_type.value, 2) }
-                val p3 = async { contentRepository.discover(_type.value, 3) }
-                Triple(p1.await().getOrNull(), p2.await().getOrDefault(emptyList()), p3.await().getOrDefault(emptyList()))
+            // R5.1 phase 1 — paint the cached pages RIGHT NOW (stale ok).
+            val cached1 = contentRepository.discoverCache(type, 1)
+            val cached2 = contentRepository.discoverCache(type, 2)
+            val cached3 = contentRepository.discoverCache(type, 3)
+            if (cached1 != null) {
+                _state.value = buildLoaded(cached1, cached2.orEmpty(), cached3.orEmpty(), refreshing = true)
+            } else {
+                _state.value = DiscoverState.Loading
             }
-            val (first, second, third) = page1
-            if (first == null) {
-                _state.value = DiscoverState.Error
-                return@launch
+
+            // Phase 2 — the network refresh (pages 1–3 in parallel; a failed
+            // page 2/3 hides its rail, a failed page 1 falls back to cache).
+            val (first, second, third) = coroutineScope {
+                val p1 = async { contentRepository.discover(type, 1) }
+                val p2 = async { contentRepository.discover(type, 2) }
+                val p3 = async { contentRepository.discover(type, 3) }
+                Triple(p1.await(), p2.await().getOrDefault(emptyList()), p3.await().getOrDefault(emptyList()))
             }
-            _state.value = buildLoaded(page1 = first, page2 = second, page3 = third)
+            // A newer load (type switch) supersedes this one.
+            if (id != loadId) return@launch
+            val fresh1 = first.getOrNull()
+            when {
+                fresh1 != null -> _state.value = buildLoaded(fresh1, second, third, refreshing = false)
+                // Refresh failed but the cached copy is on screen — keep it.
+                cached1 != null -> (_state.value as? DiscoverState.Loaded)
+                    ?.let { _state.value = it.copy(refreshing = false) }
+                    ?: run { _state.value = DiscoverState.Error }
+                else -> _state.value = DiscoverState.Error
+            }
         }
+    }
+
+    /** Pull-to-refresh (R6.2) — the cached copy paints, the network refreshes. */
+    fun refresh() {
+        load()
     }
 
     private fun buildLoaded(
         page1: List<MediaListItemDto>,
         page2: List<MediaListItemDto>,
         page3: List<MediaListItemDto>,
+        refreshing: Boolean,
     ): DiscoverState.Loaded {
         val cards1 = page1.map { it.toCard() }
         val hero = cards1.take(HERO_COUNT)
@@ -100,7 +131,7 @@ class DiscoverViewModel @Inject constructor(
             val extra = page3.map { it.toCard() }
             if (extra.isNotEmpty()) add(DiscoverRail("Discover more", extra))
         }
-        return DiscoverState.Loaded(hero = hero, rails = rails)
+        return DiscoverState.Loaded(hero = hero, rails = rails, refreshing = refreshing)
     }
 
     private companion object {
@@ -119,6 +150,8 @@ fun MediaListItemDto.toCard(): MediaCardData = MediaCardData(
     id = id,
     title = title,
     posterUrl = poster,
+    // R5.3 — rail cards (≈116 dp) decode the small variant when present.
+    posterSmall = posterSmall ?: "",
     backdropUrl = backdrop,
     meta = listOfNotNull(
         year.takeIf { it > 0 }?.toString(),

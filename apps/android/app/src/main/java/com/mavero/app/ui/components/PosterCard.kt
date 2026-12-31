@@ -22,11 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.mavero.app.ui.theme.Outline
 import com.mavero.app.ui.theme.Spacing
 import com.mavero.app.ui.theme.TextMuted
@@ -39,7 +37,11 @@ import com.mavero.app.ui.theme.TextMuted
  *  - 10 dp corner radius;
  *  - title 1 line (14sp medium), meta 1 line (12sp muted);
  *  - D-pad focusable with a VISIBLE WHITE focus ring (the web focus look);
- *  - `clickable` makes DPAD_CENTER / ENTER activate the card.
+ *  - R6.3 — the poster loads through [MaveroImage] (shimmer placeholder,
+ *    neutral error fallback, no layout jumps);
+ *  - R5.3 — when the payload carries a SMALL poster variant
+ *    ([posterSmallUrl]) a rail-sized card decodes THAT, never a full-size
+ *    poster.
  */
 @Composable
 fun PosterCard(
@@ -48,6 +50,7 @@ fun PosterCard(
     meta: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    posterSmallUrl: String = "",
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
@@ -72,11 +75,11 @@ fun PosterCard(
                 .aspectRatio(2f / 3f)
                 .background(MaterialTheme.colorScheme.surfaceContainer),
         ) {
-            if (posterUrl.isNotBlank()) {
-                AsyncImage(
-                    model = posterUrl,
+            val effectiveUrl = posterSmallUrl.ifBlank { posterUrl }
+            if (effectiveUrl.isNotBlank()) {
+                MaveroImage(
+                    url = effectiveUrl,
                     contentDescription = title,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {

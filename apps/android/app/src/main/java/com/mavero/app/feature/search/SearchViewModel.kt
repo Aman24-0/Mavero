@@ -99,6 +99,17 @@ class SearchViewModel @Inject constructor(
         viewModelScope.launch { search(query) }
     }
 
+    /**
+     * R6.7 — the keyboard's "Search" IME action: skip the debounce and run
+     * the query immediately (the same path the debounce uses).
+     */
+    fun onImeSearch() {
+        val trimmed = _query.value.trim()
+        if (trimmed.isEmpty()) return
+        debounceJob?.cancel()
+        viewModelScope.launch { search(trimmed) }
+    }
+
     fun removeRecent(query: String) {
         viewModelScope.launch { recentSearches.remove(query) }
     }
@@ -114,6 +125,21 @@ class SearchViewModel @Inject constructor(
 
     private suspend fun search(query: String) {
         val id = ++requestId
+        // R5.1 — an identical RECENT query paints from the MEMORY cache
+        // instantly (30 s TTL; never persisted to disk).
+        val cached = contentRepository.searchCache(query, _type.value)
+        if (cached != null) {
+            if (id != requestId) return
+            if (cached.items.isEmpty()) {
+                _state.value = SearchState.NoResults
+            } else {
+                _state.value = SearchState.Results(
+                    items = cached.items.map(MediaListItemDto::toCard),
+                    totalResults = cached.totalResults,
+                )
+            }
+            return
+        }
         _state.value = SearchState.Loading
         contentRepository.search(query, _type.value).fold(
             onSuccess = { response ->

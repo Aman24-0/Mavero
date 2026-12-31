@@ -7,6 +7,10 @@ import com.mavero.app.data.content.ContentRepository
 import com.mavero.app.data.content.OneClickOutcome
 import com.mavero.app.data.content.numericTmdbId
 import com.mavero.app.data.downloads.OneClickDownloadLauncher
+import com.mavero.app.data.library.LibraryRepository
+import com.mavero.app.data.library.ToggleResult
+import com.mavero.app.data.library.buildContentSnapshot
+import com.mavero.app.data.library.buildFavoriteRecord
 import com.mavero.app.data.network.dto.EpisodeDto
 import com.mavero.app.data.network.dto.MediaItemDto
 import com.mavero.app.data.network.dto.MediaListItemDto
@@ -51,6 +55,7 @@ class DetailViewModel @Inject constructor(
     private val contentRepository: ContentRepository,
     private val downloadLauncher: OneClickDownloadLauncher,
     private val progressRepository: ProgressRepository,
+    private val libraryRepository: LibraryRepository,
 ) : ViewModel() {
 
     val type: String = savedStateHandle.get<String>("type") ?: "movie"
@@ -96,6 +101,64 @@ class DetailViewModel @Inject constructor(
     data class SeasonEpisode(val season: Int, val episode: Int)
 
     // ------------------------------------------------------------------
+    // R4.1.2 — the device-local LIBRARY toggle (guests save too; signed in
+    // pushes to the cloud through the same PUT /api/account/sync body).
+    // ------------------------------------------------------------------
+
+    data class LibraryState(
+        val inLibrary: Boolean = false,
+        val busy: Boolean = false,
+    )
+
+    private val _library = MutableStateFlow(LibraryState())
+    val library: StateFlow<LibraryState> = _library.asStateFlow()
+
+    /** Checks the LOCAL library for this title (button state). */
+    private fun refreshLibraryState(item: MediaItemDto) {
+        viewModelScope.launch {
+            val present = libraryRepository.localRecord(item.type, item.id) != null
+            _library.value = LibraryState(inLibrary = present)
+        }
+    }
+
+    /**
+     * Toggles the title in the library. Works signed OUT (DataStore) — when
+     * signed in the same toggle pushes the merged set to the cloud
+     * (LibraryRepository.toggle). The record uses the SAME contract shape the
+     * web client writes: key "<type>:<contentId>", the full content snapshot
+     * from the DETAIL payload, timestamps stamped by the repository.
+     */
+    fun toggleLibrary() {
+        val item = (_state.value as? DetailState.Loaded)?.item ?: return
+        if (_library.value.busy) return
+        viewModelScope.launch {
+            _library.value = _library.value.copy(busy = true)
+            val outcome = libraryRepository.toggle(
+                buildFavoriteRecord(
+                    contentType = item.type,
+                    contentId = item.id,
+                    snapshot = buildContentSnapshot(
+                        title = item.title,
+                        year = item.year,
+                        poster = item.poster,
+                        backdrop = item.backdrop,
+                        runtime = item.runtime,
+                        rating = item.rating,
+                        genres = item.genres,
+                        description = item.description,
+                        isAnime = item.isAnime,
+                        animeFormat = item.animeFormat,
+                    ),
+                    status = null,
+                    createdAt = 0,
+                    updatedAt = 0,
+                ),
+            )
+            _library.value = LibraryState(inLibrary = outcome == ToggleResult.Added)
+        }
+    }
+
+    // ------------------------------------------------------------------
     // R2.8 — "You may like" recommendations
     // ------------------------------------------------------------------
 
@@ -139,6 +202,7 @@ class DetailViewModel @Inject constructor(
                         }
                     }
                     loadRecommendations(item)
+                    refreshLibraryState(item)
                 },
                 onFailure = { _state.value = DetailState.Error },
             )

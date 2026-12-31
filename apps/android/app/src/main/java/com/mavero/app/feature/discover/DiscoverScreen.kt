@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,15 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.mavero.app.ui.components.EmptyState
 import com.mavero.app.ui.components.ErrorState
+import com.mavero.app.ui.components.MaveroImage
 import com.mavero.app.ui.components.MediaCardData
 import com.mavero.app.ui.components.MediaRail
 import com.mavero.app.ui.components.MaveroChip
@@ -82,49 +82,74 @@ fun DiscoverScreen(
             is DiscoverViewModel.DiscoverState.Loading -> SkeletonDiscover()
             is DiscoverViewModel.DiscoverState.Error -> ErrorState("Could not load the catalog.", onRetry = viewModel::load)
             is DiscoverViewModel.DiscoverState.Loaded -> {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    item {
-                        // Type chips — single line, white selected state.
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            modifier = Modifier.padding(horizontal = Spacing.lg),
-                        ) {
-                            MaveroChip(label = "Movies", selected = type == "movie", onClick = { viewModel.selectType("movie") })
-                            MaveroChip(label = "TV Shows", selected = type == "series", onClick = { viewModel.selectType("series") })
-                            MaveroChip(label = "Anime", selected = type == "anime", onClick = { viewModel.selectType("anime") })
-                        }
-                        Spacer(Modifier.height(Spacing.md))
-                    }
-
-                    // Hero carousel (3–5 items).
-                    if (current.hero.isNotEmpty()) {
-                        item(key = "hero") {
-                            DiscoverHeroCarousel(
-                                hero = current.hero,
-                                onPlay = { onPlayClick(it.type, it.tmdbId) },
-                                onDetails = { onTitleClick(it.type, it.tmdbId) },
-                            )
-                            Spacer(Modifier.height(Spacing.sm))
-                        }
-                    }
-
-                    current.rails.forEach { rail ->
-                        item(key = rail.title) {
-                            MediaRail(
-                                title = rail.title,
-                                items = rail.items,
-                                onItemClick = { onTitleClick(it.type, it.tmdbId) },
-                            )
-                        }
-                    }
-
-                    if (current.hero.isEmpty() && current.rails.isEmpty()) {
-                        item { EmptyState("Nothing to show right now.") }
-                    }
-                    item { Spacer(Modifier.height(Spacing.xl)) }
+                // R6.2 — pull-to-refresh: the cached copy stays on screen while
+                // the network refresh runs (stale-while-revalidate, R5.1).
+                PullToRefreshBox(
+                    isRefreshing = current.refreshing,
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    DiscoverLoadedBody(
+                        current = current,
+                        type = type,
+                        onSelectType = viewModel::selectType,
+                        onPlayClick = onPlayClick,
+                        onTitleClick = onTitleClick,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiscoverLoadedBody(
+    current: DiscoverViewModel.DiscoverState.Loaded,
+    type: String,
+    onSelectType: (String) -> Unit,
+    onPlayClick: (type: String, tmdbId: String) -> Unit,
+    onTitleClick: (type: String, tmdbId: String) -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            // Type chips — single line, white selected state.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                modifier = Modifier.padding(horizontal = Spacing.lg),
+            ) {
+                MaveroChip(label = "Movies", selected = type == "movie", onClick = { onSelectType("movie") })
+                MaveroChip(label = "TV Shows", selected = type == "series", onClick = { onSelectType("series") })
+                MaveroChip(label = "Anime", selected = type == "anime", onClick = { onSelectType("anime") })
+            }
+            Spacer(Modifier.height(Spacing.md))
+        }
+
+        // Hero carousel (3–5 items).
+        if (current.hero.isNotEmpty()) {
+            item(key = "hero") {
+                DiscoverHeroCarousel(
+                    hero = current.hero,
+                    onPlay = { onPlayClick(it.type, it.tmdbId) },
+                    onDetails = { onTitleClick(it.type, it.tmdbId) },
+                )
+                Spacer(Modifier.height(Spacing.sm))
+            }
+        }
+
+        current.rails.forEach { rail ->
+            item(key = rail.title) {
+                MediaRail(
+                    title = rail.title,
+                    items = rail.items,
+                    onItemClick = { onTitleClick(it.type, it.tmdbId) },
+                )
+            }
+        }
+
+        if (current.hero.isEmpty() && current.rails.isEmpty()) {
+            item { EmptyState("Nothing to show right now.") }
+        }
+        item { Spacer(Modifier.height(Spacing.xl)) }
     }
 }
 
@@ -224,14 +249,12 @@ private fun DiscoverHero(
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         val imageUrl = hero.backdropUrl.ifBlank { hero.posterUrl }
-        if (imageUrl.isNotBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = hero.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        // R6.3 — shimmer while the backdrop loads, neutral fallback on error.
+        MaveroImage(
+            url = imageUrl,
+            contentDescription = hero.title,
+            modifier = Modifier.fillMaxSize(),
+        )
         // Bottom scrim + title + short meta + actions (web hero treatment).
         Column(
             modifier = Modifier

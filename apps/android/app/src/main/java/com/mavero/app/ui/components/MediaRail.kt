@@ -43,6 +43,7 @@ fun MediaRail(
                 PosterCard(
                     title = item.title,
                     posterUrl = item.posterUrl,
+                    posterSmallUrl = item.posterSmall,
                     meta = item.meta,
                     onClick = { onItemClick(item) },
                     modifier = Modifier.width(Rail.cardWidth),
@@ -58,6 +59,8 @@ data class MediaCardData(
     val id: String,
     val title: String,
     val posterUrl: String,
+    /** R5.3 — the small poster variant (rail cards decode THIS, not [posterUrl]). */
+    val posterSmall: String = "",
     /** Wide image, used by hero surfaces; falls back to [posterUrl]. */
     val backdropUrl: String = "",
     val meta: String?,

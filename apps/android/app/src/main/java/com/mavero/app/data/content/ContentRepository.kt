@@ -1,5 +1,8 @@
 package com.mavero.app.data.content
 
+import android.util.Log
+import com.mavero.app.BuildConfig
+import com.mavero.app.data.cache.CatalogCache
 import com.mavero.app.data.network.MaveroApi
 import com.mavero.app.data.network.dto.ApiErrorDto
 import com.mavero.app.data.network.dto.ContentListResponse
@@ -12,8 +15,10 @@ import com.mavero.app.data.network.dto.SearchResponse
 import com.mavero.app.data.network.dto.SeasonDto
 import com.mavero.app.data.network.dto.StreamDto
 import com.mavero.app.data.network.dto.StreamsResponse
-import com.mavero.app.data.network.dto.UpcomingItemDto
 import com.mavero.app.data.network.dto.UpcomingResponse
+import com.mavero.app.di.ApplicationScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import retrofit2.Response
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,6 +50,8 @@ fun numericTmdbId(raw: String): String = raw
 @Singleton
 class ContentRepository @Inject constructor(
     private val api: MaveroApi,
+    private val catalogCache: CatalogCache,
+    @ApplicationScope private val appScope: CoroutineScope,
 ) {
 
     /** GET /api/tv/content/{type}/{id} — the detail payload (MediaItem shape). */
@@ -110,41 +117,99 @@ class ContentRepository @Inject constructor(
      * GET /api/content/discover/{type} — one ranked flat list (NOT sections;
      * the server payload is a single ContentList, presented client-side as
      * hero + rails). R3.2 loads pages 1..3 through the SAME call.
+     *
+     * R5.1 — every successful page is WRITE-THROUGH cached
+     * (memory + DataStore; 20 min display TTL — the network refresh runs
+     * regardless, the cache only feeds the instant paint).
      */
     suspend fun discover(type: String, page: Int = 1): Result<List<MediaListItemDto>> = runCatching {
-        val response = api.discover(type = type, page = page)
+        val response = timed("discover/$type/p$page") { api.discover(type = type, page = page) }
         if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
+        catalogCache.putList("discover/$type/p$page", response.items, MediaListItemDto.serializer())
         response.items
     }
 
-    /** GET /api/content/search?q=&type=&page= — null type searches all types. */
+    /**
+     * R5.1 — the cached discover page for the INSTANT paint (stale is fine).
+     * Null = this page was never fetched (nothing to paint yet).
+     */
+    suspend fun discoverCache(type: String, page: Int): List<MediaListItemDto>? =
+        catalogCache.peekList("discover/$type/p$page", MediaListItemDto.serializer())
+
+    /** GET /api/content/search?q=&type=&page= — null type searches all types.
+     *
+     * R5.1 — successful searches are cached MEMORY-ONLY (short TTL; every
+     * typed query must not fill the DataStore). The cache only feeds the
+     * instant paint of a REPEATED query.
+     */
     suspend fun search(
         query: String,
         type: String?,
         page: Int = 1,
     ): Result<SearchResponse> = runCatching {
-        val response = api.search(q = query, type = type, page = page)
+        val response = timed("search/\"$query\"") { api.search(q = query, type = type, page = page) }
         if (!response.ok) error(response.error?.message ?: "Search failed.")
+        if (page == 1) {
+            catalogCache.put(searchCacheKey(query, type), response, SearchResponse.serializer(), persistToDisk = false)
+        }
         response
+    }
+
+    /** R5.1 — the cached search result for an identical RECENT query. */
+    suspend fun searchCache(query: String, type: String?): SearchResponse? {
+        val key = searchCacheKey(query, type)
+        if (catalogCache.isStale(key, CatalogCache.SEARCH_TTL_MS)) return null
+        return catalogCache.peekMemory(key)
+    }
+
+    private fun searchCacheKey(query: String, type: String?): String {
+        val normalized = query.trim().lowercase().take(120)
+        return "search/${type ?: "all"}/${normalized.hashCode()}"
     }
 
     /**
      * GET /api/upcoming — cursor pagination. `cursor` is the opaque token from
      * the previous response, echoed back verbatim with the next page number.
+     *
+     * R5.1 — PAGE 1 (cursor == null) is WRITE-THROUGH cached: the owner's
+     * cold-open took 10–12 s on the Upcoming tab; every later open now paints
+     * the cached payload immediately and refreshes in the background.
      */
     suspend fun upcoming(
         page: Int = 1,
         cursor: String? = null,
         type: String = "all",
     ): Result<UpcomingResponse> = runCatching {
-        val response = api.upcoming(page = page, cursor = cursor, type = type)
+        val isPageOne = page == 1 && cursor == null
+        val response = timed("upcoming/p$page") { api.upcoming(page = page, cursor = cursor, type = type) }
         if (!response.ok) error(response.error?.message ?: "Upcoming releases are unavailable.")
+        if (isPageOne) catalogCache.put("upcoming/p1", response, UpcomingResponse.serializer())
         response
     }
+
+    /** R5.1 — the cached Upcoming PAGE 1 for the instant paint. */
+    suspend fun upcomingFirstPageCache(): UpcomingResponse? =
+        catalogCache.peek("upcoming/p1", UpcomingResponse.serializer())
 
     // ------------------------------------------------------------------
     // Embed fallback + One Click
     // ------------------------------------------------------------------
+
+    /**
+     * R5.2 — the APP-START WARM-UP: called once AFTER the first screen is
+     * drawn (never before), it fetches Upcoming page 1 + Discover page 1 for
+     * the default type through the SAME write-through calls above, so the
+     * first tab switch paints instantly. Streams/player data is NEVER
+     * prefetched. Every failure is swallowed — a warm-up is invisible.
+     */
+    fun warmUpCaches() {
+        appScope.launch {
+            runCatching { upcoming(page = 1, cursor = null) }
+        }
+        appScope.launch {
+            runCatching { discover(type = DEFAULT_DISCOVER_TYPE, page = 1) }
+        }
+    }
 
     /**
      * GET /api/android/embeds — the Mavero-managed embed sources for one
@@ -262,6 +327,24 @@ class ContentRepository @Inject constructor(
         private val jsonDecoder = kotlinx.serialization.json.Json {
             ignoreUnknownKeys = true
             isLenient = true
+        }
+
+        /** The default Discover tab type — what the app-start warm-up fetches. */
+        private const val DEFAULT_DISCOVER_TYPE = "movie"
+    }
+
+    /**
+     * R5.4 — DEBUG-only timing around the catalog calls (tag MaveroPerf), so
+     * the owner can read the cold/warm numbers straight from logcat. Release
+     * builds skip the timing entirely (BuildConfig.DEBUG is a constant).
+     */
+    private suspend fun <T> timed(label: String, block: suspend () -> T): T {
+        if (!BuildConfig.DEBUG) return block()
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        try {
+            return block()
+        } finally {
+            Log.d(CatalogCache.PERF_TAG, "$label took ${android.os.SystemClock.elapsedRealtime() - startedAt}ms")
         }
     }
 }

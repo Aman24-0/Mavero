@@ -11,9 +11,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,17 +36,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mavero.app.R
+import com.mavero.app.ui.theme.TextMuted
 
 /**
- * ANDROID PHASE 1 — the Sign in screen (B2, minimal).
+ * R4.4 (POLISH) — the Sign in screen:
+ *  - Mavero brand header (the launcher icon + "Mavero") + a one-line
+ *    subtitle ("Sign in to sync your library and progress");
+ *  - Material 3 email + password fields with the white focus border, a
+ *    password show/hide toggle, and IME "Done" submitting the form;
+ *  - loading state on the button + CLEAR inline errors (wrong credentials /
+ *    offline — mapped in [SignInViewModel]);
+ *  - "Continue as guest" secondary action (closes the screen — browsing and
+ *    playback work without an account).
  *
- * Email + password against Supabase Auth (the same account as the web app).
- * Browsing and playback work as a GUEST — signing in only adds library /
- * progress sync, so this screen is reachable from Settings and never blocks
- * anything else. On success the screen pops back automatically.
+ * No sign-up flow exists in the app or the web client, so none is invented.
  */
 @Composable
 fun SignInScreen(
@@ -50,15 +71,27 @@ fun SignInScreen(
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val inFlight by viewModel.inFlight.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
 
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(signedIn) {
         if (signedIn) onClose()
     }
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    fun submit() {
+        focusManager.clearFocus()
+        viewModel.signIn(email.trim(), password)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding(),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -66,24 +99,51 @@ fun SignInScreen(
             IconButton(onClick = onClose) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text("Sign in", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Spacer(Modifier.height(16.dp))
+            // Brand header — the launcher mark + wordmark.
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "Mavero",
+                    modifier = Modifier.size(44.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             Text(
-                "Sign in to sync your library and progress. Browsing and playback also work as a guest.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
+                "Mavero",
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Sign in to sync your library and progress",
+                color = TextMuted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(28.dp))
+
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
                 label = { Text("Email") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                ),
                 shape = MaterialTheme.shapes.large,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -102,6 +162,26 @@ fun SignInScreen(
                 onValueChange = { password = it },
                 label = { Text("Password") },
                 singleLine = true,
+                visualTransformation = if (passwordVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                trailingIcon = {
+                    // R4.4 — the show/hide toggle.
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            tint = TextMuted,
+                        )
+                    }
+                },
                 shape = MaterialTheme.shapes.large,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -123,7 +203,7 @@ fun SignInScreen(
                     .background(if (inFlight) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.primary)
                     .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
                     .clickable(enabled = !inFlight && email.isNotBlank() && password.isNotBlank()) {
-                        viewModel.signIn(email.trim(), password)
+                        submit()
                     }
                     .padding(vertical = 14.dp),
                 contentAlignment = Alignment.Center,
@@ -136,7 +216,22 @@ fun SignInScreen(
             }
             if (message.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
-                Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+
+            Spacer(Modifier.height(24.dp))
+            // R4.4 — the guest escape hatch: browsing works without an account.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable(onClick = onClose).padding(vertical = 8.dp),
+            ) {
+                Text(
+                    "Continue as guest",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("›", color = TextMuted, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

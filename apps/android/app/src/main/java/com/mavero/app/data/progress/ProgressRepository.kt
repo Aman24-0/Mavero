@@ -53,6 +53,21 @@ class ProgressRepository @Inject constructor(
     }
 
     /**
+     * R4.1.3 (POLISH) — EVERY locally stored progress record. The Library
+     * derives its "watching" rows from these (a title with real progress but
+     * no saved favourite still shows as watching — the same rule the web's
+     * mergeFavoritesWithProgress applies).
+     */
+    suspend fun localProgressRecords(): List<WatchProgressRecordDto> = runCatching {
+        dataStore.data.first()
+            .asMap().values
+            .filterIsInstance<String>()
+            .mapNotNull { raw ->
+                runCatching { json.decodeFromString(WatchProgressRecordDto.serializer(), raw) }.getOrNull()
+            }
+    }.getOrNull().orEmpty()
+
+    /**
      * R1.1 (POLISH) — the most recent EPISODE record of one series/anime
      * (contentId "series-1396" / "anime-30984" — the detail payload's id).
      * Feeds the Detail Play button ("resume the last-watched episode").

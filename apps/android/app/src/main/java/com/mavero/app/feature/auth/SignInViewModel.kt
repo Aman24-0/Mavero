@@ -14,7 +14,13 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * ANDROID PHASE 1 — sign-in state (B2).
+ * ANDROID PHASE 1 — sign-in state (B2). R4.4 (POLISH): the error text is
+ * MAPPED to clear, honest messages (wrong credentials vs network) instead of
+ * leaking the raw Supabase SDK message.
+ *
+ * On success the library sync runs automatically — the process-wide session
+ * collector (data.library.LibrarySyncController) reacts to the new
+ * Authenticated status and pulls → merges → pushes silently.
  */
 @HiltViewModel
 class SignInViewModel @Inject constructor(
@@ -38,11 +44,27 @@ class SignInViewModel @Inject constructor(
         viewModelScope.launch {
             authRepository.signInWithEmail(email, password).fold(
                 onSuccess = { _message.value = "" },
-                onFailure = { throwable ->
-                    _message.value = throwable.message?.take(160) ?: "Sign in failed. Check your email and password."
-                },
+                onFailure = { throwable -> _message.value = readableError(throwable) },
             )
             _inFlight.value = false
+        }
+    }
+
+    /** R4.4 — clear inline errors; never the raw SDK exception text. */
+    private fun readableError(throwable: Throwable): String {
+        val raw = throwable.message ?: ""
+        return when {
+            raw.contains("Invalid login credentials", ignoreCase = true) ->
+                "Wrong email or password. Try again."
+            raw.contains("Email not confirmed", ignoreCase = true) ->
+                "This email has not been confirmed yet."
+            raw.contains("rate limit", ignoreCase = true) ->
+                "Too many attempts. Wait a minute and try again."
+            raw.contains("Unable to resolve host", ignoreCase = true) ||
+                raw.contains("Failed to connect", ignoreCase = true) ||
+                throwable is java.io.IOException ->
+                "You appear to be offline. Check your connection and try again."
+            else -> "Sign in failed. Check your email and password."
         }
     }
 }
