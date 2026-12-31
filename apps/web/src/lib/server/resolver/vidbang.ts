@@ -41,9 +41,6 @@ import { createSupabaseAdminClient } from '$lib/server/supabase/admin';
 export const VIDBANG_ADAPTER_ID = 'vidbang' as const;
 
 const BIGBANG_EMBED_BASE = 'https://embed.vidrift.net/embed';
-const BIGBANG_REFERER = 'https://vidrift.net/';
-const BIGBANG_MOBILE_UA =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36';
 
 /** `var embedMeta = { … };` — the embed page's inline metadata JSON. */
 const EMBED_META_REGEX = /var\s+embedMeta\s*=\s*(\{[\s\S]*?\});/;
@@ -130,13 +127,14 @@ export const vidbangAdapter: ProviderAdapter = {
 
     let html: string;
     try {
-      const response = await fetch(embedUrl, {
-        headers: {
-          'User-Agent': BIGBANG_MOBILE_UA,
-          Accept: 'text/html,application/xhtml+xml',
-          'Accept-Language': 'en-US,en;q=0.9',
-          Referer: BIGBANG_REFERER,
-        },
+      // 2026-12-31 — the embed page's Cloudflare gate answers 403 to Netlify's
+      // egress IPs (verified in the Netlify function log), so the page fetch
+      // goes through the Cloudflare Worker exactly like the old vidsrc scraper
+      // did: the Worker sends the MOBILE user agent + the vidrift Referer for
+      // this host (its UA_BY_HOST / REFERER_BY_HOST maps) and the token.
+      const pageFetchUrl = buildWorkerUrl(embedUrl, { opaque: true });
+      const response = await fetch(pageFetchUrl, {
+        headers: { accept: 'text/html,application/xhtml+xml' },
         signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
         redirect: 'follow',
       });

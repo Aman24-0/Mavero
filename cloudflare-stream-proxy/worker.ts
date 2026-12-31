@@ -100,7 +100,7 @@
 // hosts were REMOVED COMPLETELY (the caption CDN rejected every server-side
 // fetch, so that group could never render its subtitles).
 
-const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz', 'darkbright6.top'];
+const ALLOWED_HOST_SUFFIXES = ['hotstar.com', 'slivcdn.com', 'jio.com', 'jiocinema.com', 'premiumplugx.com', 'catbox.moe', 'vidcore.org', 'hscow.com', 'fcxmb.com', 'fodcyy.com', 'fhxod.com', 'rivestream.app', 'aapanel.devcorp.me', 'ski245raja.bar', 'ski245raja.site', 'rousav.tech', 'vidbolt.xyz', 'darkbright6.top', 'vidrift.net', 'corsflix.net', 'hakunaymatata.com'];
 
 const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'slivcdn.com', referer: 'https://www.sonyliv.com/' },
@@ -110,7 +110,10 @@ const REFERER_BY_HOST: ReadonlyArray<{ suffix: string; referer: string }> = [
         { suffix: 'jio.com', referer: 'https://jioplus2plugx.lovable.app/' },
         { suffix: 'jiocinema.com', referer: 'https://www.jiocinema.com/' },
         { suffix: 'premiumplugx.com', referer: 'https://premiumplugx.com/' },
-        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' }
+        { suffix: 'vidcore.org', referer: 'https://vidcore.org/' },
+        // 2026-12-31 — VidBang (BigBang): the vidrift embed page expects the
+        // provider site's Referer.
+        { suffix: 'vidrift.net', referer: 'https://vidrift.net/' }
 ];
 
 /**
@@ -154,6 +157,26 @@ const FORCED_IDENTITY_BY_HOST: ReadonlyArray<{ suffix: string; referer: string; 
 
 const BROWSER_UA =
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+/**
+ * 2026-12-31 — VidBang (BigBang / vidrift.net): the embed page's Cloudflare
+ * gate rejects desktop user agents (403). This per-host UA override sends the
+ * mobile UA for those hosts; every other host keeps BROWSER_UA.
+ */
+const MOBILE_UA =
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36';
+
+const UA_BY_HOST: ReadonlyArray<{ suffix: string; ua: string }> = [
+        { suffix: 'vidrift.net', ua: MOBILE_UA }
+];
+
+function uaFor(hostname: string): string | null {
+        const host = hostname.toLowerCase().replace(/\.$/, '');
+        for (const entry of UA_BY_HOST) {
+                if (host === entry.suffix || host.endsWith(`.${entry.suffix}`)) return entry.ua;
+        }
+        return null;
+}
 
 /**
  * Phase 1 (security) — the CORS origin is decided per request:
@@ -642,7 +665,7 @@ async function handleRequest(request: Request, env: WorkerEnv = {}, ctx?: { wait
                 // instead of document-navigation headers. Cloudflare's bot detection
                 // treats API calls differently from page navigations.
                 const isApiPath = pathLower.includes('/api/');
-                const upstreamUa = BROWSER_UA;
+                const upstreamUa = uaFor(target.hostname) ?? BROWSER_UA;
                 const headers: Record<string, string> = isMediaPath
                         ? {
                                 referer,

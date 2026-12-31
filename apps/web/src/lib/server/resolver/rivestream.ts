@@ -23,8 +23,93 @@ import { workerProxyUrl as buildWorkerUrl } from '$lib/server/stream/worker-url'
 export const RIVESTREAM_ADAPTER_ID = 'rivestream';
 
 const RIVESTREAM_API = 'https://scrapper.rivestream.app/api/provider';
-const RIVESTREAM_PROVIDER = 'citadel';
+const RIVESTREAM_PROVIDERS_API = 'https://scrapper.rivestream.app/api/providers';
 const MAX_SOURCES = 28;
+
+/**
+ * 2026-12-31 — PROVIDER ROTATION.
+ * The scrapper API rotates its providers: the long-standing hardcoded
+ * `provider=citadel` started answering {"data":null} for every title (seen
+ * live in the Netlify log), while other providers from /api/providers (e.g.
+ * vaultis) still return sources. The adapter no longer pins one provider —
+ * it tries the last-known-good one first, then these fallbacks, then the live
+ * /api/providers list, and stops at the first provider that returns sources.
+ */
+const RIVESTREAM_FALLBACK_PROVIDERS = ['vaultis', 'citadel'];
+const RIVESTREAM_ATTEMPT_TIMEOUT_MS = 900;
+const RIVESTREAM_TOTAL_BUDGET_MS = 2000;
+const RIVESTREAM_PROVIDER_LIST_TTL_MS = 10 * 60 * 1000;
+const RIVESTREAM_LAST_GOOD_TTL_MS = 10 * 60 * 1000;
+
+let lastWorkingProvider: string | null = null;
+let lastWorkingAt = 0;
+let cachedProviderList: string[] | null = null;
+let cachedProviderListAt = 0;
+
+/** Unwrap BOTH API shapes (`{data:{sources,captions}}` and the flat one). */
+function unwrapRivestreamPayload(payload: RivestreamPayload | null): { sources: RivestreamSource[]; captions: RivestreamCaption[] } {
+  if (!payload) return { sources: [], captions: [] };
+  const body = payload.data ?? payload;
+  return { sources: body.sources ?? [], captions: body.captions ?? [] };
+}
+
+/** One provider attempt through the Worker proxy (bounded). */
+async function fetchRivestreamProvider(
+  provider: string,
+  rawId: string,
+  season: number | undefined,
+  episode: number | undefined,
+  timeoutMs: number,
+): Promise<RivestreamPayload | null> {
+  const apiUrl = new URL(RIVESTREAM_API);
+  apiUrl.searchParams.set('provider', provider);
+  apiUrl.searchParams.set('id', rawId);
+  if (season && episode) {
+    apiUrl.searchParams.set('season', String(season));
+    apiUrl.searchParams.set('episode', String(episode));
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const fetchUrl = buildWorkerUrl(apiUrl.toString(), { opaque: true });
+    const response = await fetch(fetchUrl, { signal: controller.signal, headers: { accept: 'application/json' } });
+    if (!response.ok) {
+      console.warn('[rivestream] provider', provider, 'HTTP', response.status);
+      return null;
+    }
+    return (await response.json()) as RivestreamPayload;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.warn('[rivestream] provider', provider, 'failed —', msg);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The live provider list (cached 10 min). Empty on failure. */
+async function loadRivestreamProviders(deadline: number): Promise<string[]> {
+  const now = Date.now();
+  if (cachedProviderList && now - cachedProviderListAt < RIVESTREAM_PROVIDER_LIST_TTL_MS) return cachedProviderList;
+  const remaining = deadline - now;
+  if (remaining <= 200) return cachedProviderList ?? [];
+  try {
+    const res = await fetch(buildWorkerUrl(RIVESTREAM_PROVIDERS_API, { opaque: true }), {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(Math.min(700, remaining)),
+    });
+    if (!res.ok) return cachedProviderList ?? [];
+    const body = (await res.json()) as { data?: unknown };
+    const list = Array.isArray(body?.data) ? body.data.filter((v): v is string => typeof v === 'string') : [];
+    if (list.length > 0) {
+      cachedProviderList = list;
+      cachedProviderListAt = now;
+    }
+    return list;
+  } catch {
+    return cachedProviderList ?? [];
+  }
+}
 
 interface RivestreamSource {
   quality?: string;
@@ -119,62 +204,44 @@ export const rivestreamAdapter: ProviderAdapter = {
     const season = context.request.season;
     const episode = context.request.episode;
 
-    // Build the API URL — server-side only.
-    const apiUrl = new URL(RIVESTREAM_API);
-    apiUrl.searchParams.set('provider', RIVESTREAM_PROVIDER);
-    apiUrl.searchParams.set('id', rawId);
-    if (mediaType === 'series' && season && episode) {
-      apiUrl.searchParams.set('season', String(season));
-      apiUrl.searchParams.set('episode', String(episode));
-    }
-    // TEMPORARY DIAGNOSTIC (one deploy) — log the REAL API URL (not the
-    // proxied one) so it can be compared with the browser request that
-    // returned 3 sources. Confirms the adapter builds exactly:
-    //   https://scrapper.rivestream.app/api/provider?provider=citadel&id=<tmdbId>&season=<n>&episode=<m>
-    console.info('[rivestream] API URL', apiUrl.toString());
+    // 2026-12-31 — provider rotation (see the constants block at the top).
+    const deadline = Date.now() + RIVESTREAM_TOTAL_BUDGET_MS;
+    const candidates: string[] = [];
+    const pushCandidate = (value: string | null | undefined) => {
+      const v = typeof value === 'string' ? value.trim() : '';
+      if (v && !candidates.includes(v)) candidates.push(v);
+    };
+    if (lastWorkingProvider && Date.now() - lastWorkingAt < RIVESTREAM_LAST_GOOD_TTL_MS) pushCandidate(lastWorkingProvider);
+    for (const p of RIVESTREAM_FALLBACK_PROVIDERS) pushCandidate(p);
+    for (const p of await loadRivestreamProviders(deadline)) pushCandidate(p);
 
-    let payload: RivestreamPayload;
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10_000);
-      try {
-        // Route through the Worker proxy so the API call is not blocked
-        // by Netlify's egress (same class of failure as vidsrc). The
-        // Worker proxies the request and returns the JSON response.
-        const fetchUrl = buildWorkerUrl(apiUrl.toString(), { opaque: true });
-        const response = await fetch(fetchUrl, {
-          signal: controller.signal,
-          headers: { accept: 'application/json' },
-        });
-        if (!response.ok) {
-          console.warn('[rivestream] API resolve failed — HTTP', response.status);
-          return null;
-        }
-        payload = (await response.json()) as RivestreamPayload;
-      } finally {
-        clearTimeout(timeout);
+    let payload: RivestreamPayload | null = null;
+    let usedProvider = '';
+    for (const provider of candidates) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 150) break;
+      const attempt = await fetchRivestreamProvider(
+        provider,
+        rawId,
+        mediaType === 'series' ? season : undefined,
+        mediaType === 'series' ? episode : undefined,
+        Math.min(RIVESTREAM_ATTEMPT_TIMEOUT_MS, remaining),
+      );
+      if (unwrapRivestreamPayload(attempt).sources.length > 0) {
+        payload = attempt;
+        usedProvider = provider;
+        break;
       }
-    } catch (error) {
-      // If the resolve fails / returns nothing → omit the Vidstream group
-      // entirely (never block Vidsrc). Log the failure so it's visible.
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn('[rivestream] API resolve failed —', msg);
+    }
+    if (!payload) {
+      console.warn('[rivestream] no provider returned sources (tried:', candidates.join(',') || 'none', ')');
       return null;
     }
+    lastWorkingProvider = usedProvider;
+    lastWorkingAt = Date.now();
+    console.info('[rivestream] provider', usedProvider, 'returned sources');
 
-    // The API has been observed returning both a NESTED
-    // `{ data: { sources, captions } }` and a FLAT `{ sources, captions }`.
-    // Unwrap either shape; never fail silently on an empty result.
-    const body = payload.data ?? payload;
-    const rawSources = body.sources ?? [];
-    const rawCaptions = body.captions ?? [];
-    if (rawSources.length === 0) {
-      console.warn('[rivestream] API returned no sources', {
-        keys: Object.keys(payload ?? {}),
-        bodyKeys: Object.keys(body ?? {}),
-      });
-      return null;
-    }
+    const { sources: rawSources, captions: rawCaptions } = unwrapRivestreamPayload(payload);
 
     // Group by language: one entry per language.
     // PART 4 — INVESTIGATION: the label (lang) and URL (src.url) both come
@@ -184,7 +251,8 @@ export const rivestreamAdapter: ProviderAdapter = {
     const langMap = new Map<string, { qualities: Array<{ label: string; url: string }> }>();
     for (const src of rawSources) {
       if (!src.url) continue;
-      const lang = parseLanguage(src.quality);
+      const parsedLang = parseLanguage(src.quality);
+      const lang = parsedLang === 'Unknown' ? 'Auto' : parsedLang;
       const qLabel = parseQualityLabel(src.quality);
       const proxied = proxyUrl(src.url, workerProxyUrl);
       if (!langMap.has(lang)) {
