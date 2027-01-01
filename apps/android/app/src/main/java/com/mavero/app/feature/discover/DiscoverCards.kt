@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -172,27 +173,41 @@ fun CollectionCard(
                 }
             }
 
-            // ROUND 2 (item 15) — the OTT app logo chip (bottom-left): only
+            // ROUND 2 (item 15) — the OTT app logo (bottom-left): only
             // on the New-on-OTT rail WITH a selected provider (that is when
             // the rail actually knows which app carries the title — the
             // mixed list does not, and per-card provider lookups would be
             // exactly the per-card network calls this page must never make).
+            // ROUND 5 (A2) — the bordered chip is GONE (no background box,
+            // no white border): just the logo on the poster, with a soft
+            // radial dark vignette behind it so a light logo stays readable
+            // on a bright poster — a radial gradient again, never a chip
+            // with edges.
             if (providerLogoUrl != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp)
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-                        .padding(3.dp),
+                        .size(34.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.55f),
+                                        Color.Black.copy(alpha = 0.25f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
                     MaveroImage(
                         url = providerLogoUrl,
                         contentDescription = "OTT app",
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }

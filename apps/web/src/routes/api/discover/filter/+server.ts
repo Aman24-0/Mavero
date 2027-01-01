@@ -25,6 +25,14 @@ import type { RequestHandler } from './$types';
 //        &maxVotes=5000 &runtimeMax=120 &language=en
 //        &sort=popularity|rating|newest &page=1..500
 //        &mood=<id> &collection=<id> &rail=1
+//        &section=theatre|new-ott            (A3 — a batch section's TMDB
+//          base applied on top of the user's filters: the explore page's
+//          sheet dims the rail endpoint cannot express. Closed union —
+//          anything else is a 400. Echoed in `applied`; part of the cache
+//          key. theatre = the now_playing discover equivalent, movies
+//          only; new-ott = the India flatrate universe, release-date
+//          ordered for the default sort — the SAME base /api/discover/rail
+//          serves.)
 //        &exclude=movie:550,series:1399   (P4 — device-local
 //          not-interested list; the SAME canonical-id shape
 //          /api/discover/rail's exclude param accepts. Dropped AFTER

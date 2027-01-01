@@ -106,6 +106,7 @@
 
 import { getOrSet } from './cache';
 import { getTmdbDiscoverLeg, resolveProviderIdByKey, tmdbRequest } from './adapters/tmdb';
+import { isDiscoverSectionBase, type DiscoverSectionBase } from './discover-section-base';
 import type { NormalizedMediaItem } from './types';
 import { ANIME_EXCLUSION_POLICY_KEY } from '$lib/shared/anime-classification';
 import { canonicalKey } from './discover-dedup';
@@ -193,6 +194,12 @@ export type ParsedDiscoverFilter = {
    *  discoverFilter() and applied as with_watch_providers on EVERY
    *  requested leg (watch_region IN + flatrate, exactly like the rail). */
   providerKey: string | null;
+  /** A3 (owner audit round 5) — the SECTION dimension: a batch section's
+   *  TMDB base constraint applied on top of the user's filters (the explore
+   *  page's sheet dims the rail endpoint cannot express). Closed union =
+   *  the SAME two sections the rail endpoint serves as batch rails
+   *  (theatre / new-ott); null = the plain grid. Echoed in `applied`. */
+  section: DiscoverSectionBase | null;
 };
 
 export type DiscoverFilterParseError = { code: string; message: string };
@@ -336,6 +343,20 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
     ? providerRaw.trim()
     : null;
 
+  // A3 — the SECTION dimension: the two batch sections only (the SAME
+  // closed union the rail endpoint's batch rails use — anything else is
+  // the usual 400; the server never silently rewrites a filter). The
+  // union + the leg params live in ./discover-section-base (ONE shared
+  // source with the TMDB leg).
+  const sectionRaw = params.get('section') ?? '';
+  let section: DiscoverSectionBase | null = null;
+  if (sectionRaw) {
+    if (!isDiscoverSectionBase(sectionRaw)) {
+      return fail('INVALID_SECTION', 'Unknown Discover section.');
+    }
+    section = sectionRaw;
+  }
+
   // P2 presets — BOTH keys may be present on a hand-crafted URL; the
   // mood wins (the same precedence the client URL parse applies).
   // Unknown ids are a hard 400: the server never silently rewrites a
@@ -369,7 +390,8 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
     mood: null,
     collection: null,
     excludeIds,
-    providerKey
+    providerKey,
+    section
   };
   if (!preset) return { ok: true, value: parsed };
   // Expand the bundle onto the explicit params — the SAME shared merge
@@ -438,7 +460,7 @@ type LegOutcome = { failed: false; leg: DiscoverLeg } | { failed: true; leg: Dis
 
 async function runLeg(
   filters: ParsedDiscoverFilter,
-  overrides: { mediaType: 'movie' | 'series'; anime?: boolean; skipRuntime?: boolean; animeWithGenres?: string },
+  overrides: { mediaType: 'movie' | 'series'; anime?: boolean; skipRuntime?: boolean; animeWithGenres?: string; sectionBase?: DiscoverSectionBase },
   providerId: string | undefined
 ): Promise<LegOutcome> {
   try {
@@ -459,6 +481,7 @@ async function runLeg(
       page: filters.page,
       anime: overrides.anime,
       animeWithGenres: overrides.animeWithGenres,
+      sectionBase: overrides.sectionBase,
       withWatchProviders: providerId
     });
     return { failed: false, leg };
@@ -546,7 +569,7 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
   // gate and the flag deliberately does not widen this surface.
   void canAccessAdult;
 
-  const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.maxVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${filters.providerKey ?? 'all'}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.maxVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${filters.providerKey ?? 'all'}:${filters.section ?? 'none'}:${ANIME_EXCLUSION_POLICY_KEY}`;
   // FINAL POLISH F2 — Redis L2 in front of the in-memory cache: the
   // in-memory getOrSet remains the compute path (its TTL/SWR semantics
   // are unchanged); the shared layer only warms OTHER instances.
@@ -580,6 +603,12 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
         upstreamError: false
       };
     }
+    // A3 — a section explore page composes the section's TMDB base onto
+    // every leg. theatre is MOVIES ONLY (a series cannot be "in theatre"):
+    // the tv legs never run there, so type=tv is honestly empty and
+    // type=all merges the movie legs only. Every leg carries sectionBase
+    // (the rail's TMDB base — new-ott flatrate universe / theatre window).
+    const isTheatre = filters.section === 'theatre';
     const wantAnimeLegs = !animeLanguageBlocked && (filters.type === 'all' || (filters.type === 'anime' && !animeExcludesItsOwnGenre));
 
     // ITEM 4 (owner audit) — per-genre anime legs. The anime legs force the
@@ -605,11 +634,14 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
 
     // Both batches START together (one parallel fan-out) and are awaited
     // separately — a single mixed Promise.all would lose its tuple types.
+    // A3 — every leg carries the section base (null on the plain grid);
+    // the theatre section drops the tv half (movies only).
+    const sectionBase = filters.section ?? undefined;
     const baseLegsPromise = Promise.all([
-      wantMovieLeg ? runLeg(filters, { mediaType: 'movie' }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
-      wantTvLeg ? runLeg(filters, { mediaType: 'series', skipRuntime: true }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
-      wantAnimeLegs ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
-      wantAnimeLegs ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome)
+      wantMovieLeg ? runLeg(filters, { mediaType: 'movie', sectionBase }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      !isTheatre && wantTvLeg ? runLeg(filters, { mediaType: 'series', skipRuntime: true, sectionBase }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      wantAnimeLegs ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true, sectionBase }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      !isTheatre && wantAnimeLegs ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true, sectionBase }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome)
     ]);
     // The per-genre anime legs: with_genres "16,<genre>" + ja, one movie
     // and/or one series leg per user genre (side-split by taxonomy kind).
@@ -617,10 +649,10 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
       animeGenreLegSpecs.map((spec) =>
         Promise.all([
           spec.movieSide
-            ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true, animeWithGenres: `16,${spec.genreId}` }, providerId)
+            ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true, animeWithGenres: `16,${spec.genreId}`, sectionBase }, providerId)
             : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
-          spec.tvSide
-            ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true, animeWithGenres: `16,${spec.genreId}` }, providerId)
+          !isTheatre && spec.tvSide
+            ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true, animeWithGenres: `16,${spec.genreId}`, sectionBase }, providerId)
             : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome)
         ])
       )

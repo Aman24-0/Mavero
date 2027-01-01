@@ -1,7 +1,10 @@
 package com.mavero.app.feature.search
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,8 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,20 +32,28 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mavero.app.feature.discover.CollectionCard
 import com.mavero.app.ui.components.EmptyState
 import com.mavero.app.ui.components.ErrorState
-import com.mavero.app.ui.components.PosterCard
 import com.mavero.app.ui.components.MaveroChip
 import com.mavero.app.ui.components.ScreenScaffold
+import com.mavero.app.ui.components.ShimmerBox
 import com.mavero.app.ui.components.SkeletonPosterGrid
 import com.mavero.app.ui.theme.Spacing
 import com.mavero.app.ui.theme.TextMuted
@@ -47,16 +61,30 @@ import com.mavero.app.ui.theme.TextMuted
 /**
  * R3.3 (POLISH) — the Search screen.
  *
- *  - search field with a LEADING search icon + a trailing CLEAR button;
- *  - recent searches (local DataStore, max 8): History icon + query + a
- *    remove ✕ per row, "Clear all" trailing the header — tap to re-run;
- *  - type chips (All · Movie · TV Show), white selected state;
- *  - a 3-column poster grid (PosterCard); skeleton grid while loading;
- *  - empty state (no query), no-results state, error + retry.
+ * ROUND 5 (owner audit) —
+ *  B2  one compact bar (~56 dp): ONE-line ellipsised placeholder, leading
+ *      search icon, trailing clear ✕; the AI-ask row's visual language
+ *      (rounded corners, dark fill, white focus border);
+ *  B3  "Series" label (value stays "series") and the three type chips fill
+ *      the full row as EQUAL segments;
+ *  B4  results are the Discover cards (CollectionCard: ★ badge + play
+ *      circle + the "2021 · Movie/Series/Anime …" line — no rating in the
+ *      text); tapping the card still opens the detail, the play circle plays;
+ *  B5  scroll-to-end pagination appends the next page (deduped) behind a
+ *      small loading row;
+ *  B6  the field auto-focuses + opens the keyboard ONCE per tab open;
+ *  B7  a results header with the count + a "Clear" action;
+ *  B8  the error message is honest (offline vs service down) + Retry;
+ *  B9  a grid scroll hides the keyboard and clears the focus;
+ *  B10 the no-results state offers "Clear search" (type chips stay visible);
+ *  B11 tapping a recent fills the field, runs the search and resets the
+ *      focus state (✕ per row + "Clear all" unchanged, History icon kept).
  */
 @Composable
 fun SearchScreen(
     onTitleClick: (type: String, tmdbId: String) -> Unit,
+    onPlayMovie: (type: String, tmdbId: String) -> Unit,
+    onPlayEpisode: (type: String, tmdbId: String, season: Int, episode: Int) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
@@ -65,28 +93,62 @@ fun SearchScreen(
     val type by viewModel.type.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    // B6 — auto-focus ONCE per tab open (the flag lives in the ViewModel,
+    // which survives a detail round-trip but not a fresh tab open).
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (!viewModel.hasAutoFocused) {
+            viewModel.hasAutoFocused = true
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    // B9 — the grid started scrolling: keyboard down + focus clear (the
+    // SAME behaviour the Discover AI-ask row has).
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(gridState.isScrollInProgress) {
+        if (gridState.isScrollInProgress) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
 
     ScreenScaffold(title = "Search", modifier = modifier) {
         Column(Modifier.fillMaxSize()) {
-            // Search field — leading icon + clear button, dark fill. R6.7:
-            // the keyboard shows the "Search" IME action and submits.
+            // B2 — one compact search bar, the AI-ask row's language.
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::onQueryChanged,
-                placeholder = { Text("Search movies, shows, anime…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                placeholder = {
+                    Text(
+                        "Search movies, series, anime…",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 leadingIcon = {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = TextMuted)
                 },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "Clear search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(32.dp)
                                 .clickable { viewModel.onQueryChanged("") },
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Clear search",
+                                tint = TextMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 },
                 singleLine = true,
@@ -95,30 +157,47 @@ fun SearchScreen(
                     focusManager.clearFocus()
                     viewModel.onImeSearch()
                 }),
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedBorderColor = Color.White,
+                    unfocusedBorderColor = com.mavero.app.ui.theme.Outline,
                     focusedTextColor = MaterialTheme.colorScheme.onSurface,
                     unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    cursorColor = MaterialTheme.colorScheme.primary,
+                    cursorColor = Color.White,
                 ),
+                textStyle = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg),
+                    .padding(horizontal = Spacing.lg)
+                    .focusRequester(focusRequester),
             )
             Spacer(Modifier.height(Spacing.md))
 
-            // Type filter chips — single line, white selected state.
+            // B3 — All · Movie · Series: three EQUAL full-row segments.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                modifier = Modifier.padding(horizontal = Spacing.lg),
+                modifier = Modifier
+                    .padding(horizontal = Spacing.lg)
+                    .fillMaxWidth(),
             ) {
-                MaveroChip(label = "All", selected = type == null, onClick = { viewModel.selectType(null) })
-                MaveroChip(label = "Movie", selected = type == "movie", onClick = { viewModel.selectType("movie") })
-                MaveroChip(label = "TV Show", selected = type == "series", onClick = { viewModel.selectType("series") })
+                MaveroChip(
+                    label = "All",
+                    selected = type == null,
+                    onClick = { viewModel.selectType(null) },
+                    modifier = Modifier.weight(1f),
+                )
+                MaveroChip(
+                    label = "Movie",
+                    selected = type == "movie",
+                    onClick = { viewModel.selectType("movie") },
+                    modifier = Modifier.weight(1f),
+                )
+                MaveroChip(
+                    label = "Series",
+                    selected = type == "series",
+                    onClick = { viewModel.selectType("series") },
+                    modifier = Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(Spacing.sm))
 
@@ -149,7 +228,12 @@ fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { viewModel.runRecent(recent) }
+                                    .clickable {
+                                        // B11 — fill + run, focus state resets.
+                                        keyboard?.hide()
+                                        focusManager.clearFocus()
+                                        viewModel.runRecent(recent)
+                                    }
                                     .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                             ) {
                                 Icon(
@@ -182,25 +266,117 @@ fun SearchScreen(
                     }
                 }
                 is SearchViewModel.SearchState.Loading -> SkeletonPosterGrid()
-                is SearchViewModel.SearchState.Error -> ErrorState("Search failed. Check your connection.", onRetry = viewModel::retry)
-                is SearchViewModel.SearchState.NoResults -> EmptyState("No results for \"$query\".")
-                is SearchViewModel.SearchState.Results -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                is SearchViewModel.SearchState.Error -> ErrorState(
+                    // B8 — the honest message.
+                    message = if (current.offline) {
+                        "You're offline."
+                    } else {
+                        "Search is unavailable right now."
+                    },
+                    onRetry = viewModel::retry,
+                )
+                is SearchViewModel.SearchState.NoResults -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(current.items, key = { it.id }) { card ->
-                        PosterCard(
-                            title = card.title,
-                            posterUrl = card.posterUrl,
-                            meta = card.meta,
-                            onClick = { onTitleClick(card.type, card.tmdbId) },
+                    // B10 — the typed query stays visible; the chips above
+                    // remain for switching the type without retyping. The
+                    // message box is WEIGHTED so the "Clear search" button
+                    // below keeps its place on screen.
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        EmptyState("No results for \"$query\".")
+                    }
+                    Text(
+                        text = "Clear search",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                            .clickable(onClick = viewModel::clearSearch)
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                    )
+                    Spacer(Modifier.height(Spacing.lg))
+                }
+                is SearchViewModel.SearchState.Results -> {
+                    // B7 — the results header: count + Clear.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.lg),
+                    ) {
+                        Text(
+                            text = "${current.totalResults ?: current.items.size} results",
+                            color = TextMuted,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.weight(1f),
                         )
+                        Text(
+                            text = "Clear",
+                            color = TextMuted,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.clickable(onClick = viewModel::clearSearch).padding(Spacing.xs),
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.xs))
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        state = gridState,
+                        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(current.items, key = { it.id }) { card ->
+                            // B4 — the Discover card look (★ badge + play
+                            // circle + the "year · type word" line).
+                            CollectionCard(
+                                item = card,
+                                onClick = { onTitleClick(card.type, card.tmdbId) },
+                                onPlay = {
+                                    if (card.type == "movie") {
+                                        onPlayMovie(card.type, card.tmdbId)
+                                    } else {
+                                        onPlayEpisode(card.type, card.tmdbId, 1, 1)
+                                    }
+                                },
+                            )
+                        }
+                        // B5 — the scroll-to-end pagination row.
+                        if (current.hasNextPage) {
+                            item(key = "search-load-more", span = { GridItemSpan(3) }) {
+                                LoadMoreRow(page = current.page, loading = current.loadingMore, onLoadMore = viewModel::loadMore)
+                            }
+                        }
+                        item(span = { GridItemSpan(3) }) {
+                            Spacer(Modifier.height(Spacing.lg))
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/** B5 — the trailing row: fires the next-page fetch ONCE per page change
+ *  when it scrolls into composition; a small shimmer bar marks the loading. */
+@Composable
+private fun LoadMoreRow(page: Int, loading: Boolean, onLoadMore: () -> Unit) {
+    LaunchedEffect(page) { onLoadMore() }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .padding(vertical = Spacing.xs),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            ShimmerBox(
+                modifier = Modifier.size(width = 48.dp, height = 6.dp),
+                cornerRadius = 3.dp,
+            )
         }
     }
 }

@@ -202,6 +202,17 @@ fun MaveroNavHost() {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     SearchScreen(
                         onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
+                        // B4 (round 5) — the Discover-style result cards carry a
+                        // play circle; it plays through the SAME routes the
+                        // Discover rails use.
+                        onPlayMovie = { type, tmdbId ->
+                            navController.navigate("player/$type/$tmdbId") { launchSingleTop = true }
+                        },
+                        onPlayEpisode = { type, tmdbId, season, episode ->
+                            navController.navigate("player/$type/$tmdbId?season=$season&episode=$episode") {
+                                launchSingleTop = true
+                            }
+                        },
                     )
                 }
             }

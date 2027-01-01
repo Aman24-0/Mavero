@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -328,10 +329,14 @@ fun DiscoverOttRail(
 }
 
 /** One OTT app tab — ROUND 4 (item 2): icon ONLY on a transparent 48 dp tap
- *  target. Both boxes (the pill background + the white logo chip) and the
- *  border are GONE — just the provider logo, bigger (~34 dp). Selected = a
- *  2 dp white ring around the logo + full opacity; unselected = ~60 % alpha.
- *  Providers without a logo keep the two-letter mark, same states. */
+ *  target — no pill, no border, no white chip. ROUND 5 (A1): dark provider
+ *  logos (Netflix N, prime, …) used to disappear on the black page (unselected
+ *  alpha 0.6 on a transparent background), so the contrast now comes from
+ *  LIGHTING: a soft radial white glow behind the logo (≈12 % at the centre →
+ *  0 at the edge — no hard edges, no visible rectangle), on BOTH states.
+ *  Logo full size (~36 dp); selected = the glow + a 2 dp white ring + full
+ *  opacity; unselected = the glow at ~85 % opacity. Providers without a
+ *  logo keep the two-letter mark, same states. */
 @Composable
 internal fun OttProviderTab(
     provider: DiscoverProviderDto,
@@ -344,10 +349,27 @@ internal fun OttProviderTab(
             .size(48.dp)
             .clickable(onClick = onClick),
     ) {
+        // A1 — the soft radial light glow behind the logo: white ~12 % at
+        // the centre fading to fully transparent at the circle's edge (a
+        // radial gradient never paints a hard edge or a rectangle).
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .graphicsLayer { alpha = if (selected) 1f else 0.85f }
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = 0.04f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
         if (provider.logoUrl.isNotBlank()) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(36.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .then(
                         if (selected) {
@@ -356,7 +378,7 @@ internal fun OttProviderTab(
                             Modifier
                         }
                     )
-                    .graphicsLayer { alpha = if (selected) 1f else 0.6f },
+                    .graphicsLayer { alpha = if (selected) 1f else 0.85f },
                 contentAlignment = Alignment.Center,
             ) {
                 MaveroImage(
@@ -368,7 +390,7 @@ internal fun OttProviderTab(
         } else {
             Text(
                 text = provider.name.take(2).uppercase(),
-                color = Color.White.copy(alpha = if (selected) 1f else 0.6f),
+                color = Color.White.copy(alpha = if (selected) 1f else 0.85f),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
             )

@@ -23,6 +23,7 @@ import {
   type AdultDiscoverDetailVerdictLoader
 } from '../adult-discover';
 import { mapWithConcurrency } from '../concurrency';
+import { tmdbSectionBaseParams, type DiscoverSectionBase } from '../discover-section-base';
 import { INDIAN_POPULAR_TV_SOAP_POLICY_KEY, INDIAN_POPULAR_TV_NO_SOAP_POLICY_KEY, INDIAN_POPULAR_TV_SOAP_CHECK_CONCURRENCY, isDailySoapEpisodeCount } from '../popular-tv-policy';
 import { isAnimeTitle, ANIME_EXCLUSION_POLICY_KEY } from '$lib/shared/anime-classification';
 import { movieRowVerdict, detailVerdict, collectSafeSearchPage, searchFilterMode, buildSearchCacheKey, type CandidateVerdict, type UpstreamSearchPage } from '../search-classify';
@@ -672,6 +673,15 @@ export type TmdbDiscoverLegFilters = {
   page: number;
   /** The established anime definition leg (see above). */
   anime?: boolean;
+  /**
+   * A3 (owner audit round 5) — a SECTION base constraint applied ON TOP of
+   * the user's filters (the filter endpoint's new section dimension; the
+   * SAME TMDB base the /api/discover/rail endpoint serves for the section).
+   * The params themselves live in ../discover-section-base (ONE shared
+   * source for the parse and the leg). Null = the plain filter grid
+   * (unchanged contract).
+   */
+  sectionBase?: DiscoverSectionBase;
 };
 
 export type TmdbDiscoverLegResult = {
@@ -706,7 +716,19 @@ export async function getTmdbDiscoverLeg(filters: TmdbDiscoverLegFilters): Promi
   const today = new Date().toISOString().slice(0, 10);
   const withGenres = isAnimeLeg ? filters.animeWithGenres ?? '16' : filters.withGenres;
   const withOriginalLanguage = isAnimeLeg ? 'ja' : filters.withOriginalLanguage;
-  const key = `tmdb:discover-leg:${isAnimeLeg ? 'anime' : type}:${filters.page}:${withGenres ?? ''}:${filters.withoutGenres ?? ''}:${filters.withKeywords ?? ''}:${filters.withoutKeywords ?? ''}:${withOriginalLanguage ?? ''}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${voteCountGte ?? ''}:${filters.maxVotes ?? ''}:${type === 'movie' ? filters.runtimeMax ?? '' : ''}:${filters.sort}:${filters.withWatchProviders ?? ''}:${adultExclusion ?? 'no-adult'}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  // A3 — the SECTION base params (the rail's TMDB base on top of the
+  // user's dimensions), built by the ONE shared discover-section-base
+  // module (the theatre window intersects the user's year range there).
+  const sectionBaseParams = filters.sectionBase
+    ? tmdbSectionBaseParams(filters.sectionBase, {
+        mediaType: type,
+        defaultSort: filters.sort === 'popularity',
+        today,
+        userYearFrom: yearDateFrom,
+        userYearTo: yearDateTo
+      })
+    : {};
+  const key = `tmdb:discover-leg:${isAnimeLeg ? 'anime' : type}:${filters.page}:${withGenres ?? ''}:${filters.withoutGenres ?? ''}:${filters.withKeywords ?? ''}:${filters.withoutKeywords ?? ''}:${withOriginalLanguage ?? ''}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${voteCountGte ?? ''}:${filters.maxVotes ?? ''}:${type === 'movie' ? filters.runtimeMax ?? '' : ''}:${filters.sort}:${filters.withWatchProviders ?? ''}:${filters.sectionBase ?? 'none'}:${adultExclusion ?? 'no-adult'}:${ANIME_EXCLUSION_POLICY_KEY}`;
   const { value, stale } = await getOrSet(key, listPolicy, async () => {
     const path = type === 'movie' ? '/discover/movie' : '/discover/tv';
     const params: Record<string, string | number | boolean | undefined> = {
@@ -736,6 +758,9 @@ export async function getTmdbDiscoverLeg(filters: TmdbDiscoverLegFilters): Promi
       ...(filters.sort === 'newest'
         ? (type === 'movie' ? { 'release_date.lte': today } : { 'first_air_date.lte': today })
         : {}),
+      // A3 — the SECTION base constraint (the rail endpoint's TMDB base on
+      // top of the user's dimensions; see ../discover-section-base).
+      ...sectionBaseParams,
       ...(networkExclusion ? { without_networks: networkExclusion } : {}),
       // ITEM 7 — the provider filter rides the SAME params the rail
       // endpoint's provider dimension uses (with_watch_providers + the

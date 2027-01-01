@@ -165,12 +165,17 @@ interface MaveroApi {
      * New-on-OTT provider tabs and the "Running in Theatre" load-more).
      * `provider` (a provider KEY from /api/discover/providers) narrows the
      * new-ott section to that OTT; `page` is capped 1..20 server-side.
+     * A3 (round 5) — `type` (movie | series | anime, the endpoint's closed
+     * union) and the REAL `language` ride along for the new-ott explore
+     * page (the server rejects a type on the sections that cannot take
+     * one — a 400 — so theatre never sends it).
      */
     @GET("api/discover/rail")
     suspend fun discoverRail(
         @Query("section") section: String,
         @Query("language") language: String = "all",
         @Query("provider") provider: String? = null,
+        @Query("type") type: String? = null,
         @Query("page") page: Int = 1,
     ): ContentListResponse
 
@@ -219,6 +224,12 @@ interface MaveroApi {
         @Query("sort") sort: String? = null,
         @Query("collection") collection: String? = null,
         @Query("mood") mood: String? = null,
+        /** A3 (round 5) — the SECTION dimension: a batch section's TMDB
+         *  base constraint on top of the filters (theatre | new-ott; the
+         *  server's closed union — anything else is a 400). Powers the
+         *  section explore page's sheet dims the rail endpoint cannot
+         *  express (genres / rating / year / runtime / keywords / sort). */
+        @Query("section") section: String? = null,
         @Query("rail") rail: Int? = null,
         /** ROUND 3 (item 7) — the India OTT app filter (a provider KEY from
          *  /api/discover/providers; the server resolves it to the TMDB

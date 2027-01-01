@@ -116,6 +116,10 @@ class DiscoverRepository @Inject constructor(
                 sort = query.sort.takeIf { it != DiscoverGridQuery.SORT_POPULARITY },
                 collection = query.collection,
                 mood = query.mood,
+                // A3 (round 5) — a section explore page with a dimension the
+                // rail endpoint cannot express rides the filter endpoint's
+                // section base instead (theatre | new-ott).
+                section = query.section,
                 provider = query.provider,
                 page = page,
             )
@@ -144,18 +148,25 @@ class DiscoverRepository @Inject constructor(
      * that OTT app (the rail endpoint's real param — the filter endpoint has
      * NO provider dimension), so the same call also powers the New-on-OTT
      * app tabs.
+     * A3 (round 5) — the explore page's sheet dimensions the rail endpoint
+     * REALLY accepts ride along: `language` (the query's language, "all"
+     * when unset — the call used to hardcode "all") and `type` (the rail's
+     * closed union movie|series|anime — new-ott only). The cache key
+     * includes BOTH.
      */
     suspend fun discoverRailPage(
         section: String,
         page: Int,
         provider: String? = null,
+        language: String = "all",
+        type: String? = null,
     ): Result<com.mavero.app.data.network.dto.ContentListResponse> = runCatching {
-        val key = "discover/rail/$section/${provider ?: "all"}/p$page"
+        val key = "discover/rail/$section/${provider ?: "all"}/$language/${type ?: "all"}/p$page"
         val response = timed(key) {
-            api.discoverRail(section = section, language = "all", provider = provider, page = page)
+            api.discoverRail(section = section, language = language, provider = provider, type = type, page = page)
         }
         if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
-        if (page == 1 && provider == null) {
+        if (page == 1) {
             catalogCache.put(key, response, com.mavero.app.data.network.dto.ContentListResponse.serializer(), persistToDisk = false)
         }
         response

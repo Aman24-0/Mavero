@@ -123,18 +123,27 @@ class ContentRepository @Inject constructor(
      * R5.1 — successful searches are cached MEMORY-ONLY (short TTL; every
      * typed query must not fill the DataStore). The cache only feeds the
      * instant paint of a REPEATED query.
+     *
+     * B1 (round 5) — CancellationException is RETHROWN, never wrapped into
+     * Result.failure: a cancelled in-flight call (the debounce fired a new
+     * keystroke) used to come back as a failure and flash the error screen
+     * (the caller's requestId still matched). Cancellation is not an error.
      */
     suspend fun search(
         query: String,
         type: String?,
         page: Int = 1,
-    ): Result<SearchResponse> = runCatching {
+    ): Result<SearchResponse> = try {
         val response = timed("search/\"$query\"") { api.search(q = query, type = type, page = page) }
         if (!response.ok) error(response.error?.message ?: "Search failed.")
         if (page == 1) {
             catalogCache.put(searchCacheKey(query, type), response, SearchResponse.serializer(), persistToDisk = false)
         }
-        response
+        Result.success(response)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /** R5.1 — the cached search result for an identical RECENT query. */

@@ -103,16 +103,16 @@ data class DiscoverGridQuery(
         }
     }
 
-    /** The /api/discover/filter (or rail) query string for one page (no leading '?'). */
+    /** The /api/discover/filter (or rail) query string for one page (no leading '?').
+     *
+     * A3 (round 5) — a SECTION query now carries its sheet dimensions too
+     * (the filter endpoint takes section=<id> + the normal filter params,
+     * and the grid's cache key hashes this string, so a section query with
+     * genres must hash DIFFERENTLY from one without). The rail path never
+     * reads this string — [DiscoverRepository.discoverRailPage] takes the
+     * dimensions the rail endpoint accepts directly from the fields. */
     fun toApiQuery(page: Int): String = buildList {
-        if (section != null) {
-            add("section=$section")
-            // The rail endpoint's provider dimension — a new-ott section
-            // grid opened with an OTT app selected (View all from a tab).
-            if (section == "new-ott") provider?.let { add("provider=$it") }
-            add("page=$page")
-            return@buildList
-        }
+        section?.let { add("section=$it") }
         type?.takeIf { it != TYPE_ALL }?.let { add("type=$it") }
         genres.takeIf { it.isNotEmpty() }?.let { add("genres=${it.joinToString(",")}") }
         excludeGenres.takeIf { it.isNotEmpty() }?.let { add("excludeGenres=${it.joinToString(",")}") }

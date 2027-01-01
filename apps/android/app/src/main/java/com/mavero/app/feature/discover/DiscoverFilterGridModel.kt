@@ -84,6 +84,39 @@ class DiscoverFilterGridViewModel @Inject constructor(
         }
     }
 
+    /**
+     * A3 (round 5) — which endpoint a SECTION explore page pages through:
+     * the rail endpoint takes ONLY language (+ type / provider on new-ott);
+     * every other dimension (genres / rating / year / runtime / keywords /
+     * votes / sort — and on theatre also type + provider) must ride the
+     * filter endpoint's section base (the same TMDB base the rail serves,
+     * composed with the user's filters).
+     */
+    private fun usesFilterEndpoint(query: DiscoverGridQuery): Boolean {
+        val gridOnlyDims = query.genres.isNotEmpty() || query.excludeGenres.isNotEmpty() ||
+            query.keywords.isNotEmpty() || query.excludeKeywords.isNotEmpty() ||
+            query.minRating != null || query.minVotes != null || query.maxVotes != null ||
+            query.yearFrom != null || query.yearTo != null || query.runtimeMax != null ||
+            query.sort != DiscoverGridQuery.SORT_POPULARITY
+        return when (query.section) {
+            null -> false
+            "new-ott" -> gridOnlyDims
+            else -> gridOnlyDims || query.type != null || query.provider != null
+        }
+    }
+
+    /** The rail endpoint's type value for a query type (tv → series — the
+     *  rail's closed union; null when the section cannot take a type). */
+    private fun railType(query: DiscoverGridQuery): String? = when (query.section) {
+        "new-ott" -> when (query.type) {
+            DiscoverGridQuery.TYPE_MOVIE -> "movie"
+            DiscoverGridQuery.TYPE_TV -> "series"
+            DiscoverGridQuery.TYPE_ANIME -> "anime"
+            else -> null
+        }
+        else -> null
+    }
+
     fun load() {
         val id = ++loadId
         val query = _query.value
@@ -93,12 +126,25 @@ class DiscoverFilterGridViewModel @Inject constructor(
             // into one triple so the two branches share the same handling.
             // ROUND 3 (item 7/9): a new-ott section grid passes the selected
             // provider through the rail endpoint's provider dimension.
+            // A3 (round 5): the section branch now threads the query's REAL
+            // language + type into the rail call, or rides the filter
+            // endpoint's section base when a dim is not rail-expressible.
             val result: Triple<List<com.mavero.app.data.network.dto.MediaListItemDto>, Int, Boolean>? =
                 when (val section = query.section) {
                     null -> discoverRepository.discoverGrid(query).getOrNull()
                         ?.let { Triple(it.items, it.page, it.hasNextPage) }
-                    else -> discoverRepository.discoverRailPage(section, page = 1, provider = query.provider).getOrNull()
-                        ?.let { Triple(it.items, it.page, it.hasNextPage) }
+                    else -> if (usesFilterEndpoint(query)) {
+                        discoverRepository.discoverGrid(query).getOrNull()
+                            ?.let { Triple(it.items, it.page, it.hasNextPage) }
+                    } else {
+                        discoverRepository.discoverRailPage(
+                            section = section,
+                            page = 1,
+                            provider = query.provider.takeIf { section == "new-ott" },
+                            language = query.language ?: "all",
+                            type = railType(query),
+                        ).getOrNull()?.let { Triple(it.items, it.page, it.hasNextPage) }
+                    }
                 }
             if (id != loadId) return@launch
             when {
@@ -130,8 +176,18 @@ class DiscoverFilterGridViewModel @Inject constructor(
                 when (val section = query.section) {
                     null -> discoverRepository.discoverGrid(query, page = nextPage).getOrNull()
                         ?.let { Triple(it.items, it.page, it.hasNextPage) }
-                    else -> discoverRepository.discoverRailPage(section, page = nextPage, provider = query.provider).getOrNull()
-                        ?.let { Triple(it.items, it.page, it.hasNextPage) }
+                    else -> if (usesFilterEndpoint(query)) {
+                        discoverRepository.discoverGrid(query, page = nextPage).getOrNull()
+                            ?.let { Triple(it.items, it.page, it.hasNextPage) }
+                    } else {
+                        discoverRepository.discoverRailPage(
+                            section = section,
+                            page = nextPage,
+                            provider = query.provider.takeIf { section == "new-ott" },
+                            language = query.language ?: "all",
+                            type = railType(query),
+                        ).getOrNull()?.let { Triple(it.items, it.page, it.hasNextPage) }
+                    }
                 }
             if (id != loadId) return@launch
             val fresh = _state.value as? GridState.Loaded
