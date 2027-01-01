@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.mavero.app.data.content.ContentRepository
 import com.mavero.app.data.content.DiscoverGridQuery
 import com.mavero.app.data.network.dto.DiscoverBatchResponse
+import com.mavero.app.data.network.dto.DiscoverProviderDto
 import com.mavero.app.data.network.dto.MediaListItemDto
 import com.mavero.app.data.progress.ProgressRepository
 import com.mavero.app.ui.components.MediaCardData
@@ -19,24 +20,36 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * DISCOVER REBUILD (page 1 of the page-by-page polish) — the screen state for
- * the approved mockup layout. Data comes ONLY from the real Discover V2
- * endpoints:
+ * DISCOVER REBUILD (page 1) + ROUND 2 (owner device-test fixes) — the screen
+ * state. Data comes ONLY from the real Discover V2 endpoints:
  *
- *  - ONE /api/discover/batch call (?sections=theatre,new-ott) — "Running in
- *    Theatre" (TMDB now-playing) + "New on OTT", cross-rail deduped
- *    server-side. The HERO slides are derived from the top of those two rails
- *    (dedup by id across slides) — zero extra requests.
- *  - EIGHT /api/discover/filter?collection=<id>&rail=1 calls — the curated
- *    subgenre collections (slasher-nights … neo-noir-nights), page-1
- *    rail-sized slices through the SAME filter pipeline the web uses.
- *  - POST /api/discover/vibe for the AI Ask row; the returned filter is
- *    re-queried through /api/discover/filter and rendered as a rail below.
+ *  - ONE /api/discover/batch call (?sections=theatre,new-ott,popular-series,
+ *    top-rated-anime). ROUND 2: `popular-series` + `top-rated-anime` join the
+ *    batch so the HERO pool can mix TYPES (2 movies + 2 series + 2 anime,
+ *    item 7) — they are HERO POOL ONLY, never rendered as rails.
+ *  - ELEVEN /api/discover/filter?collection=<id>&rail=1 calls — the curated
+ *    subgenre collections (slasher-nights … neo-noir-nights + the ROUND-2
+ *    space-opera / zombie-outbreak / courtroom-drama rows, item 18).
+ *  - ROUND 2 (item 15) — the New-on-OTT rail's OTT APP TABS:
+ *    /api/discover/providers (curated to the recognizable India apps, the
+ *    web's ordering) + /api/discover/rail?section=new-ott&provider=<key>
+ *    (the rail endpoint's REAL provider dimension — the filter endpoint has
+ *    none). Tapping the selected tab again deselects it (mixed list).
+ *  - ROUND 2 (item 17) — "Running in Theatre" paginates through
+ *    /api/discover/rail?section=theatre&page=N when the rail's end scrolls
+ *    into view.
+ *  - POST /api/discover/vibe for the AI Ask row. ROUND 2 (item 16/22) — the
+ *    EXACT web semantics: a parse with NO semantic dimension (type alone) is
+ *    NOT an understanding (the empty filter would dump the unfiltered popular
+ *    catalog — the real cause of the "anime returned Doomsday" bug); the one
+ *    documented pass is the bare ANIME phrase (type=anime IS a narrowed
+ *    catalog in this app — verified live), which the owner explicitly wants
+ *    to return anime titles.
  *
- * R5.1 SWR — the cached batch + cached collection rails paint IMMEDIATELY on
- * entry (stale is fine), then the network refresh runs; only a truly empty
- * cache shows the skeleton. A rail that returns empty (or fails) is HIDDEN —
- * never an empty header. R6.2 — pull-to-refresh re-runs the same flow.
+ * R5.1 SWR — cached batch + rails paint IMMEDIATELY, then the network
+ * refresh runs; only a truly empty cache shows the skeleton. A rail that
+ * returns empty (or fails) is HIDDEN — never an empty header. R6.2 —
+ * pull-to-refresh re-runs the flow.
  */
 @HiltViewModel
 class DiscoverViewModel @Inject constructor(
@@ -44,18 +57,16 @@ class DiscoverViewModel @Inject constructor(
     private val progressRepository: ProgressRepository,
 ) : ViewModel() {
 
-    /** One of the 10 fixed rails under the hero. */
+    /** One of the fixed rails under the hero (the curated collections). */
     data class DiscoverRail(
-        /** Batch section id ("theatre"/"new-ott") or collection id (grid prefill). */
+        /** The collection id (grid prefill). */
         val id: String,
         val title: String,
         /** The small uppercase line above the title ("NOW IN CINEMAS"). */
         val eyebrow: String,
         val items: List<MediaCardData>,
         /** True when "View all" opens the filter grid pre-filled with collection=<id>. */
-        val isCollection: Boolean,
-        /** True when "View all" opens the rail-paged grid (theatre / new-ott). */
-        val isSection: Boolean = false,
+        val isCollection: Boolean = true,
     )
 
     /** One hero carousel slide. */
@@ -63,8 +74,20 @@ class DiscoverViewModel @Inject constructor(
         val card: MediaCardData,
         /** THEATRICAL / ONGOING / ENDED outlined chip (null = no chip). */
         val statusChip: String?,
-        /** The raw DTO — the slide composes its meta line (type · genre · runtime · year) + rating from it. */
+        /** The raw DTO — the slide composes its meta line + rating from it. */
         val dto: MediaListItemDto,
+    )
+
+    /**
+     * ROUND 2 — per-slide extras, fetched for the ACTIVE slide only and
+     * cached by content id: the TMDB title LOGO (the hero's title, item 2)
+     * and the REAL runtime from the detail payload (item 4 — the list
+     * payload's runtime is the server's "Feature length" placeholder; the
+     * detail carries "2h 34m" / "5 seasons").
+     */
+    data class HeroExtras(
+        val logoUrl: String?,
+        val runtime: String?,
     )
 
     /** One Continue Watching card (16:9, badge + thin progress bar). */
@@ -83,15 +106,38 @@ class DiscoverViewModel @Inject constructor(
         val episode: Int?,
     )
 
-    /** The AI Ask block below the filter row. */
+    /** The AI Ask block below the ask row. */
     data class VibeState(
         val phrase: String,
         val loading: Boolean = false,
         /** The "I understood" labels from the vibe response. */
         val tokens: List<String> = emptyList(),
         val cards: List<MediaCardData> = emptyList(),
-        /** Honest failure ("couldn't read that mood") — shown inline, never a dialog. */
+        /** The applied filter — "View all" opens the full grid with it (item 16). */
+        val query: DiscoverGridQuery? = null,
+        /**
+         * True when the parse was NOT understood (the web's honest guard) or
+         * the request failed — an inline note, never a dialog.
+         */
         val failed: Boolean = false,
+    )
+
+    /** ROUND 2 (item 15) — the New-on-OTT rail's provider tabs + items. */
+    data class OttRailState(
+        /** The curated ~15 India OTT apps (the web's known-first ordering). */
+        val providers: List<DiscoverProviderDto> = emptyList(),
+        /** The selected tab (null = the mixed list). */
+        val selected: DiscoverProviderDto? = null,
+        val items: List<MediaCardData> = emptyList(),
+        val loading: Boolean = false,
+    )
+
+    /** ROUND 2 (item 17) — the Running-in-Theatre rail's pagination state. */
+    data class TheatreState(
+        val items: List<MediaCardData> = emptyList(),
+        val page: Int = 1,
+        val hasNextPage: Boolean = false,
+        val loadingMore: Boolean = false,
     )
 
     sealed interface DiscoverState {
@@ -100,6 +146,11 @@ class DiscoverViewModel @Inject constructor(
         data class Loaded(
             val hero: List<HeroSlide>,
             val continueWatching: List<ContinueCard>,
+            /** "Running in Theatre" (paginated, item 17). */
+            val theatre: TheatreState,
+            /** "New on OTT" (provider tabs, item 15). */
+            val ott: OttRailState,
+            /** The curated collection rails, in the owner's fixed order. */
             val rails: List<DiscoverRail>,
             /** True while the background network refresh runs (pull-to-refresh). */
             val refreshing: Boolean = false,
@@ -135,11 +186,21 @@ class DiscoverViewModel @Inject constructor(
     private val _sheet = MutableStateFlow(FilterSheet())
     val sheet: StateFlow<FilterSheet> = _sheet.asStateFlow()
 
+    /** ROUND 2 — the hero's per-slide logo + real runtime (item 2 / item 4). */
+    private val _heroExtras = MutableStateFlow<Map<String, HeroExtras>>(emptyMap())
+    val heroExtras: StateFlow<Map<String, HeroExtras>> = _heroExtras.asStateFlow()
+
     /** Stale-response guard (overlapping loads). */
     private var loadId = 0
 
     /** The last computed continue-watching cards (painted with the cached rails). */
     private var continueWatchingCache: List<ContinueCard> = emptyList()
+
+    /** The mixed New-on-OTT list (batch page) — what the rail shows with no tab. */
+    private var ottMixedItems: List<MediaCardData> = emptyList()
+
+    /** The hero ids — removed from their source rails so nothing repeats. */
+    private var heroIdCache: Set<String> = emptySet()
 
     init {
         load()
@@ -161,14 +222,16 @@ class DiscoverViewModel @Inject constructor(
                 _state.value = DiscoverState.Loading
             }
 
-            // Phase 2 — the network refresh: ONE batch + 8 collection rails,
-            // all in parallel (each collection is a small rail=1 slice).
-            val (batchResult, collectionResults) = coroutineScope {
+            // Phase 2 — the network refresh: ONE batch + the collection rails
+            // + the provider list, all in parallel (each collection is a small
+            // rail=1 slice; providers are a tiny public endpoint).
+            val (batchResult, collectionResults, providers) = coroutineScope {
                 val batch = async { contentRepository.discoverBatch(ContentRepository.DISCOVER_BATCH_SECTIONS) }
                 val collections = COLLECTION_IDS.map { cid ->
                     async { cid to contentRepository.collectionRail(cid) }
                 }.awaitAll().associate { (cid, result) -> cid to result.getOrDefault(emptyList()) }
-                batch.await() to collections
+                val providers = async { contentRepository.discoverProviders().getOrNull() }
+                Triple(batch.await(), collections, providers.await())
             }
             if (id != loadId) return@launch
 
@@ -177,7 +240,12 @@ class DiscoverViewModel @Inject constructor(
                     // Fresh paint — also refresh the LOCAL continue-watching rail
                     // (the player may have advanced a title while we were away).
                     continueWatchingCache = buildContinueWatching()
-                    _state.value = buildLoaded(batch = batchResult.getOrThrow(), collectionItems = collectionResults, refreshing = false)
+                    _state.value = buildLoaded(
+                        batch = batchResult.getOrThrow(),
+                        collectionItems = collectionResults,
+                        refreshing = false,
+                        providers = providers,
+                    )
                 }
                 // Refresh failed but a cached copy is on screen — keep it.
                 cachedBatch != null -> (_state.value as? DiscoverState.Loaded)
@@ -192,64 +260,82 @@ class DiscoverViewModel @Inject constructor(
     fun refresh() = load()
 
     /**
-     * Builds the page from the batch response + the collection rails, in the
-     * EXACT owner-approved order ("2 + 8", one of them anime):
+     * Builds the page from the batch response + the collection rails:
      *   1 Running in Theatre (batch: theatre)   2 New on OTT (batch: new-ott)
-     *   3 Slasher nights … 10 Neo-noir nights (the curated collections).
-     * Hero slides = the top of theatre + new-ott (dedup by id, 3–5 slides);
-     * those ids are removed from their source rail so nothing repeats on
-     * screen. Empty/failed rails are hidden — never an empty header.
+     *   3 Slasher nights … 10 Neo-noir nights, then the ROUND-2 rows
+     *     (Space opera / Zombie outbreak / Courtroom drama — item 18).
+     * HERO (item 7): 2 movies (theatre → new-ott) + 2 series
+     * (popular-series) + 2 anime (top-rated-anime), dedup by id, max 6 —
+     * those ids are removed from their source rails so nothing repeats.
+     * Empty/failed rails are hidden — never an empty header.
      */
     private fun buildLoaded(
         batch: DiscoverBatchResponse,
         collectionItems: Map<String, List<MediaListItemDto>>,
         refreshing: Boolean,
+        providers: List<DiscoverProviderDto>? = null,
     ): DiscoverState.Loaded {
         val theatre = batch.rails["theatre"]?.items.orEmpty()
         val newOtt = batch.rails["new-ott"]?.items.orEmpty()
+        val popularSeries = batch.rails["popular-series"]?.items.orEmpty()
+        val topAnime = batch.rails["top-rated-anime"]?.items.orEmpty()
 
-        // Hero: the top items of the data, dedup by id, 3–5 slides. Slides
-        // carry their source section so the status chip stays honest.
-        val heroSlides = buildList {
-            theatre.forEach { dto -> add(dto to "theatre") }
-            newOtt.forEach { dto -> add(dto to "new-ott") }
-        }.distinctBy { (dto, _) -> dto.id }
+        // Hero pool — a TYPE mix (item 7): 2 movies, 2 series, 1-2 anime,
+        // dedup by id, max 6. Slides carry their source section so the
+        // status chip stays honest (movies from theatre = THEATRICAL).
+        // (Explicit Pair list — no buildList destructuring, which the K2
+        // compiler cannot infer here.)
+        val heroCandidates = mutableListOf<Pair<MediaListItemDto, String>>()
+        // 2 movies — theatre first, then fresh-on-OTT.
+        theatre.filter { it.type == "movie" }.take(2).forEach { dto ->
+            heroCandidates.add(dto to "theatre")
+        }
+        val movieCount = heroCandidates.count { it.second == "theatre" }
+        newOtt.filter { it.type == "movie" }.take(2 - movieCount).forEach { dto ->
+            heroCandidates.add(dto to "new-ott")
+        }
+        // 2 series.
+        popularSeries.filter { it.type == "series" }.take(2).forEach { dto ->
+            heroCandidates.add(dto to "new-ott")
+        }
+        // 1-2 anime (real isAnime rows only — cozy-anime-style collections
+        // also carry non-anime animation; top-rated-anime is the honest source).
+        topAnime.filter { it.isAnime == true }.take(2).forEach { dto ->
+            heroCandidates.add(dto to "new-ott")
+        }
+        val heroSlides = heroCandidates
+            .distinctBy { it.first.id }
             .take(HERO_MAX)
-            .map { (dto, section) ->
-                HeroSlide(card = dto.toCard(), statusChip = dto.heroStatusChip(section), dto = dto)
+            .map { candidate ->
+                HeroSlide(
+                    card = candidate.first.toCard(),
+                    statusChip = candidate.first.heroStatusChip(candidate.second),
+                    dto = candidate.first,
+                )
             }
-        val heroIds = heroSlides.map { it.card.id }.toSet()
+        heroIdCache = heroSlides.map { it.dto.id }.toSet()
 
+        // 1 — Running in Theatre (the rest of the theatre page, minus hero).
+        val theatreRail = theatre.filterNot { it.id in heroIdCache }
+        val theatreState = TheatreState(
+            items = theatreRail.map { it.toCard() },
+            page = 1,
+            hasNextPage = batch.rails["theatre"]?.hasNextPage ?: false,
+        )
+
+        // 2 — New on OTT (mixed list = batch page minus hero; a selected tab
+        // replaces the items through [selectOttProvider]).
+        ottMixedItems = newOtt.filterNot { it.id in heroIdCache }.map { it.toCard() }
+        val currentOtt = (_state.value as? DiscoverState.Loaded)?.ott ?: OttRailState()
+        val ottState = OttRailState(
+            providers = providers?.let { curateProviders(it) } ?: currentOtt.providers,
+            selected = currentOtt.selected,
+            items = if (currentOtt.selected != null) currentOtt.items else ottMixedItems,
+            loading = currentOtt.loading,
+        )
+
+        // 3+ — the curated collections, in the owner's exact order.
         val rails = buildList {
-            // 1 — Running in Theatre (the rest of the theatre page, minus hero).
-            val theatreRail = theatre.filterNot { it.id in heroIds }
-            if (theatreRail.isNotEmpty()) {
-                add(
-                    DiscoverRail(
-                        id = "theatre",
-                        title = "Running in Theatre",
-                        eyebrow = "NOW IN CINEMAS",
-                        items = theatreRail.map { it.toCard() },
-                        isCollection = false,
-                        isSection = true,
-                    )
-                )
-            }
-            // 2 — New on OTT (minus hero).
-            val ottRail = newOtt.filterNot { it.id in heroIds }
-            if (ottRail.isNotEmpty()) {
-                add(
-                    DiscoverRail(
-                        id = "new-ott",
-                        title = "New on OTT",
-                        eyebrow = "FRESH THIS WEEK",
-                        items = ottRail.map { it.toCard() },
-                        isCollection = false,
-                        isSection = true,
-                    )
-                )
-            }
-            // 3–10 — the curated collections, in the owner's exact order.
             for (spec in RAILS) {
                 val items = collectionItems[spec.id].orEmpty()
                 if (items.isEmpty()) continue
@@ -259,7 +345,6 @@ class DiscoverViewModel @Inject constructor(
                         title = spec.title,
                         eyebrow = spec.eyebrow,
                         items = items.map { it.toCard() },
-                        isCollection = true,
                     )
                 )
             }
@@ -268,6 +353,8 @@ class DiscoverViewModel @Inject constructor(
         return DiscoverState.Loaded(
             hero = heroSlides,
             continueWatching = continueWatchingCache,
+            theatre = theatreState,
+            ott = ottState,
             rails = rails,
             refreshing = refreshing,
             vibe = (_state.value as? DiscoverState.Loaded)?.vibe,
@@ -332,6 +419,106 @@ class DiscoverViewModel @Inject constructor(
     }
 
     // ------------------------------------------------------------------
+    // ROUND 2 — hero extras (logo + real runtime), fetched per ACTIVE slide.
+    // ------------------------------------------------------------------
+
+    /**
+     * Fetches the active slide's TMDB title LOGO (item 2) + its REAL runtime
+     * from the detail payload (item 4) — cached per content id, so flipping
+     * back to a seen slide costs nothing.
+     */
+    fun loadHeroExtras(slide: HeroSlide) {
+        val key = slide.dto.id
+        if (_heroExtras.value.containsKey(key)) return
+        viewModelScope.launch {
+            val (logo, runtime) = coroutineScope {
+                val logo = async {
+                    contentRepository.contentLogo(slide.dto.tmdbId, slide.dto.logoApiType()).getOrNull()
+                }
+                val detail = async {
+                    // The prefixed content id — the detail endpoint strips it.
+                    contentRepository.content(slide.dto.type, slide.dto.id).getOrNull()
+                }
+                logo.await() to detail.await()?.runtime?.realRuntimeOrNull()
+            }
+            _heroExtras.value = _heroExtras.value + (key to HeroExtras(logoUrl = logo, runtime = runtime))
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // ROUND 2 — New on OTT provider tabs (item 15).
+    // ------------------------------------------------------------------
+
+    /**
+     * Tapping a tab selects that OTT (the rail re-queries through the rail
+     * endpoint's provider dimension); tapping the ALREADY-SELECTED tab again
+     * deselects it — the rail returns to the mixed batch list.
+     */
+    fun selectOttProvider(provider: DiscoverProviderDto?) {
+        val loaded = _state.value as? DiscoverState.Loaded ?: return
+        if (provider == null || provider.key == loaded.ott.selected?.key) {
+            _state.value = loaded.copy(
+                ott = loaded.ott.copy(selected = null, items = ottMixedItems, loading = false),
+            )
+            return
+        }
+        _state.value = loaded.copy(ott = loaded.ott.copy(selected = provider, loading = true))
+        viewModelScope.launch {
+            val result = contentRepository.discoverRailPage(section = "new-ott", page = 1, provider = provider.key)
+            val fresh = _state.value as? DiscoverState.Loaded ?: return@launch
+            if (fresh.ott.selected?.key != provider.key) return@launch // deselected meanwhile
+            _state.value = fresh.copy(
+                ott = fresh.ott.copy(
+                    items = result.getOrNull()?.items.orEmpty()
+                        .filterNot { it.id in heroIdCache }
+                        .map { it.toCard() },
+                    loading = false,
+                ),
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // ROUND 2 — Running in Theatre pagination (item 17).
+    // ------------------------------------------------------------------
+
+    /**
+     * Appends the next theatre page when the rail's end scrolls into view.
+     * Deduped against the hero AND everything already on screen. A failure
+     * stops the auto-pagination (hasNextPage = false — no infinite retry
+     * loop from the scroll trigger); "View all" still has the full section.
+     */
+    fun loadMoreTheatre() {
+        val loaded = _state.value as? DiscoverState.Loaded ?: return
+        val theatre = loaded.theatre
+        if (theatre.loadingMore || !theatre.hasNextPage) return
+        val nextPage = theatre.page + 1
+        _state.value = loaded.copy(theatre = theatre.copy(loadingMore = true))
+        viewModelScope.launch {
+            val result = contentRepository.discoverRailPage(section = "theatre", page = nextPage).getOrNull()
+            val fresh = _state.value as? DiscoverState.Loaded ?: return@launch
+            if (fresh.theatre.page != theatre.page) return@launch // superseded
+            if (result == null) {
+                // Honest stop — the row keeps what it has (View all covers it).
+                _state.value = fresh.copy(theatre = fresh.theatre.copy(loadingMore = false, hasNextPage = false))
+                return@launch
+            }
+            val freshIds = fresh.theatre.items.map { it.id }.toSet()
+            val added = result.items
+                .filterNot { it.id in heroIdCache || it.id in freshIds }
+                .map { it.toCard() }
+            _state.value = fresh.copy(
+                theatre = fresh.theatre.copy(
+                    items = fresh.theatre.items + added,
+                    page = result.page,
+                    hasNextPage = result.hasNextPage,
+                    loadingMore = false,
+                ),
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Filter sheet
     // ------------------------------------------------------------------
 
@@ -343,29 +530,32 @@ class DiscoverViewModel @Inject constructor(
     /** The query the sheet's Apply opens (null when nothing is selected). */
     fun applySheet(): DiscoverGridQuery? = _sheet.value.toQuery()
 
-    /**
-     * The type chips (All · Movies · Shows · Anime): All clears the pending
-     * filter (stays on the rails); a type chip opens the grid pre-filtered —
-     * the SAME web rule that a non-`all` type is an ACTIVE filter.
-     */
-    fun typeChipQuery(type: String?): DiscoverGridQuery? {
-        if (type == null) {
-            _sheet.value = FilterSheet()
-            return null
-        }
-        _sheet.value = FilterSheet(type = type)
-        return DiscoverGridQuery(type = type)
-    }
-
     // ------------------------------------------------------------------
-    // AI Ask (vibe)
+    // AI Ask (vibe) — ROUND 2: the EXACT web semantics (item 16/22).
     // ------------------------------------------------------------------
 
     /**
      * The AI Ask row: POST /api/discover/vibe with the phrase, then the
      * returned filter is re-queried through /api/discover/filter and rendered
-     * as a rail below the rows (the web's pattern — the filter state becomes
-     * the grid's). Failures are honest inline states, never dialogs.
+     * as a rail (12–15 cards + View all, item 16).
+     *
+     * THE ROUND-2 BUG (item 22, root cause): the endpoint answers a TYPE-ONLY
+     * parse ("anime") with ok:true and an EMPTY filter — type:"all", every
+     * list empty, understood:[] (verified live; the web calls this the
+     * not-understood guard, `discoverVibeHasSemanticDimension` + the empty
+     * tokens check in DiscoverVibeBox.ask). The old app never checked — it
+     * built an EMPTY DiscoverGridQuery and queried the grid with it, which
+     * returns the UNFILTERED popular catalog (Avengers: Doomsday & co) — the
+     * exact titles the owner saw. The type was never dropped; the empty
+     * filter was the bug. Fixed by replicating the web's guard EXACTLY:
+     * understood empty OR no semantic dimension → the inline not-understood
+     * note, NO grid call.
+     *
+     * The one documented pass: a bare ANIME phrase. The owner explicitly
+     * wants "anime" to return anime titles, and type=anime IS a real
+     * narrowed catalog in this app (verified live: it returns Spirited Away,
+     * Demon Slayer, …) — unlike bare "movies"/"shows", which would dump the
+     * whole catalog. Bare movie/shows phrases STAY not-understood.
      */
     fun askAi(phraseRaw: String) {
         val phrase = phraseRaw.trim()
@@ -374,50 +564,80 @@ class DiscoverViewModel @Inject constructor(
         _state.value = current.copy(vibe = VibeState(phrase = phrase, loading = true))
         viewModelScope.launch {
             val vibe = contentRepository.vibe(phrase).getOrNull()
-            val filter = vibe?.takeIf { it.ok }?.filter
-            when {
-                vibe == null || filter == null -> {
-                    (_state.value as? DiscoverState.Loaded)?.let {
-                        _state.value = it.copy(
-                            vibe = VibeState(
-                                phrase = phrase,
-                                tokens = vibe?.understood.orEmpty().map { t -> t.label },
-                                failed = true,
-                            ),
-                        )
+            val filter = vibe?.filter
+            val tokens = vibe?.understood.orEmpty().map { t -> t.label }
+
+            // The web's semantic check — type alone does NOT count (OWNER
+            // FEEDBACK 2e on the web: a type-only parse would render the
+            // 20,000-title catalog dump).
+            val semantic = filter != null && (
+                filter.genreIds.isNotEmpty() ||
+                    filter.excludeGenreIds.isNotEmpty() ||
+                    filter.keywordIds.isNotEmpty() ||
+                    filter.excludeKeywordIds.isNotEmpty() ||
+                    filter.yearFrom != null ||
+                    filter.yearTo != null ||
+                    filter.minRating != null ||
+                    filter.minVotes != null ||
+                    filter.maxVotes != null ||
+                    filter.runtimeMax != null ||
+                    filter.language != null
+                )
+
+            val query: DiscoverGridQuery? = when {
+                vibe == null || filter == null -> null // request failed
+                tokens.isEmpty() || !semantic -> {
+                    if (ANIME_PHRASE.containsMatchIn(phrase)) {
+                        // The documented anime pass (see the KDoc above).
+                        DiscoverGridQuery(type = DiscoverGridQuery.TYPE_ANIME)
+                    } else {
+                        null // genuinely not understood — the honest note
                     }
                 }
-                else -> {
-                    val query = DiscoverGridQuery(
-                        type = filter.type.takeIf { it != DiscoverGridQuery.TYPE_ALL },
-                        genres = filter.genreIds,
-                        excludeGenres = filter.excludeGenreIds,
-                        keywords = filter.keywordIds,
-                        excludeKeywords = filter.excludeKeywordIds,
-                        yearFrom = filter.yearFrom,
-                        yearTo = filter.yearTo,
-                        minRating = filter.minRating,
-                        minVotes = filter.minVotes,
-                        maxVotes = filter.maxVotes,
-                        runtimeMax = filter.runtimeMax,
-                        language = filter.language,
-                        sort = filter.sort,
+                else -> DiscoverGridQuery(
+                    type = filter.type.takeIf { it != DiscoverGridQuery.TYPE_ALL },
+                    genres = filter.genreIds,
+                    excludeGenres = filter.excludeGenreIds,
+                    keywords = filter.keywordIds,
+                    excludeKeywords = filter.excludeKeywordIds,
+                    yearFrom = filter.yearFrom,
+                    yearTo = filter.yearTo,
+                    minRating = filter.minRating,
+                    minVotes = filter.minVotes,
+                    maxVotes = filter.maxVotes,
+                    runtimeMax = filter.runtimeMax,
+                    language = filter.language,
+                    sort = filter.sort,
+                )
+            }
+
+            if (query == null) {
+                (_state.value as? DiscoverState.Loaded)?.let {
+                    _state.value = it.copy(
+                        vibe = VibeState(phrase = phrase, tokens = tokens, failed = true),
                     )
-                    val result = contentRepository.discoverGrid(query).getOrNull()
-                    (_state.value as? DiscoverState.Loaded)?.let {
-                        _state.value = it.copy(
-                            vibe = VibeState(
-                                phrase = phrase,
-                                tokens = vibe.understood.map { t -> t.label },
-                                cards = result?.items.orEmpty().map { item -> item.toCard() },
-                                failed = result == null || result.items.isEmpty(),
-                            ),
-                        )
-                    }
                 }
+                return@launch
+            }
+
+            val result = contentRepository.discoverGrid(query).getOrNull()
+            (_state.value as? DiscoverState.Loaded)?.let {
+                _state.value = it.copy(
+                    vibe = VibeState(
+                        phrase = phrase,
+                        tokens = if (tokens.isEmpty()) tokensFor(query) else tokens,
+                        cards = result?.items.orEmpty().map { item -> item.toCard() }.take(VIBE_RAIL_MAX),
+                        query = query,
+                        failed = result == null || result.items.isEmpty(),
+                    ),
+                )
             }
         }
     }
+
+    /** Honest token label for the app-side anime pass. */
+    private fun tokensFor(query: DiscoverGridQuery): List<String> =
+        query.type?.let { listOf(DiscoverGridQuery.typeLabel(it)) } ?: emptyList()
 
     /** Removes the vibe block. */
     fun clearVibe() {
@@ -426,13 +646,16 @@ class DiscoverViewModel @Inject constructor(
     }
 
     /**
-     * "Surprise me" — a random title from the loaded rails + hero → Detail.
+     * "Surprise me" — a random title from the loaded rails + hero. The pick
+     * is PRESENTED in the mini sheet (item 20) — never auto-navigated.
      * Null when nothing is loaded yet (the button hides).
      */
     fun surpriseMe(): MediaCardData? {
         val loaded = _state.value as? DiscoverState.Loaded ?: return null
         val pool = buildList {
             loaded.hero.forEach { add(it.card) }
+            addAll(loaded.theatre.items)
+            addAll(loaded.ott.items)
             loaded.rails.forEach { addAll(it.items) }
         }
         return pool.randomOrNull()
@@ -449,17 +672,24 @@ class DiscoverViewModel @Inject constructor(
     }
 
     companion object {
-        /** The hero carousel keeps 3–5 slides (the top of theatre + new-ott). */
-        const val HERO_MAX = 5
+        /** The hero carousel keeps 5-6 slides (2 movies + 2 series + 2 anime). */
+        const val HERO_MAX = 6
 
         /** The continue-watching rail keeps at most 10 cards. */
         const val CONTINUE_MAX = 10
 
+        /** The AI Ask rail shows at most 15 cards (item 16: at least 12-15). */
+        const val VIBE_RAIL_MAX = 15
+
+        /** A bare anime phrase — the one documented type-only pass (item 22). */
+        private val ANIME_PHRASE = Regex("\\banime\\b", RegexOption.IGNORE_CASE)
+
         /**
-         * The 8 curated collection rails in the owner's EXACT order — every id
-         * is a REAL DISCOVER_COLLECTIONS id (apps/web/src/lib/shared/
+         * The 11 curated collection rails in the owner's EXACT order — every
+         * id is a REAL DISCOVER_COLLECTIONS id (apps/web/src/lib/shared/
          * discover-taxonomy.ts); nothing invented. Titles/eyebrows mirror the
-         * taxonomy's title + blurb verbatim.
+         * taxonomy's title + blurb verbatim. ROUND 2 (item 18) appends
+         * space-opera / zombie-outbreak / courtroom-drama at the bottom.
          */
         val RAILS = listOf(
             RailSpec("slasher-nights", "Slasher nights", "KNIVES OUT, LIGHTS OFF."),
@@ -470,10 +700,34 @@ class DiscoverViewModel @Inject constructor(
             RailSpec("one-man-army", "One-man army", "ONE AGAINST EVERYONE."),
             RailSpec("survival-night", "Survival night", "AGAINST THE ODDS, AGAINST THE CLOCK."),
             RailSpec("neo-noir-nights", "Neo-noir nights", "SMOKE, SECRETS, MORAL GREY."),
+            RailSpec("space-opera", "Space opera", "GALACTIC SCALE, OPERATIC STAKES."),
+            RailSpec("zombie-outbreak", "Zombie outbreak", "THE HORDE IS COMING."),
+            RailSpec("courtroom-drama", "Courtroom drama", "OBJECTION SUSTAINED."),
         )
         val COLLECTION_IDS = RAILS.map { it.id }
 
         data class RailSpec(val id: String, val title: String, val eyebrow: String)
+
+        /**
+         * The provider curation — the web's EXACT known-first ordering
+         * (DiscoverPage.applyOttProviders), sliced to 15 recognizable
+         * India-relevant apps; the rest never make the tabs.
+         */
+        private val KNOWN_PROVIDER_KEYS = listOf(
+            "netflix", "amazon-prime-video", "prime-video", "jiocinema", "jiohotstar",
+            "hotstar", "sonyliv", "sony-liv", "zee5", "sunnxt", "sun-nxt", "mx-player",
+            "aha", "hoichoi", "mubi", "lionsgate-play", "discovery-plus", "apple-tv", "apple-tv-plus",
+        )
+
+        fun curateProviders(list: List<DiscoverProviderDto>): List<DiscoverProviderDto> {
+            val sorted = list.sortedWith(
+                compareBy(
+                    { p -> KNOWN_PROVIDER_KEYS.indexOf(p.key).let { if (it == -1) Int.MAX_VALUE else it } },
+                    { p -> p.name.lowercase() },
+                ),
+            )
+            return sorted.take(15)
+        }
     }
 }
 
@@ -494,14 +748,29 @@ fun MediaListItemDto.heroStatusChip(section: String): String? {
 }
 
 /**
+ * The detail payload's REAL runtime ("2h 03m" / "5 seasons") — or null. The
+ * LIST payload's runtime is the server's "Feature length" placeholder, which
+ * must NEVER reach the UI (item 3/4), so only a non-blank, non-placeholder
+ * string passes.
+ */
+fun String?.realRuntimeOrNull(): String? =
+    this?.takeIf { it.isNotBlank() && !it.equals("Feature length", ignoreCase = true) }
+
+/**
+ * The logo endpoint's type vocabulary: movie | tv (anime movies are still
+ * "movie"; series AND anime series are "tv").
+ */
+fun MediaListItemDto.logoApiType(): String = if (type == "series") "tv" else "movie"
+
+/**
  * Shared mapper: a list item becomes a card with the canonical detail identity.
  * R1 ROOT-CAUSE FIX — `tmdbId` is the NUMERIC id (the prefixed server id is
  * what made the player and One Click answer 400); `id` stays the prefixed
  * server id (unique Lazy key).
  *
- * DISCOVER REBUILD — `tagMeta` carries the collection-card meta line
- * ("2014 · Feature length" / "2021 · Series" / "2021 · Anime") from the
- * server runtime string (movies) / the type label (series/anime).
+ * ROUND 2 (item 11/14) — the card meta line is "<year> · <TYPE WORD>" with
+ * the REAL type word (Movie / Series / Anime Movie / Anime Series) — the
+ * "Feature length" placeholder is GONE from cards.
  */
 fun MediaListItemDto.toCard(): MediaCardData = MediaCardData(
     id = id,
@@ -516,12 +785,16 @@ fun MediaListItemDto.toCard(): MediaCardData = MediaCardData(
     ).joinToString("  ·  ").takeIf { it.isNotBlank() },
     tagMeta = listOfNotNull(
         year.takeIf { it > 0 }?.toString(),
-        when {
-            isAnime == true -> "Anime"
-            type == "series" -> "Series"
-            else -> runtime.ifBlank { "Feature length" }
-        },
+        typeWord(),
     ).joinToString("  ·  "),
     type = type,
     tmdbId = tmdbId,
 )
+
+/** The card's type word (item 14): Movie / Series / Anime Movie / Anime Series. */
+fun MediaListItemDto.typeWord(): String = when {
+    isAnime == true && type == "movie" -> "Anime Movie"
+    isAnime == true -> "Anime Series"
+    type == "series" -> "Series"
+    else -> "Movie"
+}

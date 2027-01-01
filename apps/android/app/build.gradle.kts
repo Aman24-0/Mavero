@@ -104,6 +104,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
+    // Ambient colour extraction (Palette — the Discover hero wash)
+    implementation(libs.androidx.palette.ktx)
+
     // Media3 (ExoPlayer) — dependencies declared now, player screen lands later
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)

@@ -17,6 +17,14 @@ data class ContentResponse(
     val error: ApiErrorDto? = null,
 )
 
+/**
+ * ROUND 2 — GET /api/content/logo?tmdb=X&type=movie|tv → { url: string | null }.
+ * NOTE the exact server shape: there is NO `ok` field — the logo URL alone
+ * (null = no logo exists; the caller falls back to the styled text title).
+ */
+@Serializable
+data class ContentLogoResponse(val url: String? = null)
+
 @Serializable
 data class ApiErrorDto(
     val code: String = "",

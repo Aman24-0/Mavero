@@ -3,7 +3,6 @@ package com.mavero.app.feature.discover
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,16 +26,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,9 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -62,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mavero.app.data.content.DiscoverGridQuery
+import com.mavero.app.data.network.dto.DiscoverProviderDto
 import com.mavero.app.ui.components.MaveroChip
 import com.mavero.app.ui.components.MaveroImage
 import com.mavero.app.ui.components.MediaCardData
@@ -71,10 +70,22 @@ import com.mavero.app.ui.theme.Spacing
 import com.mavero.app.ui.theme.TextMuted
 
 /**
- * DISCOVER REBUILD (spec §1) — the screen pieces the rebuilt Discover page is
- * composed from: the sticky glass header, the Continue Watching cards, the AI
- * Ask + filter rows, the filter sheet, the rail header (eyebrow + title +
- * View all), the collection card, the vibe block and the skeleton.
+ * DISCOVER REBUILD — the screen pieces the Discover page is composed from.
+ * ROUND 2 changes:
+ *  - the header is TRANSPARENT (it overlays the full-bleed hero) and sits a
+ *    bit higher (item 1/14/2); the screen places it INSIDE the hero item so
+ *    it scrolls away with the content (never sticky, item 2);
+ *  - CollectionCard lost the ••• menu and the MOVIE/SERIES tag (items 12/13)
+ *    and gained an optional OTT-logo chip (item 15, New on OTT only); the
+ *    meta line carries the REAL type word (item 14, built in [DiscoverViewModel.toCard]);
+ *  - the filter button lives at the END of the AI Ask row (item 9) — the
+ *    separate type-chips row is GONE; Ask closes the keyboard (item 15→11);
+ *  - the filter sheet scrolls ITSELF and keeps Apply/Clear in a sticky
+ *    footer (item 10);
+ *  - the AI result rail carries "View all →" (item 16);
+ *  - NEW: the OTT app tabs (item 15), the theatre rail with its load-more
+ *    trigger (item 17), the surprise mini sheet (item 20) and the ambient
+ *    wash behind the page (item 13).
  *
  * Theme discipline: near-black + WHITE accent only — no orange/amber
  * anywhere. Every interactive element is clickable (D-pad focusable) and
@@ -82,7 +93,8 @@ import com.mavero.app.ui.theme.TextMuted
  */
 
 // ----------------------------------------------------------------------
-// Header — sticky, glass gradient; MAVERO mark + wordmark + bell.
+// Header — TRANSPARENT overlay (no glass gradient); MAVERO mark + bell.
+// The screen places it INSIDE the hero item so it scrolls away (item 2).
 // ----------------------------------------------------------------------
 
 @Composable
@@ -90,13 +102,8 @@ fun DiscoverHeader(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.35f), Color.Transparent),
-                ),
-            )
             .statusBarsPadding()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The app-icon mark: dark rounded square + white M (the launcher mark).
@@ -142,7 +149,7 @@ fun DiscoverHeader(modifier: Modifier = Modifier) {
                 tint = Color.White,
                 modifier = Modifier.size(20.dp),
             )
-            DropdownMenu(expanded = bellMenuOpen, onDismissRequest = { bellMenuOpen = false }) {
+            androidx.compose.material3.DropdownMenu(expanded = bellMenuOpen, onDismissRequest = { bellMenuOpen = false }) {
                 Text(
                     text = "You're all caught up.",
                     color = MaterialTheme.colorScheme.onSurface,
@@ -155,7 +162,7 @@ fun DiscoverHeader(modifier: Modifier = Modifier) {
 }
 
 // ----------------------------------------------------------------------
-// Continue Watching rail (spec §3).
+// Continue Watching rail (spec §3) — unchanged in round 2.
 // ----------------------------------------------------------------------
 
 @Composable
@@ -286,8 +293,9 @@ fun DiscoverRailHeader(
 }
 
 // ----------------------------------------------------------------------
-// Collection card (spec §5) — 2:3 poster ≈132×198, tag + rating + ••• +
-// play circle overlays, title + meta below.
+// Collection card — 2:3 poster ≈132×198, rating pill + play circle only
+// (ROUND 2 items 12/13: the ••• menu and the MOVIE/SERIES tag are GONE),
+// title + "2026 · Movie" meta below; optional OTT logo chip (item 15).
 // ----------------------------------------------------------------------
 
 /** The Discover rail's poster card — 132 dp wide (2:3, radius 14). */
@@ -299,9 +307,10 @@ fun CollectionCard(
     onClick: () -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
+    /** ROUND 2 (item 15) — OTT app logo chip (bottom-left), New on OTT only. */
+    providerLogoUrl: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
 
     Column(modifier = modifier.width(DiscoverCardWidth)) {
@@ -332,20 +341,7 @@ fun CollectionCard(
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh))
             }
 
-            // MOVIE / SERIES tag (top-left).
-            val tag = if (item.type == "series") "SERIES" else "MOVIE"
-            Text(
-                text = tag,
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            // ★ rating (top-right).
+            // ★ rating (top-right) — the card's only overlay tag.
             if (item.meta?.contains("·") == true) {
                 val rating = item.meta.substringAfterLast("·").trim()
                 Row(
@@ -368,31 +364,27 @@ fun CollectionCard(
                 }
             }
 
-            // ••• (bottom-left) — a small menu with the two card actions.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .clickable { menuOpen = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreHoriz,
-                    contentDescription = "More actions",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("See details") },
-                        onClick = { menuOpen = false; onClick() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Play") },
-                        onClick = { menuOpen = false; onPlay() },
+            // ROUND 2 (item 15) — the OTT app logo chip (bottom-left): only
+            // on the New-on-OTT rail WITH a selected provider (that is when
+            // the rail actually knows which app carries the title — the
+            // mixed list does not, and per-card provider lookups would be
+            // exactly the per-card network calls this page must never make).
+            if (providerLogoUrl != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MaveroImage(
+                        url = providerLogoUrl,
+                        contentDescription = "OTT app",
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
@@ -464,15 +456,218 @@ fun DiscoverCollectionRail(
 }
 
 // ----------------------------------------------------------------------
-// AI Ask row + filter row (spec §4).
+// ROUND 2 (item 17) — the Running-in-Theatre rail with automatic paging:
+// a trailing trigger composes as the row scrolls to its end and asks the
+// ViewModel for the next rail page (deduped against the hero + on-screen
+// items in the VM).
+// ----------------------------------------------------------------------
+
+@Composable
+fun DiscoverTheatreRail(
+    theatre: DiscoverViewModel.TheatreState,
+    onTitleClick: (MediaCardData) -> Unit,
+    onPlayClick: (MediaCardData) -> Unit,
+    onViewAll: () -> Unit,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (theatre.items.isEmpty()) return
+    Column(modifier = modifier.fillMaxWidth()) {
+        DiscoverRailHeader(
+            title = "Running in Theatre",
+            eyebrow = "NOW IN CINEMAS",
+            onViewAll = onViewAll,
+        )
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            items(theatre.items, key = { it.id }) { item ->
+                CollectionCard(
+                    item = item,
+                    onClick = { onTitleClick(item) },
+                    onPlay = { onPlayClick(item) },
+                )
+            }
+            if (theatre.hasNextPage) {
+                // The pager trigger — composes as the end of the row comes
+                // into view, firing the next-page fetch automatically.
+                item(key = "theatre-load-more") {
+                    LaunchedEffect(theatre.page) { onLoadMore() }
+                    Box(
+                        modifier = Modifier
+                            .size(width = 64.dp, height = DiscoverCardWidth * 3f / 2f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (theatre.loadingMore) {
+                            com.mavero.app.ui.components.ShimmerBox(
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 14.dp,
+                            )
+                        } else {
+                            LoadMoreTrigger(onLoadMore = onLoadMore)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(Spacing.xl))
+    }
+}
+
+/** The little "•••" circle that fires the next theatre page when visible. */
+@Composable
+private fun LoadMoreTrigger(onLoadMore: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, com.mavero.app.ui.theme.Outline, CircleShape)
+            .clickable(onClick = onLoadMore),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+            contentDescription = "Load more",
+            tint = TextMuted,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+// ----------------------------------------------------------------------
+// ROUND 2 (item 15) — the New-on-OTT rail: header + OTT app tabs row +
+// cards. A selected provider re-queries the rail (the rail endpoint's
+// provider dimension); tapping the selected tab again deselects it. With a
+// provider selected every card carries that app's logo chip (bottom-left).
+// ----------------------------------------------------------------------
+
+@Composable
+fun DiscoverOttRail(
+    ott: DiscoverViewModel.OttRailState,
+    onTitleClick: (MediaCardData) -> Unit,
+    onPlayClick: (MediaCardData) -> Unit,
+    onViewAll: () -> Unit,
+    onSelectProvider: (DiscoverProviderDto?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (ott.items.isEmpty() && !ott.loading) return
+    Column(modifier = modifier.fillMaxWidth()) {
+        DiscoverRailHeader(title = "New on OTT", eyebrow = "FRESH THIS WEEK", onViewAll = onViewAll)
+        if (ott.providers.isNotEmpty()) {
+            LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                items(ott.providers, key = { it.providerId }) { provider ->
+                    OttProviderTab(
+                        provider = provider,
+                        selected = ott.selected?.providerId == provider.providerId,
+                        onClick = {
+                            onSelectProvider(
+                                if (ott.selected?.providerId == provider.providerId) null else provider,
+                            )
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(Spacing.sm))
+        }
+        when {
+            ott.loading -> SkeletonRail()
+            else -> LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                items(ott.items, key = { it.id }) { item ->
+                    CollectionCard(
+                        item = item,
+                        onClick = { onTitleClick(item) },
+                        onPlay = { onPlayClick(item) },
+                        providerLogoUrl = ott.selected?.logoUrl?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(Spacing.xl))
+    }
+}
+
+/** One OTT app tab: logo + name pill; selected = white ring + white text. */
+@Composable
+private fun OttProviderTab(
+    provider: DiscoverProviderDto,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) Color.White else com.mavero.app.ui.theme.Outline,
+                shape = RoundedCornerShape(999.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        if (provider.logoUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color.White.copy(alpha = 0.92f))
+                    .padding(2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                MaveroImage(
+                    url = provider.logoUrl,
+                    contentDescription = provider.name,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = provider.name,
+            color = if (selected) Color.White else TextMuted,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(96.dp),
+        )
+    }
+}
+
+// ----------------------------------------------------------------------
+// AI Ask row (item 9) — input · Ask · FILTER button (sliders icon + the
+// active-filter count badge). The separate type-chips row is GONE — type
+// filtering lives in the sheet only. Ask (or IME Search) closes the
+// keyboard (item 11).
 // ----------------------------------------------------------------------
 
 @Composable
 fun AskAiRow(
     onAsk: (String) -> Unit,
+    activeFilterCount: Int,
+    onOpenSheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var phrase by remember { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+
+    fun submit() {
+        val text = phrase.trim()
+        if (text.length < 2) return
+        keyboard?.hide()
+        focusManager.clearFocus()
+        onAsk(text)
+    }
+
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
@@ -487,9 +682,7 @@ fun AskAiRow(
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = {
-                if (phrase.trim().length >= 2) onAsk(phrase)
-            }),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Color.White,
                 unfocusedBorderColor = com.mavero.app.ui.theme.Outline,
@@ -507,73 +700,51 @@ fun AskAiRow(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
                 .background(MaterialTheme.colorScheme.primary)
-                .clickable(enabled = phrase.trim().length >= 2) { onAsk(phrase) }
+                .clickable { submit() }
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         )
-    }
-}
-
-@Composable
-fun FilterRow(
-    activeFilterCount: Int,
-    selectedType: String?,
-    onOpenSheet: () -> Unit,
-    onTypeSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = Spacing.lg),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        // Filter button — sliders icon + active-filter count badge.
+        // The filter button — end of the ask row, sliders icon + count badge.
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .size(46.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(10.dp))
-                .clickable(onClick = onOpenSheet)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenSheet),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Tune,
-                    contentDescription = "Filters",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
-                )
-                if (activeFilterCount > 0) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = activeFilterCount.toString(),
-                            color = Color.Black,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
+            Icon(
+                imageVector = Icons.Outlined.Tune,
+                contentDescription = "Filters",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+            if (activeFilterCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = activeFilterCount.toString(),
+                        color = Color.Black,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
         }
-        // Type chips — All · Movies · Shows · Anime (white selected state).
-        MaveroChip(label = "All", selected = selectedType == null, onClick = { onTypeSelect(null) })
-        MaveroChip(label = "Movies", selected = selectedType == DiscoverGridQuery.TYPE_MOVIE, onClick = { onTypeSelect(DiscoverGridQuery.TYPE_MOVIE) })
-        MaveroChip(label = "Shows", selected = selectedType == DiscoverGridQuery.TYPE_TV, onClick = { onTypeSelect(DiscoverGridQuery.TYPE_TV) })
-        MaveroChip(label = "Anime", selected = selectedType == DiscoverGridQuery.TYPE_ANIME, onClick = { onTypeSelect(DiscoverGridQuery.TYPE_ANIME) })
     }
 }
 
 // ----------------------------------------------------------------------
-// The filter sheet (spec §3) — type + genres + language + sort, the
-// /api/discover/filter dimensions. Apply → the grid screen.
+// The filter sheet (item 10) — the content is ITS OWN scrollable column
+// (bottom options reachable) and Apply/Clear sit in a STICKY footer; the
+// page behind cannot scroll while the sheet is open (the screen disables
+// its LazyColumn's scroll input, and this sheet consumes its own drags).
 // ----------------------------------------------------------------------
 
 /** The closed TMDB genre list (mirrors DISCOVER_GENRES — id + kind). */
@@ -616,79 +787,94 @@ fun DiscoverFilterSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
+                .heightIn(max = 520.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            Text(
-                text = "Filters",
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleMedium,
-            )
-
-            // TYPE — single select (null = All).
-            SheetLabel("Type")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                MaveroChip(label = "All", selected = sheet.type == null, onClick = { onUpdate { it.copy(type = null) } })
-                MaveroChip(label = "Movies", selected = sheet.type == DiscoverGridQuery.TYPE_MOVIE, onClick = { onUpdate { it.copy(type = DiscoverGridQuery.TYPE_MOVIE) } })
-                MaveroChip(label = "Shows", selected = sheet.type == DiscoverGridQuery.TYPE_TV, onClick = { onUpdate { it.copy(type = DiscoverGridQuery.TYPE_TV) } })
-                MaveroChip(label = "Anime", selected = sheet.type == DiscoverGridQuery.TYPE_ANIME, onClick = { onUpdate { it.copy(type = DiscoverGridQuery.TYPE_ANIME) } })
-            }
-
-            // GENRES — multi-select, narrowed by the selected type's kind
-            // (the same discoverGenresForType rule the web sheet applies).
-            SheetLabel("Genres")
-            val visibleGenres = GENRES.filter { genre ->
-                when (sheet.type) {
-                    DiscoverGridQuery.TYPE_MOVIE -> genre.kind == "movie" || genre.kind == "both"
-                    DiscoverGridQuery.TYPE_TV -> genre.kind == "tv" || genre.kind == "both"
-                    DiscoverGridQuery.TYPE_ANIME -> genre.kind == "both"
-                    else -> true
-                }
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                modifier = Modifier.fillMaxWidth(),
+            // The scrollable option column — the sheet consumes its own
+            // vertical drags (the fix for "dragging scrolls the page behind").
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                visibleGenres.forEach { genre ->
-                    MaveroChip(
-                        label = genre.name,
-                        selected = genre.id in sheet.genres,
-                        onClick = {
-                            onUpdate {
-                                it.copy(
-                                    genres = if (genre.id in it.genres) it.genres - genre.id else it.genres + genre.id,
-                                )
-                            }
-                        },
-                    )
+                Text(
+                    text = "Filters",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+
+                // TYPE — single select (null = All).
+                SheetLabel("Type")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    MaveroChip(label = "All", selected = sheet.type == null, onClick = { onUpdate { it.copy(type = null) } })
+                    MaveroChip(label = "Movies", selected = sheet.type == com.mavero.app.data.content.DiscoverGridQuery.TYPE_MOVIE, onClick = { onUpdate { it.copy(type = com.mavero.app.data.content.DiscoverGridQuery.TYPE_MOVIE) } })
+                    MaveroChip(label = "Shows", selected = sheet.type == com.mavero.app.data.content.DiscoverGridQuery.TYPE_TV, onClick = { onUpdate { it.copy(type = com.mavero.app.data.content.DiscoverGridQuery.TYPE_TV) } })
+                    MaveroChip(label = "Anime", selected = sheet.type == com.mavero.app.data.content.DiscoverGridQuery.TYPE_ANIME, onClick = { onUpdate { it.copy(type = com.mavero.app.data.content.DiscoverGridQuery.TYPE_ANIME) } })
+                }
+
+                // GENRES — multi-select, narrowed by the selected type's kind
+                // (the same discoverGenresForType rule the web sheet applies).
+                SheetLabel("Genres")
+                val visibleGenres = GENRES.filter { genre ->
+                    when (sheet.type) {
+                        com.mavero.app.data.content.DiscoverGridQuery.TYPE_MOVIE -> genre.kind == "movie" || genre.kind == "both"
+                        com.mavero.app.data.content.DiscoverGridQuery.TYPE_TV -> genre.kind == "tv" || genre.kind == "both"
+                        com.mavero.app.data.content.DiscoverGridQuery.TYPE_ANIME -> genre.kind == "both"
+                        else -> true
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    visibleGenres.forEach { genre ->
+                        MaveroChip(
+                            label = genre.name,
+                            selected = genre.id in sheet.genres,
+                            onClick = {
+                                onUpdate {
+                                    it.copy(
+                                        genres = if (genre.id in it.genres) it.genres - genre.id else it.genres + genre.id,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // LANGUAGE — single select from the closed 8-code list.
+                SheetLabel("Language")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+                    MaveroChip(label = "Any", selected = sheet.language == null, onClick = { onUpdate { it.copy(language = null) } })
+                    LANGUAGES.forEach { (code, label) ->
+                        MaveroChip(
+                            label = label,
+                            selected = sheet.language == code,
+                            onClick = { onUpdate { it.copy(language = code) } },
+                        )
+                    }
+                }
+
+                // SORT — the endpoint's real sort union.
+                SheetLabel("Sort")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+                    MaveroChip(label = "Popularity", selected = sheet.sort == com.mavero.app.data.content.DiscoverGridQuery.SORT_POPULARITY, onClick = { onUpdate { it.copy(sort = com.mavero.app.data.content.DiscoverGridQuery.SORT_POPULARITY) } })
+                    MaveroChip(label = "Rating", selected = sheet.sort == com.mavero.app.data.content.DiscoverGridQuery.SORT_RATING, onClick = { onUpdate { it.copy(sort = com.mavero.app.data.content.DiscoverGridQuery.SORT_RATING) } })
+                    MaveroChip(label = "Newest", selected = sheet.sort == com.mavero.app.data.content.DiscoverGridQuery.SORT_NEWEST, onClick = { onUpdate { it.copy(sort = com.mavero.app.data.content.DiscoverGridQuery.SORT_NEWEST) } })
                 }
             }
 
-            // LANGUAGE — single select from the closed 8-code list.
-            SheetLabel("Language")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
-                MaveroChip(label = "Any", selected = sheet.language == null, onClick = { onUpdate { it.copy(language = null) } })
-                LANGUAGES.forEach { (code, label) ->
-                    MaveroChip(
-                        label = label,
-                        selected = sheet.language == code,
-                        onClick = { onUpdate { it.copy(language = code) } },
-                    )
-                }
-            }
-
-            // SORT — the endpoint's real sort union.
-            SheetLabel("Sort")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
-                MaveroChip(label = "Popularity", selected = sheet.sort == DiscoverGridQuery.SORT_POPULARITY, onClick = { onUpdate { it.copy(sort = DiscoverGridQuery.SORT_POPULARITY) } })
-                MaveroChip(label = "Rating", selected = sheet.sort == DiscoverGridQuery.SORT_RATING, onClick = { onUpdate { it.copy(sort = DiscoverGridQuery.SORT_RATING) } })
-                MaveroChip(label = "Newest", selected = sheet.sort == DiscoverGridQuery.SORT_NEWEST, onClick = { onUpdate { it.copy(sort = DiscoverGridQuery.SORT_NEWEST) } })
-            }
-
-            Spacer(Modifier.height(Spacing.sm))
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            // STICKY FOOTER — Reset + Apply always reachable (item 10).
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg)
+                    .padding(bottom = Spacing.xl),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 Text(
                     text = "Reset",
                     color = Color.White,
@@ -725,13 +911,16 @@ private fun SheetLabel(label: String) {
 }
 
 // ----------------------------------------------------------------------
-// The AI Ask result block (the vibe rail).
+// The AI Ask result block (the vibe rail) — ROUND 2 (item 16): 12-15 cards
+// (the VM caps the page-1 slice) + "View all →" that opens the full-screen
+// grid WITH the applied AI filter.
 // ----------------------------------------------------------------------
 
 @Composable
 fun VibeRailBlock(
     vibe: DiscoverViewModel.VibeState,
     onTitleClick: (MediaCardData) -> Unit,
+    onViewAll: (() -> Unit)?,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -757,6 +946,16 @@ fun VibeRailBlock(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (onViewAll != null && !vibe.loading && vibe.cards.isNotEmpty()) {
+                Text(
+                    text = "View all →",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .clickable(onClick = onViewAll)
+                        .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
+                )
+            }
             Text(
                 text = "✕",
                 color = TextMuted,
@@ -778,7 +977,7 @@ fun VibeRailBlock(
         when {
             vibe.loading -> SkeletonRail()
             vibe.failed -> Text(
-                text = "Couldn't match that mood — try a genre or a vibe like “cozy anime nights”.",
+                text = "Couldn't read that — try a genre or a vibe like “cozy anime nights”.",
                 color = TextMuted,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = Spacing.lg),
@@ -807,8 +1006,141 @@ fun VibeRailBlock(
 }
 
 // ----------------------------------------------------------------------
+// ROUND 2 (item 20) — the SURPRISE mini sheet: the pick is PRESENTED
+// (poster · title · meta · Play / Details / Another one), NEVER
+// auto-navigated — the exact behaviour of the web app's surprise sheet.
+// ----------------------------------------------------------------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SurpriseSheet(
+    pick: MediaCardData,
+    onPlay: () -> Unit,
+    onDetails: () -> Unit,
+    onAnotherOne: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Box(
+                    modifier = Modifier
+                        .width(92.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                ) {
+                    val poster = pick.posterSmall.ifBlank { pick.posterUrl }
+                    if (poster.isNotBlank()) {
+                        MaveroImage(
+                            url = poster,
+                            contentDescription = pick.title,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Shuffle,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.align(Alignment.Center).size(22.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = pick.tagMeta?.substringAfterLast("·")?.trim().takeIf { !it.isNullOrBlank() } ?: "Movie",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        text = pick.title,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (pick.meta?.contains("·") == true) {
+                        Text(
+                            text = "★ ${pick.meta.substringAfterLast("·").trim()}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable(onClick = onPlay)
+                        .padding(horizontal = 20.dp, vertical = 11.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Play",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = "Full details",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onDetails)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onAnotherOne)
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Shuffle,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Another one",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------
 // Floating actions (spec §6) — Surprise me (bottom-left) + scroll-to-top
-// (bottom-right, visible after scrolling).
+// (bottom-right, visible after scrolling). ROUND 2 (item 19): the
+// scroll-to-top button draws a REAL outer ring (1.5 dp, clearly visible).
 // ----------------------------------------------------------------------
 
 @Composable
@@ -848,14 +1180,16 @@ fun DiscoverFloatingActions(
             }
         }
         if (showScrollTop) {
+            // A visible OUTER RING (item 19): 1.5 dp white-ish circle around
+            // the round glass button, arrow inside — the mockup's look.
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(horizontal = Spacing.lg, vertical = Spacing.md)
-                    .size(44.dp)
+                    .size(46.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.62f), CircleShape)
                     .clickable(onClick = onScrollTop),
                 contentAlignment = Alignment.Center,
             ) {
@@ -863,11 +1197,39 @@ fun DiscoverFloatingActions(
                     imageVector = Icons.Outlined.KeyboardArrowUp,
                     contentDescription = "Back to top",
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
     }
+}
+
+// ----------------------------------------------------------------------
+// ROUND 2 (item 13) — the AMBIENT WASH behind the page: the active hero
+// backdrop's dominant colour, darkened (see [sampleAmbientColor]), as a
+// low-alpha vertical gradient over the base #050708, animated on slide
+// change. Base stays #050708 → text keeps its contrast.
+// ----------------------------------------------------------------------
+
+@Composable
+fun DiscoverAmbientWash(ambientArgb: Int?, modifier: Modifier = Modifier) {
+    val target = ambientArgb?.let { Color(it) } ?: com.mavero.app.ui.theme.Background
+    val animated by androidx.compose.animation.animateColorAsState(
+        targetValue = target,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 700),
+        label = "ambient-wash",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to animated.copy(alpha = 0.5f),
+                    0.42f to animated.copy(alpha = 0.16f),
+                    1f to com.mavero.app.ui.theme.Background,
+                ),
+            ),
+    )
 }
 
 // ----------------------------------------------------------------------

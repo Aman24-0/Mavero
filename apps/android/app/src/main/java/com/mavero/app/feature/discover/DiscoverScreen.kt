@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -24,28 +24,42 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mavero.app.data.content.DiscoverGridQuery
+import com.mavero.app.data.network.dto.DiscoverProviderDto
 import com.mavero.app.ui.components.EmptyState
 import com.mavero.app.ui.components.ErrorState
+import com.mavero.app.ui.components.MediaCardData
 import com.mavero.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 /**
- * DISCOVER REBUILD (page 1 of the page-by-page polish) — the approved mockup
- * layout, top → bottom inside the bottom-nav scaffold:
+ * DISCOVER REBUILD + ROUND 2 — the Discover page, top → bottom:
  *
- *  1. HEADER (sticky, glass gradient) — MAVERO mark + wordmark, bell button;
- *  2. HERO carousel — full-bleed ~58 % of the screen, buttons INSIDE the
- *     slide at its bottom, dots under the badges, ~5 s auto-advance;
- *  3. CONTINUE WATCHING rail (only when there are progress records) — 16:9
- *     cards with the time-left badge + thin white progress bar;
- *  4. AI ASK row + filter row (filter sheet + type chips);
- *  5. the 10 RAILS in the owner's exact order (eyebrow + title + View all);
- *  6. FLOATING actions above the dock — Surprise me + scroll-to-top;
- *  7. the bottom dock itself lives in MaveroNavHost (iPhone-style pill).
+ *  1. FULL-BLEED hero from y = 0 (item 1): the hero backdrop starts behind
+ *     the status bar (the nav host no longer pads the Discover route's
+ *     top inset); the TRANSPARENT header (MAVERO mark + wordmark + bell)
+ *     overlays the hero's top and — placed INSIDE the hero's lazy item —
+ *     SCROLLS AWAY with the content (item 2: never sticky, never visible
+ *     while scrolling);
+ *  2. the hero slide keeps: logo/title · one meta line (REAL runtime) ·
+ *     status chip + rating · Play / See More (item 3) — the DOTS sit BELOW
+ *     the hero, in the page area (item 5);
+ *  3. the AMBIENT WASH (item 13) — the active slide's darkened dominant
+ *     colour behind the page, animated on slide change;
+ *  4. Continue Watching (unchanged);
+ *  5. the AI Ask row with the FILTER button at its end (item 9 — the type
+ *     chips row is gone); Ask closes the keyboard (item 11);
+ *  6. the AI Ask result rail (12-15 cards + View all, item 16);
+ *  7. Running in Theatre (paginates automatically, item 17) + New on OTT
+ *     (OTT app tabs + per-card logo chips, item 15) + the curated rails
+ *     (space-opera / zombie-outbreak / courtroom-drama added, item 18);
+ *  8. floating Surprise me (opens the mini sheet — item 20) + scroll-to-top
+ *     with its visible ring (item 19);
+ *  9. the filter sheet: own scrollable column + sticky footer (item 10),
+ *     the page behind does not scroll while it is open.
  *
- * Data: ONE /api/discover/batch + EIGHT collection rails (rail=1) — all
- * cached through the CatalogCache (SWR), skeletons while loading, empty rails
- * hidden, pull-to-refresh re-runs the flow.
+ * Data: ONE /api/discover/batch + the collection rails — all cached through
+ * the CatalogCache (SWR), skeletons while loading, empty rails hidden,
+ * pull-to-refresh re-runs the flow.
  */
 @Composable
 fun DiscoverScreen(
@@ -58,7 +72,10 @@ fun DiscoverScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
+    val heroExtras by viewModel.heroExtras.collectAsStateWithLifecycle()
     var sheetOpen by remember { mutableStateOf(false) }
+    var surprisePick by remember { mutableStateOf<MediaCardData?>(null) }
+    var ambientArgb by remember { mutableStateOf<Int?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -89,10 +106,18 @@ fun DiscoverScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Box(Modifier.fillMaxSize()) {
+                        // The ambient wash — the page's base layer (item 13).
+                        DiscoverAmbientWash(ambientArgb = ambientArgb)
+
                         DiscoverLoadedBody(
                             current = current,
                             heroHeight = heroHeight,
+                            heroExtras = heroExtras,
                             listState = listState,
+                            // The page behind the sheets must NOT scroll.
+                            userScrollEnabled = !sheetOpen && surprisePick == null,
+                            onHeroExtras = viewModel::loadHeroExtras,
+                            onAmbientColor = { ambientArgb = it },
                             onTitleClick = onTitleClick,
                             onPlayMovie = onPlayMovie,
                             onPlayEpisode = onPlayEpisode,
@@ -100,20 +125,18 @@ fun DiscoverScreen(
                             onOpenSheet = { sheetOpen = true },
                             onAsk = viewModel::askAi,
                             onClearVibe = viewModel::clearVibe,
-                            typeChipSelect = { type ->
-                                viewModel.typeChipQuery(type)?.let { onOpenFilterGrid(it.encode()) }
-                            },
+                            onSelectProvider = viewModel::selectOttProvider,
+                            onTheatreLoadMore = viewModel::loadMoreTheatre,
                             sheetState = sheet,
                         )
 
-                        // Sticky glass header — floats OVER the hero.
-                        DiscoverHeader()
-
-                        // Floating actions above the dock (spec §6).
+                        // Floating actions above the dock (spec §6) — the
+                        // surprise pick opens the MINI SHEET (item 20), never
+                        // a direct navigation.
                         DiscoverFloatingActions(
                             showScrollTop = listState.firstVisibleItemIndex >= 2,
                             onSurpriseMe = {
-                                viewModel.surpriseMe()?.let { onTitleClick(it.type, it.tmdbId) }
+                                surprisePick = viewModel.surpriseMe()
                             },
                             onScrollTop = {
                                 scope.launch { listState.animateScrollToItem(0) }
@@ -124,6 +147,8 @@ fun DiscoverScreen(
             }
         }
 
+        // The filter sheet (item 10) — its own scrollable column + sticky
+        // footer; the LazyColumn's scroll input is disabled while it is open.
         if (sheetOpen) {
             DiscoverFilterSheet(
                 sheet = sheet,
@@ -135,6 +160,30 @@ fun DiscoverScreen(
                 onDismiss = { sheetOpen = false },
             )
         }
+
+        // The surprise mini sheet (item 20) — the pick is PRESENTED here;
+        // Play / Full details navigate explicitly, "Another one" re-draws.
+        surprisePick?.let { pick ->
+            SurpriseSheet(
+                pick = pick,
+                onPlay = {
+                    surprisePick = null
+                    if (pick.type == "movie") {
+                        onPlayMovie(pick.type, pick.tmdbId)
+                    } else {
+                        onPlayEpisode(pick.type, pick.tmdbId, 1, 1)
+                    }
+                },
+                onDetails = {
+                    surprisePick = null
+                    onTitleClick(pick.type, pick.tmdbId)
+                },
+                onAnotherOne = {
+                    surprisePick = viewModel.surpriseMe() ?: pick
+                },
+                onDismiss = { surprisePick = null },
+            )
+        }
     }
 }
 
@@ -142,7 +191,11 @@ fun DiscoverScreen(
 private fun DiscoverLoadedBody(
     current: DiscoverViewModel.DiscoverState.Loaded,
     heroHeight: Dp,
+    heroExtras: Map<String, DiscoverViewModel.HeroExtras>,
     listState: LazyListState,
+    userScrollEnabled: Boolean,
+    onHeroExtras: (DiscoverViewModel.HeroSlide) -> Unit,
+    onAmbientColor: (Int?) -> Unit,
     onTitleClick: (type: String, tmdbId: String) -> Unit,
     onPlayMovie: (type: String, tmdbId: String) -> Unit,
     onPlayEpisode: (type: String, tmdbId: String, season: Int, episode: Int) -> Unit,
@@ -150,26 +203,39 @@ private fun DiscoverLoadedBody(
     onOpenSheet: () -> Unit,
     onAsk: (String) -> Unit,
     onClearVibe: () -> Unit,
-    typeChipSelect: (String?) -> Unit,
+    onSelectProvider: (DiscoverProviderDto?) -> Unit,
+    onTheatreLoadMore: () -> Unit,
     sheetState: DiscoverViewModel.FilterSheet,
 ) {
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-        // 2 — the hero carousel (full-bleed; the header floats over it).
+    LazyColumn(
+        state = listState,
+        userScrollEnabled = userScrollEnabled,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        // 1 — the hero carousel, FULL-BLEED from y = 0 (item 1). The
+        // transparent header is INSIDE this item, over the hero's top —
+        // it scrolls away with the content (item 2: never sticky).
         if (current.hero.isNotEmpty()) {
             item(key = "hero") {
-                DiscoverHeroCarousel(
-                    hero = current.hero,
-                    heroHeight = heroHeight,
-                    onPlay = { slide ->
-                        // Spec §2 — Play: movie → player; series → player S1E1.
-                        if (slide.card.type == "movie") {
-                            onPlayMovie(slide.card.type, slide.card.tmdbId)
-                        } else {
-                            onPlayEpisode(slide.card.type, slide.card.tmdbId, 1, 1)
-                        }
-                    },
-                    onDetails = { slide -> onTitleClick(slide.card.type, slide.card.tmdbId) },
-                )
+                Box {
+                    DiscoverHeroCarousel(
+                        hero = current.hero,
+                        heroHeight = heroHeight,
+                        heroExtras = heroExtras,
+                        onActivePage = onHeroExtras,
+                        onAmbientColor = onAmbientColor,
+                        onPlay = { slide ->
+                            // Spec §2 — Play: movie → player; series → player S1E1.
+                            if (slide.card.type == "movie") {
+                                onPlayMovie(slide.card.type, slide.card.tmdbId)
+                            } else {
+                                onPlayEpisode(slide.card.type, slide.card.tmdbId, 1, 1)
+                            }
+                        },
+                        onDetails = { slide -> onTitleClick(slide.card.type, slide.card.tmdbId) },
+                    )
+                    DiscoverHeader(modifier = Modifier.align(Alignment.TopCenter))
+                }
             }
         }
 
@@ -192,15 +258,12 @@ private fun DiscoverLoadedBody(
             item(key = "continue-gap") { Spacer(Modifier.height(Spacing.lg)) }
         }
 
-        // 4 — AI Ask row + filter row.
-        item(key = "ask-row") { AskAiRow(onAsk = onAsk) }
-        item(key = "filter-row") {
-            Spacer(Modifier.height(Spacing.sm))
-            FilterRow(
+        // 4 — the AI Ask row with the FILTER BUTTON at its end (item 9).
+        item(key = "ask-row") {
+            AskAiRow(
+                onAsk = onAsk,
                 activeFilterCount = sheetState.activeCount,
-                selectedType = sheetState.type,
                 onOpenSheet = onOpenSheet,
-                onTypeSelect = typeChipSelect,
             )
             Spacer(Modifier.height(Spacing.md))
         }
@@ -211,12 +274,51 @@ private fun DiscoverLoadedBody(
                 VibeRailBlock(
                     vibe = vibe,
                     onTitleClick = { onTitleClick(it.type, it.tmdbId) },
+                    onViewAll = vibe.query?.let { query -> { onOpenFilterGrid(query.encode()) } },
                     onClear = onClearVibe,
                 )
             }
         }
 
-        // 5 — the 10 rails, in the owner's exact order (empty rails hidden).
+        // 5 — Running in Theatre (item 17: auto-paged).
+        item(key = "theatre") {
+            DiscoverTheatreRail(
+                theatre = current.theatre,
+                onTitleClick = { onTitleClick(it.type, it.tmdbId) },
+                onPlayClick = { card ->
+                    if (card.type == "movie") {
+                        onPlayMovie(card.type, card.tmdbId)
+                    } else {
+                        onPlayEpisode(card.type, card.tmdbId, 1, 1)
+                    }
+                },
+                onViewAll = {
+                    onOpenFilterGrid(DiscoverGridQuery(section = "theatre").encode())
+                },
+                onLoadMore = onTheatreLoadMore,
+            )
+        }
+
+        // 6 — New on OTT (item 15: provider tabs + logo chips).
+        item(key = "ott") {
+            DiscoverOttRail(
+                ott = current.ott,
+                onTitleClick = { onTitleClick(it.type, it.tmdbId) },
+                onPlayClick = { card ->
+                    if (card.type == "movie") {
+                        onPlayMovie(card.type, card.tmdbId)
+                    } else {
+                        onPlayEpisode(card.type, card.tmdbId, 1, 1)
+                    }
+                },
+                onViewAll = {
+                    onOpenFilterGrid(DiscoverGridQuery(section = "new-ott").encode())
+                },
+                onSelectProvider = onSelectProvider,
+            )
+        }
+
+        // 7 — the curated rails, in the owner's exact order (empty rails hidden).
         current.rails.forEach { rail ->
             item(key = rail.id) {
                 DiscoverCollectionRail(
@@ -230,18 +332,15 @@ private fun DiscoverLoadedBody(
                         }
                     },
                     onViewAll = {
-                        val query = when {
-                            rail.isCollection -> DiscoverGridQuery(collection = rail.id)
-                            rail.isSection -> DiscoverGridQuery(section = rail.id)
-                            else -> null
-                        }
-                        query?.let { onOpenFilterGrid(it.encode()) }
+                        onOpenFilterGrid(DiscoverGridQuery(collection = rail.id).encode())
                     },
                 )
             }
         }
 
-        if (current.hero.isEmpty() && current.rails.isEmpty()) {
+        if (current.hero.isEmpty() && current.theatre.items.isEmpty() &&
+            current.ott.items.isEmpty() && current.rails.isEmpty()
+        ) {
             item { EmptyState("Nothing to show right now.") }
         }
         item { Spacer(Modifier.height(Spacing.xl)) }

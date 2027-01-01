@@ -41,6 +41,27 @@ data class DiscoverBatchResponse(
     val error: ApiErrorDto? = null,
 )
 
+/**
+ * ROUND 2 — GET /api/discover/providers — the India OTT provider list the
+ * New-on-OTT rail's app tabs are built from ({ ok, providers: [...] }). The
+ * `key` is what /api/discover/rail's `provider` param validates against.
+ */
+@Serializable
+data class DiscoverProvidersResponse(
+    val ok: Boolean = false,
+    val providers: List<DiscoverProviderDto> = emptyList(),
+    val error: ApiErrorDto? = null,
+)
+
+/** One OTT provider: { providerId, name, key, logoUrl }. */
+@Serializable
+data class DiscoverProviderDto(
+    val providerId: Int = 0,
+    val name: String = "",
+    val key: String = "",
+    val logoUrl: String = "",
+)
+
 /** One batch rail (server: { items, page, hasNextPage }). */
 @Serializable
 data class DiscoverRailDto(

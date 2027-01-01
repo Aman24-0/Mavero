@@ -1,5 +1,6 @@
 package com.mavero.app.feature.discover
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -29,35 +32,50 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.palette.graphics.Palette
 import com.mavero.app.ui.components.MaveroImage
 import com.mavero.app.ui.theme.Spacing
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * DISCOVER REBUILD (spec §2) — the HERO carousel:
- *  - full-bleed, ~58 % of the screen height (the caller passes the height);
- *  - backdrop art (the DTO's small backdrop variant → never a full-size
- *    decode) with a gradient into the page background at the bottom;
- *  - INSIDE the slide, bottom-aligned: uppercase title (30 sp, extra-bold,
- *    2 lines max), the dot-separated meta line (Movie · Sci-Fi · 2h 34m ·
- *    2026), a row with the outlined status chip (THEATRICAL / ONGOING /
- *    ENDED) + the IMDb-style ★ rating, the DOTS under those badges (active
- *    dot = white pill), and the Play (white pill) + See More (glass pill)
- *    buttons at its bottom (owner: "buttons slide ke andar bottom me rahe");
- *  - auto-advances every ~5 s (paused while dragging), swipeable, dots
- *    tappable.
+ * DISCOVER REBUILD (spec §2) + ROUND 2 — the HERO carousel, the premium
+ * (Nuvio-style) pass:
+ *  - the backdrop starts at y = 0 (the caller makes the page full-bleed —
+ *    no top padding, the header overlays it);
+ *  - INSIDE the slide, bottom-CENTERED and calm (item 3): the TMDB title
+ *    LOGO (Coil, max height 72 dp, centred — item 2) with the styled-text
+ *    fallback ONLY when the logo is null, ONE meta line (item 4: type ·
+ *    first genre · REAL runtime from the detail payload · year — never the
+ *    server's "Feature length"), the outlined status chip + ★ rating, and
+ *    the Play (white pill) / See More (glass pill) buttons;
+ *  - the DOTS sit BELOW the hero image, in the page area, centred (item 5)
+ *    — active dot = white pill, others small grey dots, tappable;
+ *  - auto-advance every ~5 s that ACTUALLY advances (item 6): a plain loop
+ *    that waits for the drag to finish, delays, then animates — the old
+ *    snapshotFlow+collectLatest version cancelled its own
+ *    animateScrollToPage mid-flight every cycle (the scroll start cancelled
+ *    the coroutine that was running it), which is why the carousel never
+ *    moved. Infinite loop: last → first.
  */
 @Composable
 fun DiscoverHeroCarousel(
     hero: List<DiscoverViewModel.HeroSlide>,
     heroHeight: Dp,
+    heroExtras: Map<String, DiscoverViewModel.HeroExtras>,
+    onActivePage: (DiscoverViewModel.HeroSlide) -> Unit,
+    onAmbientColor: (Int?) -> Unit,
     onPlay: (DiscoverViewModel.HeroSlide) -> Unit,
     onDetails: (DiscoverViewModel.HeroSlide) -> Unit,
     modifier: Modifier = Modifier,
@@ -66,38 +84,62 @@ fun DiscoverHeroCarousel(
     val pagerState = rememberPagerState(pageCount = { hero.size })
     val scope = rememberCoroutineScope()
 
-    // Auto-advance every ~5 s — paused whenever the user is dragging or a page
-    // animation is running; restarts when the pager settles.
+    // Auto-advance — the FIX for "never auto-advances" (item 6). A plain
+    // loop: wait until no drag is in flight → 5 s → advance (last → first).
+    // Dragging during the delay simply skips one beat (re-checked before
+    // the animate); the pager's own drag cancels a mid-flight animate
+    // WITHOUT killing this loop.
     LaunchedEffect(pagerState, hero.size) {
-        snapshotFlow { pagerState.isScrollInProgress }
-            .collectLatest { dragging ->
-                if (!dragging) {
-                    delay(AUTO_ADVANCE_MS)
-                    if (hero.isNotEmpty()) {
-                        val next = (pagerState.currentPage + 1) % hero.size
-                        runCatching { pagerState.animateScrollToPage(next) }
-                    }
-                }
+        while (true) {
+            snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+            delay(AUTO_ADVANCE_MS)
+            if (hero.isEmpty()) break
+            if (!pagerState.isScrollInProgress) {
+                val next = (pagerState.currentPage + 1).mod(hero.size)
+                runCatching { pagerState.animateScrollToPage(next) }
             }
+        }
     }
 
-    HorizontalPager(
-        state = pagerState,
-        modifier = modifier.fillMaxWidth(),
-    ) { page ->
-        HeroSlideContent(
-            slide = hero[page],
-            heroHeight = heroHeight,
-            dots = {
-                HeroDots(
-                    count = hero.size,
-                    current = pagerState.currentPage,
-                    onDotClick = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
-                )
-            },
-            onPlay = { onPlay(hero[page]) },
-            onDetails = { onDetails(hero[page]) },
-        )
+    // The ACTIVE slide drives the hero extras (logo + real runtime, item 2/4)
+    // and the ambient wash (item 13) — one callback to the screen/VM.
+    LaunchedEffect(pagerState, hero) {
+        snapshotFlow { pagerState.currentPage }.collectLatest { index ->
+            val slide = hero.getOrNull(index) ?: return@collectLatest
+            onActivePage(slide)
+            val url = slide.dto.backdropSmall?.takeIf { it.isNotBlank() }
+                ?: slide.dto.backdrop.ifBlank { slide.dto.posterSmall ?: slide.dto.poster }
+            onAmbientColor(sampleAmbientColor(url))
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            HeroSlideContent(
+                slide = hero[page],
+                heroHeight = heroHeight,
+                extras = heroExtras[hero[page].dto.id],
+                onPlay = { onPlay(hero[page]) },
+                onDetails = { onDetails(hero[page]) },
+            )
+        }
+
+        // Dots BELOW the hero image (item 5) — page area, centred, tappable.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.sm),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            HeroDots(
+                count = hero.size,
+                current = pagerState.currentPage,
+                onDotClick = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+            )
+        }
     }
 }
 
@@ -105,7 +147,7 @@ fun DiscoverHeroCarousel(
 private fun HeroSlideContent(
     slide: DiscoverViewModel.HeroSlide,
     heroHeight: Dp,
-    dots: @Composable () -> Unit,
+    extras: DiscoverViewModel.HeroExtras?,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
 ) {
@@ -125,36 +167,72 @@ private fun HeroSlideContent(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Bottom-aligned block: title → meta → chip+rating → dots → buttons.
+        // Top scrim — keeps the transparent overlay header readable over
+        // bright art (item 1: the header is transparent, so the slide owns
+        // the legibility).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent),
+                    ),
+                ),
+        )
+
+        // Bottom-aligned block — logo/title · ONE meta line · chip + rating ·
+        // buttons (item 3). Everything CENTRED: the calm premium composition.
         Column(
             modifier = Modifier
-                .align(Alignment.BottomStart)
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.94f)),
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f), Color.Black.copy(alpha = 0.92f)),
                     ),
                 )
                 .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.lg, top = 48.dp),
+                .padding(bottom = Spacing.lg, top = 56.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
+            // The title LOGO (item 2) — the TMDB transparent PNG, max 72 dp,
+            // centred; the styled text title ONLY when the logo is null.
+            val logoUrl = extras?.logoUrl
+            if (logoUrl != null) {
+                MaveroImage(
+                    url = logoUrl,
+                    contentDescription = slide.card.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .heightIn(max = 72.dp),
+                )
+            } else {
+                Text(
+                    text = slide.card.title.uppercase(),
+                    color = Color.White,
+                    fontSize = 30.sp,
+                    lineHeight = 34.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // ONE meta line — Movie · Sci-Fi · 2h 34m · 2026 (item 4: the REAL
+            // runtime from the detail payload; "Feature length" never prints).
             Text(
-                text = slide.card.title.uppercase(),
-                color = Color.White,
-                fontSize = 30.sp,
-                lineHeight = 34.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = slide.dto.heroMetaLine(),
+                text = slide.dto.heroMetaLine(extras?.runtime),
                 color = Color.White.copy(alpha = 0.78f),
                 style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -179,9 +257,6 @@ private fun HeroSlideContent(
                     }
                 }
             }
-
-            // Dots — under the badges, active = white pill.
-            dots()
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroPillButton(label = "Play", filled = true, onClick = onPlay)
@@ -248,9 +323,11 @@ private fun HeroPillButton(label: String, filled: Boolean, onClick: () -> Unit) 
 /**
  * The hero meta line — "Movie · Sci-Fi · 2h 34m · 2026", dot-separated from
  * the DTO's own fields (type label · first genre · runtime · year). The
- * server's runtime string is already display-shaped ("2h 34m" / "2 seasons").
+ * runtime is the DETAIL payload's real value (item 4) — when it has not
+ * arrived yet the line simply omits it; the server's "Feature length"
+ * placeholder NEVER prints.
  */
-fun com.mavero.app.data.network.dto.MediaListItemDto.heroMetaLine(): String {
+fun com.mavero.app.data.network.dto.MediaListItemDto.heroMetaLine(realRuntime: String?): String {
     val typeLabel = when {
         isAnime == true -> "Anime"
         type == "series" -> "Series"
@@ -259,9 +336,45 @@ fun com.mavero.app.data.network.dto.MediaListItemDto.heroMetaLine(): String {
     return listOfNotNull(
         typeLabel,
         genres.firstOrNull()?.takeIf { it.isNotBlank() },
-        runtime.takeIf { it.isNotBlank() },
+        realRuntime,
         year.takeIf { it > 0 }?.toString(),
     ).joinToString("  ·  ")
+}
+
+/** One shared client for the tiny ambient fetches (a few KB each). */
+private val ambientHttpClient by lazy { okhttp3.OkHttpClient() }
+
+/**
+ * ROUND 2 (item 13) — the ambient colour: the backdrop's dominant colour,
+ * pushed DARK (saturation ≤ 0.45, brightness ≤ 0.22) so the wash behind the
+ * page stays subtle and premium — never bright, never muddy. Sampled from a
+ * w92-sized TMDB variant (a few KB — the size segment of the served URL is
+ * rewritten, so no full-size decode); any failure → null (the wash simply
+ * keeps the base background).
+ */
+suspend fun sampleAmbientColor(imageUrl: String): Int? = withContext(Dispatchers.IO) {
+    runCatching {
+        val tinyUrl = imageUrl.replace(Regex("/(w\\d+|h\\d+|original)/"), "/w92/")
+        val request = okhttp3.Request.Builder().url(tinyUrl).build()
+        ambientHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@runCatching null
+            val bytes = response.body?.bytes() ?: return@runCatching null
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: return@runCatching null
+            val palette = Palette.from(bitmap).maximumColorCount(16).generate()
+            val swatch = palette.vibrantSwatch
+                ?: palette.darkVibrantSwatch
+                ?: palette.mutedSwatch
+                ?: palette.darkMutedSwatch
+                ?: palette.dominantSwatch
+                ?: return@runCatching null
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(swatch.rgb, hsv)
+            hsv[1] = hsv[1].coerceAtMost(0.45f)
+            hsv[2] = hsv[2].coerceAtMost(0.22f)
+            android.graphics.Color.HSVToColor(hsv)
+        }
+    }.getOrNull()
 }
 
 private const val AUTO_ADVANCE_MS = 5_000L

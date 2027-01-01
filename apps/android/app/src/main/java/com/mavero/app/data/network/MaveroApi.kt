@@ -1,9 +1,11 @@
 package com.mavero.app.data.network
 
 import com.mavero.app.data.network.dto.ContentListResponse
+import com.mavero.app.data.network.dto.ContentLogoResponse
 import com.mavero.app.data.network.dto.ContentResponse
 import com.mavero.app.data.network.dto.DiscoverBatchResponse
 import com.mavero.app.data.network.dto.DiscoverFilterResponse
+import com.mavero.app.data.network.dto.DiscoverProvidersResponse
 import com.mavero.app.data.network.dto.EmbedsResponse
 import com.mavero.app.data.network.dto.OneClickResolveResponse
 import com.mavero.app.data.network.dto.OneClickResponse
@@ -159,14 +161,39 @@ interface MaveroApi {
 
     /**
      * GET /api/discover/rail?section=<id>&page=N — ONE rail of the closed
-     * section union, paged ("View all" for the theatre / new-ott rails).
+     * section union, paged ("View all" for the theatre / new-ott rails, the
+     * New-on-OTT provider tabs and the "Running in Theatre" load-more).
+     * `provider` (a provider KEY from /api/discover/providers) narrows the
+     * new-ott section to that OTT; `page` is capped 1..20 server-side.
      */
     @GET("api/discover/rail")
     suspend fun discoverRail(
         @Query("section") section: String,
         @Query("language") language: String = "all",
+        @Query("provider") provider: String? = null,
         @Query("page") page: Int = 1,
     ): ContentListResponse
+
+    /**
+     * ROUND 2 — GET /api/content/logo?tmdb=<digits>&type=movie|tv
+     * → { url: string | null } — the cached TMDB title logo (transparent
+     * PNG) or null when none exists. The Discover hero renders THIS as the
+     * slide title (styled-text fallback when null). Non-2xx still yields a
+     * typed failure — the caller falls back to the text title.
+     */
+    @GET("api/content/logo")
+    suspend fun contentLogo(
+        @Query("tmdb") tmdb: String,
+        @Query("type") type: String,
+    ): ContentLogoResponse
+
+    /**
+     * ROUND 2 — GET /api/discover/providers — the India OTT provider list
+     * ({ providerId, name, key, logoUrl }) the New-on-OTT rail's tabs are
+     * built from. Public, CDN-cached, no user state.
+     */
+    @GET("api/discover/providers")
+    suspend fun discoverProviders(): DiscoverProvidersResponse
 
     /**
      * GET /api/discover/filter — the paged Discover results behind the grid

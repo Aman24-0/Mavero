@@ -65,9 +65,11 @@ data class MediaCardData(
     val backdropUrl: String = "",
     val meta: String?,
     /**
-     * DISCOVER REBUILD — the "2014 · Feature length" / "2021 · Series" line
-     * under the collection cards (null on payloads that never built it —
-     * every other screen keeps rendering [meta]).
+     * DISCOVER REBUILD — the "2026 · Movie" / "2021 · Series" / "2025 ·
+     * Anime Series" line under the collection cards (round 2: the REAL type
+     * word, never the server's "Feature length" placeholder; null on
+     * payloads that never built it — every other screen keeps rendering
+     * [meta]).
      */
     val tagMeta: String? = null,
     /** Navigation identity: the detail route type ("movie" | "series" | "anime"). */

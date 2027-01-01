@@ -6,8 +6,11 @@ import com.mavero.app.data.cache.CatalogCache
 import com.mavero.app.data.network.MaveroApi
 import com.mavero.app.data.network.dto.ApiErrorDto
 import com.mavero.app.data.network.dto.ContentListResponse
+import com.mavero.app.data.network.dto.ContentLogoResponse
 import com.mavero.app.data.network.dto.DiscoverBatchResponse
 import com.mavero.app.data.network.dto.DiscoverFilterResponse
+import com.mavero.app.data.network.dto.DiscoverProviderDto
+import com.mavero.app.data.network.dto.DiscoverProvidersResponse
 import com.mavero.app.data.network.dto.EmbedDto
 import com.mavero.app.data.network.dto.MediaItemDto
 import com.mavero.app.data.network.dto.MediaListItemDto
@@ -290,12 +293,22 @@ class ContentRepository @Inject constructor(
      * batch rails (theatre / new-ott): the SAME closed-union section paged
      * through the rail endpoint (the filter endpoint has no representation
      * for these two — no invented bundle). Reuses the ContentList DTO.
+     * ROUND 2 — `provider` (a provider KEY) narrows the new-ott section to
+     * that OTT app (the rail endpoint's real param — the filter endpoint has
+     * NO provider dimension), so the same call also powers the New-on-OTT
+     * app tabs.
      */
-    suspend fun discoverRailPage(section: String, page: Int): Result<com.mavero.app.data.network.dto.ContentListResponse> = runCatching {
-        val key = "discover/rail/$section/p$page"
-        val response = timed(key) { api.discoverRail(section = section, language = "all", page = page) }
+    suspend fun discoverRailPage(
+        section: String,
+        page: Int,
+        provider: String? = null,
+    ): Result<com.mavero.app.data.network.dto.ContentListResponse> = runCatching {
+        val key = "discover/rail/$section/${provider ?: "all"}/p$page"
+        val response = timed(key) {
+            api.discoverRail(section = section, language = "all", provider = provider, page = page)
+        }
         if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
-        if (page == 1) {
+        if (page == 1 && provider == null) {
             catalogCache.put(key, response, com.mavero.app.data.network.dto.ContentListResponse.serializer(), persistToDisk = false)
         }
         response
@@ -305,11 +318,63 @@ class ContentRepository @Inject constructor(
      * POST /api/discover/vibe { phrase } — the AI Ask resolver. Never a 500
      * by contract (LLM failure → offline parser; `filter` null → nothing
      * matched). No cache layer on the app side — the phrase is the request.
+     * NOTE (ROUND 2 root cause): a TYPE-ONLY parse (e.g. the bare phrase
+     * "anime") returns ok:true with an EMPTY filter (type:"all", every list
+     * empty, understood:[]) — the endpoint's honest not-understood answer.
+     * The ViewModel must guard against it (the web does the same via
+     * discoverVibeHasSemanticDimension); querying the grid with it dumps the
+     * unfiltered popular catalog.
      */
     suspend fun vibe(phrase: String): Result<VibeResponse> = runCatching {
         val response = timed("discover/vibe") { api.discoverVibe(VibeRequestDto(phrase = phrase)) }
         if (!response.ok) error(response.error?.message ?: "Ask failed — try again.")
         response
+    }
+
+    // ------------------------------------------------------------------
+    // ROUND 2 — hero title LOGO + OTT providers.
+    // ------------------------------------------------------------------
+
+    /**
+     * In-memory logo cache (key "type:tmdb" — nulls cached too: a title
+     * without a logo must not refetch on every slide visit). Process-lifetime
+     * cache; the endpoint is CDN-cached server-side and the logo never
+     * changes, so no TTL.
+     */
+    private val logoCache = HashMap<String, String?>()
+
+    /**
+     * GET /api/content/logo?tmdb=<digits>&type=movie|tv → the transparent
+     * PNG title logo URL, or null when the title has none (the hero falls
+     * back to the styled text title). Type: "movie" for movies AND anime
+     * movies, "tv" for series and anime series (the TMDB vocabulary).
+     */
+    suspend fun contentLogo(tmdbId: String, type: String): Result<String?> = runCatching {
+        val cacheKey = "$type:$tmdbId"
+        if (logoCache.containsKey(cacheKey)) return@runCatching logoCache[cacheKey]
+        val response = api.contentLogo(tmdb = tmdbId, type = type)
+        val url = response.url?.takeIf { it.isNotBlank() }
+        logoCache[cacheKey] = url
+        url
+    }
+
+    /** In-memory provider list cache (public endpoint, stable within a session). */
+    @Volatile
+    private var providersCache: List<DiscoverProviderDto>? = null
+
+    /**
+     * GET /api/discover/providers — the India OTT provider list (the
+     * New-on-OTT rail's app tabs). Cached in memory for the process
+     * lifetime — the list is stable and the tabs render on every Discover
+     * visit.
+     */
+    suspend fun discoverProviders(): Result<List<DiscoverProviderDto>> = runCatching {
+        providersCache?.let { cached -> return@runCatching cached }
+        val response = api.discoverProviders()
+        if (!response.ok) error(response.error?.message ?: "OTT apps are unavailable.")
+        val providers = response.providers.filter { it.key.isNotBlank() }
+        providersCache = providers
+        providers
     }
 
     // ------------------------------------------------------------------
@@ -455,10 +520,16 @@ class ContentRepository @Inject constructor(
          * The REAL batch section ids the rebuilt Discover page consumes (the
          * taxonomy has no curated "theatre" collection — "Running in Theatre"
          * maps to the batch section `theatre` = TMDB now-playing, "New on
-         * OTT" to `new-ott`; the eight curated subgenre rails are collections
+         * OTT" to `new-ott`; the curated subgenre rails are collections
          * that ride /api/discover/filter?collection=<id>&rail=1).
+         *
+         * ROUND 2 (item 7) — the hero pool mixes TYPES: `popular-series`
+         * (series) and `top-rated-anime` (anime) join the batch so the
+         * carousel can mix movies + series + anime from ONE request. The
+         * two extra sections are HERO POOL ONLY — they are NOT rendered as
+         * rails (the rail list is owner-fixed).
          */
-        val DISCOVER_BATCH_SECTIONS = listOf("theatre", "new-ott")
+        val DISCOVER_BATCH_SECTIONS = listOf("theatre", "new-ott", "popular-series", "top-rated-anime")
     }
 
     /**

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -81,6 +81,24 @@ import com.mavero.app.ui.theme.TextMuted
  *    the filter sheet and the type chips push discover/filter/{params} (the
  *    multi-filter grid), animated with the same subtle push transition.
  *
+ * ROUND 2 (owner device-test fixes):
+ *  - ITEM 21 — the bottom-tab ROOT bug: after opening a detail (or player)
+ *    from Discover and switching tabs and back, the app re-opened the old
+ *    detail. CAUSE: the classic saveState/restoreState tab pattern — tapping
+ *    a tab POPPED to the start destination WITH saveState, then RESTORED
+ *    that saved stack (which included the detail) on return. FIX: tapping a
+ *    tab now POPS THAT TAB'S STACK TO ITS ROOT — navigate(route) {
+ *    popUpTo(route) { inclusive = false; saveState = false } +
+ *    launchSingleTop } — and nothing is saved/restored, so a tab tap ALWAYS
+ *    lands on the tab's root screen while back from a root behaves normally
+ *    (all five tabs use the same navigate call).
+ *  - ITEM 1 — the Discover page is FULL-BLEED: the NavHost only pads the
+ *    BOTTOM (the dock) — the Discover route's hero starts at y = 0 behind
+ *    the status bar. The other tab screens (Search/Upcoming/Library/
+ *    Settings) are wrapped in a statusBarsPadding box INSIDE the nav host
+ *    (their own code is untouched); Detail/FilterGrid/SignIn already pad
+ *    themselves and the Player is intentionally full-screen.
+ *
  * TV / D-pad notes:
  *  - dock items and every interactive element on the real screens use
  *    `clickable`/`focusable`, which makes them focusable with DPAD_CENTER
@@ -116,12 +134,13 @@ fun MaveroNavHost() {
                 DiscoverDock(
                     currentRoute = currentRoute,
                     onTabClick = { destination ->
+                        // ROUND 2 (item 21) — tapping a tab ALWAYS lands on
+                        // that tab's ROOT: pop everything above the tab root
+                        // (no saved state, nothing restored) + launchSingleTop.
+                        // Back from a root behaves normally.
                         navController.navigate(destination.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
+                            popUpTo(destination.route) { inclusive = false; saveState = false }
                             launchSingleTop = true
-                            restoreState = true
                         }
                     },
                 )
@@ -140,10 +159,18 @@ fun MaveroNavHost() {
             popEnterTransition = { EnterTransition.None },
             popExitTransition = { ExitTransition.None },
             // The player takes the whole window (edge-to-edge); every other
-            // route sits above the floating dock.
-            modifier = if (isFullScreenRoute) Modifier else Modifier.padding(innerPadding),
+            // route sits above the floating dock. ROUND 2 (item 1): only the
+            // BOTTOM inset is padded here — the Discover hero is full-bleed
+            // (behind the status bar); the other tab screens wrap themselves
+            // in a statusBarsPadding box below.
+            modifier = if (isFullScreenRoute) {
+                Modifier
+            } else {
+                Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+            },
         ) {
             composable(MaveroDestination.Discover.route) {
+                // Full-bleed on purpose — the hero starts at y = 0 (item 1).
                 DiscoverScreen(
                     onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
                     onPlayMovie = { type, tmdbId ->
@@ -160,25 +187,33 @@ fun MaveroNavHost() {
                 )
             }
             composable(MaveroDestination.Search.route) {
-                SearchScreen(
-                    onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
-                )
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    SearchScreen(
+                        onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
+                    )
+                }
             }
             composable(MaveroDestination.Upcoming.route) {
-                UpcomingScreen(
-                    onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
-                )
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    UpcomingScreen(
+                        onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
+                    )
+                }
             }
             composable(MaveroDestination.Library.route) {
-                LibraryScreen(
-                    onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
-                    onSignInClick = { navController.navigate(MaveroDestination.SignIn.route) { launchSingleTop = true } },
-                )
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    LibraryScreen(
+                        onTitleClick = { type, tmdbId -> navigateToDetail(navController, type, tmdbId) },
+                        onSignInClick = { navController.navigate(MaveroDestination.SignIn.route) { launchSingleTop = true } },
+                    )
+                }
             }
             composable(MaveroDestination.Settings.route) {
-                SettingsScreen(
-                    onSignInClick = { navController.navigate(MaveroDestination.SignIn.route) { launchSingleTop = true } },
-                )
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    SettingsScreen(
+                        onSignInClick = { navController.navigate(MaveroDestination.SignIn.route) { launchSingleTop = true } },
+                    )
+                }
             }
             composable(
                 route = MaveroDestination.DiscoverFilterGrid.route,
