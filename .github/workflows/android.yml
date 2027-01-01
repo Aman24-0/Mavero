@@ -50,7 +50,9 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon
 
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v5
+        # 2027-01-01 — v5 targets Node.js 20 (GitHub forces those actions onto
+        # Node 24 with a warning); v6 is the native node24 build.
+        uses: actions/upload-artifact@v6
         with:
           name: mavero-debug-apk
           path: apps/android/app/build/outputs/apk/debug/*.apk

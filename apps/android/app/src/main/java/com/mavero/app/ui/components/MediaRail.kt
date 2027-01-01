@@ -76,4 +76,10 @@ data class MediaCardData(
     val type: String,
     /** Navigation identity: the numeric TMDB id. */
     val tmdbId: String,
+    /**
+     * ROUND 3 (item 8) — the title's overview (the list DTO's description),
+     * for the Surprise mini-sheet's 2–3-line blurb. Null on payloads that
+     * never carried one; never rendered on the poster cards themselves.
+     */
+    val overview: String? = null,
 )

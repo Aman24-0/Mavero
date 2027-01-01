@@ -3,6 +3,9 @@ package com.mavero.app.feature.discover
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,12 +32,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +49,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +63,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -61,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mavero.app.data.content.DiscoverGridQuery
 import com.mavero.app.data.network.dto.DiscoverProviderDto
 import com.mavero.app.ui.components.MaveroChip
 import com.mavero.app.ui.components.MaveroImage
@@ -312,12 +329,24 @@ fun CollectionCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
+    // ROUND 3 (item 14) — a pressed scale state on the poster (≤120 ms).
+    val pressSource = remember { MutableInteractionSource() }
+    val pressed by pressSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = tween(120),
+        label = "card-press",
+    )
 
     Column(modifier = modifier.width(DiscoverCardWidth)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .then(
@@ -327,7 +356,7 @@ fun CollectionCard(
                         Modifier.border(1.dp, com.mavero.app.ui.theme.Outline, shape)
                     }
                 )
-                .clickable(onClick = onClick)
+                .clickable(interactionSource = pressSource, indication = null, onClick = onClick)
                 .onFocusChanged { focused = it.isFocused },
         ) {
             val poster = item.posterSmall.ifBlank { item.posterUrl }
@@ -437,7 +466,29 @@ fun DiscoverCollectionRail(
     onViewAll: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    // ROUND 3 (item 14) — a subtle one-shot fade/slide-in on the rail's
+    // first composition (≤240 ms, no jank — pure graphicsLayer, no layout
+    // animation).
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appeared = true }
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "rail-enter-alpha",
+    )
+    val enterOffset by animateFloatAsState(
+        targetValue = if (appeared) 0f else 22f,
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "rail-enter-offset",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enterAlpha
+                translationY = enterOffset
+            },
+    ) {
         DiscoverRailHeader(title = rail.title, eyebrow = rail.eyebrow, onViewAll = onViewAll)
         LazyRow(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.lg),
@@ -594,32 +645,35 @@ fun DiscoverOttRail(
     }
 }
 
-/** One OTT app tab: logo + name pill; selected = white ring + white text. */
+/** One OTT app tab — ROUND 3 (item 5): ICON ONLY, bigger (~22 dp logo on a
+ *  26 dp chip inside a 40 dp pill). Selected = the white pill, unselected =
+ *  the muted pill; the logo keeps its white chip on the muted state so
+ *  every provider logo stays legible. */
 @Composable
 private fun OttProviderTab(
     provider: DiscoverProviderDto,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .size(width = 48.dp, height = 40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color.White else MaterialTheme.colorScheme.surfaceContainer)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) Color.White else com.mavero.app.ui.theme.Outline,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(12.dp),
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clickable(onClick = onClick),
     ) {
         if (provider.logoUrl.isNotBlank()) {
             Box(
                 modifier = Modifier
-                    .size(20.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color.White.copy(alpha = 0.92f))
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (selected) Color.Transparent else Color.White.copy(alpha = 0.94f))
                     .padding(2.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -629,16 +683,13 @@ private fun OttProviderTab(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Spacer(Modifier.width(6.dp))
+        } else {
+            Text(
+                text = provider.name.take(2).uppercase(),
+                color = if (selected) Color.Black else TextMuted,
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
-        Text(
-            text = provider.name,
-            color = if (selected) Color.White else TextMuted,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(96.dp),
-        )
     }
 }
 
@@ -654,6 +705,7 @@ fun AskAiRow(
     onAsk: (String) -> Unit,
     activeFilterCount: Int,
     onOpenSheet: () -> Unit,
+    onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var phrase by remember { mutableStateOf("") }
@@ -704,13 +756,24 @@ fun AskAiRow(
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         )
         // The filter button — end of the ask row, sliders icon + count badge.
+        // ROUND 3 (item 13): a LONG-PRESS clears every active filter with a
+        // short haptic + a toast; a normal tap still opens the sheet.
+        val haptics = LocalHapticFeedback.current
+        val context = LocalContext.current
         Box(
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(14.dp))
-                .clickable(onClick = onOpenSheet),
+                .combinedClickable(
+                    onClick = onOpenSheet,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        android.widget.Toast.makeText(context, "Filters cleared", android.widget.Toast.LENGTH_SHORT).show()
+                        onClearFilters()
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -772,10 +835,61 @@ private val LANGUAGES = listOf(
     "es" to "Spanish", "tr" to "Turkish", "ta" to "Tamil", "te" to "Telugu",
 )
 
+/**
+ * ROUND 3 (item 7) — the TAGS mirror: the SAME closed list the vibe uses
+ * (DISCOVER_TAGS in apps/web/src/lib/shared/discover-taxonomy.ts — verified
+ * TMDB keyword ids). Multi-select in the sheet; the ids are what the filter
+ * endpoint's `keywords` param accepts.
+ */
+private val TAGS = listOf(
+    12339 to "Slasher", 10714 to "Serial killer", 163053 to "Found footage",
+    12565 to "Psychological thriller", 6152 to "Supernatural", 207268 to "Neo-noir",
+    10051 to "Heist", 10854 to "Time loop", 9748 to "Revenge",
+    10683 to "Coming of age", 10349 to "Survival", 161176 to "Space opera",
+    12190 to "Cyberpunk", 359337 to "Post-apocalyptic", 12377 to "Zombie",
+    3133 to "Vampire", 779 to "Martial arts", 33519 to "Courtroom",
+    13116 to "One-man army", 378 to "Prison", 7312 to "Road trip",
+    240 to "Underdog", 4379 to "Time travel", 4565 to "Dystopia",
+    470 to "Spy", 381354 to "Whodunit", 158126 to "Creature feature",
+    283085 to "Body horror", 11800 to "Mockumentary", 9706 to "Anthology",
+    237451 to "Isekai", 388864 to "Shonen", 206437 to "Shojo",
+    195668 to "Seinen", 384065 to "Mecha", 9914 to "Slice of life",
+    6075 to "Sports", 287664 to "Idol", 10873 to "School",
+    292887 to "Magical girl", 12380 to "Tournament",
+    10292 to "Gore", 344603 to "Splatter", 284439 to "Blood",
+    312898 to "Violence", 9826 to "Murder", 14546 to "Massacre",
+    13006 to "Torture", 14895 to "Cannibal", 6259 to "Psychopath",
+    1299 to "Monster", 162846 to "Ghost", 3358 to "Haunted house",
+    9712 to "Possession", 2626 to "Exorcism", 15001 to "Demon",
+    616 to "Witch", 156174 to "Occult", 10541 to "Curse",
+    12332 to "Apocalypse", 188973 to "Pandemic", 50009 to "Survival horror",
+    14903 to "Home invasion", 1930 to "Kidnapping", 6844 to "Stalker",
+    10391 to "Mafia", 10175 to "Drug cartel", 15363 to "Bank robbery",
+    10453 to "Con artist", 2708 to "Hitman", 2157 to "Hacker",
+    14544 to "Robot", 9951 to "Alien", 14909 to "Alien invasion",
+    12616 to "Dinosaur", 9715 to "Superhero",
+)
+
+/** The rating chips (item 7): 6+ / 7+ / 8+ / any. */
+private val RATING_CHOICES = listOf(6.0, 7.0, 8.0)
+
+/** The runtime chips (item 7): <90m / <120m / <150m / any. */
+private val RUNTIME_CHOICES = listOf(90, 120, 150)
+
+/** The year picker's floor (the server accepts 1900+). */
+private const val YEAR_FLOOR = 1970
+
+/** The year dropdown's list — newest first (current year + 1 down to the floor). */
+private val YEARS: List<Int> by lazy {
+    val cap = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1
+    (YEAR_FLOOR..cap).toList().reversed()
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DiscoverFilterSheet(
     sheet: DiscoverViewModel.FilterSheet,
+    providers: List<DiscoverProviderDto>,
     onUpdate: ((DiscoverViewModel.FilterSheet) -> DiscoverViewModel.FilterSheet) -> Unit,
     onApply: () -> Unit,
     onDismiss: () -> Unit,
@@ -787,7 +901,7 @@ fun DiscoverFilterSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp),
+                .heightIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             // The scrollable option column — the sheet consumes its own
@@ -805,23 +919,32 @@ fun DiscoverFilterSheet(
                     style = MaterialTheme.typography.titleMedium,
                 )
 
-                // TYPE — single select (null = All).
+                // TYPE — single select (null = All). ROUND 3 (item 6): picking
+                // Anime FORCES language = Japanese (the server's anime
+                // definition IS ja — the app state agrees now); switching away
+                // clears the forced language. A manually-set language on other
+                // types is never touched.
                 SheetLabel("Type")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    MaveroChip(label = "All", selected = sheet.type == null, onClick = { onUpdate { it.copy(type = null) } })
-                    MaveroChip(label = "Movies", selected = sheet.type == com.mavero.app.data.content.DiscoverGridQuery.TYPE_MOVIE, onClick = { onUpdate { it.copy(type = com.mavero.app.data.content.DiscoverGridQuery.TYPE_MOVIE) } })
-                    MaveroChip(label = "Shows", selected = sheet.type == com.mavero.app.data.content.DiscoverGridQuery.TYPE_TV, onClick = { onUpdate { it.copy(type = com.mavero.app.data.content.DiscoverGridQuery.TYPE_TV) } })
-                    MaveroChip(label = "Anime", selected = sheet.type == com.mavero.app.data.content.DiscoverGridQuery.TYPE_ANIME, onClick = { onUpdate { it.copy(type = com.mavero.app.data.content.DiscoverGridQuery.TYPE_ANIME) } })
+                    TypeChip("All", sheet.type == null, null, sheet, onUpdate)
+                    TypeChip("Movies", sheet.type == DiscoverGridQuery.TYPE_MOVIE, DiscoverGridQuery.TYPE_MOVIE, sheet, onUpdate)
+                    TypeChip("Shows", sheet.type == DiscoverGridQuery.TYPE_TV, DiscoverGridQuery.TYPE_TV, sheet, onUpdate)
+                    TypeChip("Anime", sheet.type == DiscoverGridQuery.TYPE_ANIME, DiscoverGridQuery.TYPE_ANIME, sheet, onUpdate)
                 }
 
                 // GENRES — multi-select, narrowed by the selected type's kind
                 // (the same discoverGenresForType rule the web sheet applies).
+                // ROUND 3 (item 4): the ANIME list is the TV-SIDE genre set
+                // (kind tv + both — the anime catalog IS TMDB TV genre 16 + ja;
+                // the TV-side genres actually match anime now, and the server
+                // puts the user genre INTO the query), not the kind==both
+                // handful that emptied anime + genre.
                 SheetLabel("Genres")
                 val visibleGenres = GENRES.filter { genre ->
                     when (sheet.type) {
-                        com.mavero.app.data.content.DiscoverGridQuery.TYPE_MOVIE -> genre.kind == "movie" || genre.kind == "both"
-                        com.mavero.app.data.content.DiscoverGridQuery.TYPE_TV -> genre.kind == "tv" || genre.kind == "both"
-                        com.mavero.app.data.content.DiscoverGridQuery.TYPE_ANIME -> genre.kind == "both"
+                        DiscoverGridQuery.TYPE_MOVIE -> genre.kind == "movie" || genre.kind == "both"
+                        DiscoverGridQuery.TYPE_TV -> genre.kind == "tv" || genre.kind == "both"
+                        DiscoverGridQuery.TYPE_ANIME -> genre.kind == "tv" || genre.kind == "both"
                         else -> true
                     }
                 }
@@ -846,24 +969,121 @@ fun DiscoverFilterSheet(
                 }
 
                 // LANGUAGE — single select from the closed 8-code list.
-                SheetLabel("Language")
+                // ROUND 3 (item 6): HIDDEN when type = anime (the language is
+                // then FORCED to Japanese — see the type chips above).
+                if (sheet.type != DiscoverGridQuery.TYPE_ANIME) {
+                    SheetLabel("Language")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+                        MaveroChip(label = "Any", selected = sheet.language == null, onClick = { onUpdate { it.copy(language = null) } })
+                        LANGUAGES.forEach { (code, label) ->
+                            MaveroChip(
+                                label = label,
+                                selected = sheet.language == code,
+                                onClick = { onUpdate { it.copy(language = code) } },
+                            )
+                        }
+                    }
+                } else {
+                    SheetLabel("Language")
+                    Text(
+                        text = "Japanese — the anime catalog is Japanese by definition.",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                // RATING — ROUND 3 (item 7): minRating chips (the server's
+                // 0-10 vote_average.gte).
+                SheetLabel("Rating")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
-                    MaveroChip(label = "Any", selected = sheet.language == null, onClick = { onUpdate { it.copy(language = null) } })
-                    LANGUAGES.forEach { (code, label) ->
+                    MaveroChip(label = "Any", selected = sheet.minRating == null, onClick = { onUpdate { it.copy(minRating = null) } })
+                    RATING_CHOICES.forEach { rating ->
+                        MaveroChip(
+                            label = "${rating.toInt()}+",
+                            selected = sheet.minRating == rating,
+                            onClick = { onUpdate { it.copy(minRating = if (it.minRating == rating) null else rating) } },
+                        )
+                    }
+                }
+
+                // RELEASE YEAR — ROUND 3 (item 7): from/to dropdown pickers
+                // (yearFrom / yearTo — the server's release-window params).
+                SheetLabel("Release year")
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    YearPicker(label = "From: ${sheet.yearFrom ?: "any"}", selected = sheet.yearFrom) { picked ->
+                        onUpdate { it.copy(yearFrom = picked) }
+                    }
+                    YearPicker(label = "To: ${sheet.yearTo ?: "any"}", selected = sheet.yearTo) { picked ->
+                        onUpdate { it.copy(yearTo = picked) }
+                    }
+                }
+
+                // RUNTIME — ROUND 3 (item 7): runtimeMax chips (movies-only
+                // server-side — the chips read as the honest ceiling).
+                SheetLabel("Runtime")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+                    MaveroChip(label = "Any", selected = sheet.runtimeMax == null, onClick = { onUpdate { it.copy(runtimeMax = null) } })
+                    RUNTIME_CHOICES.forEach { minutes ->
+                        MaveroChip(
+                            label = "<${minutes}m",
+                            selected = sheet.runtimeMax == minutes,
+                            onClick = { onUpdate { it.copy(runtimeMax = if (it.runtimeMax == minutes) null else minutes) } },
+                        )
+                    }
+                }
+
+                // TAGS — ROUND 3 (item 7): multi-select from the DISCOVER_TAGS
+                // mirror (the closed keyword vocabulary the vibe uses).
+                SheetLabel("Tags")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    TAGS.forEach { (id, label) ->
                         MaveroChip(
                             label = label,
-                            selected = sheet.language == code,
-                            onClick = { onUpdate { it.copy(language = code) } },
+                            selected = id in sheet.keywords,
+                            onClick = {
+                                onUpdate {
+                                    it.copy(keywords = if (id in it.keywords) it.keywords - id else it.keywords + id)
+                                }
+                            },
                         )
+                    }
+                }
+
+                // OTT APP — ROUND 3 (item 7): the provider filter (the SAME
+                // /api/discover/providers vocabulary the New-on-OTT tabs use;
+                // the filter endpoint now parses `provider` too).
+                if (providers.isNotEmpty()) {
+                    SheetLabel("OTT app")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        MaveroChip(label = "Any", selected = sheet.providerKey == null, onClick = { onUpdate { it.copy(providerKey = null) } })
+                        providers.forEach { provider ->
+                            MaveroChip(
+                                label = provider.name,
+                                selected = sheet.providerKey == provider.key,
+                                onClick = {
+                                    onUpdate {
+                                        it.copy(providerKey = if (it.providerKey == provider.key) null else provider.key)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
 
                 // SORT — the endpoint's real sort union.
                 SheetLabel("Sort")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
-                    MaveroChip(label = "Popularity", selected = sheet.sort == com.mavero.app.data.content.DiscoverGridQuery.SORT_POPULARITY, onClick = { onUpdate { it.copy(sort = com.mavero.app.data.content.DiscoverGridQuery.SORT_POPULARITY) } })
-                    MaveroChip(label = "Rating", selected = sheet.sort == com.mavero.app.data.content.DiscoverGridQuery.SORT_RATING, onClick = { onUpdate { it.copy(sort = com.mavero.app.data.content.DiscoverGridQuery.SORT_RATING) } })
-                    MaveroChip(label = "Newest", selected = sheet.sort == com.mavero.app.data.content.DiscoverGridQuery.SORT_NEWEST, onClick = { onUpdate { it.copy(sort = com.mavero.app.data.content.DiscoverGridQuery.SORT_NEWEST) } })
+                    MaveroChip(label = "Popularity", selected = sheet.sort == DiscoverGridQuery.SORT_POPULARITY, onClick = { onUpdate { it.copy(sort = DiscoverGridQuery.SORT_POPULARITY) } })
+                    MaveroChip(label = "Rating", selected = sheet.sort == DiscoverGridQuery.SORT_RATING, onClick = { onUpdate { it.copy(sort = DiscoverGridQuery.SORT_RATING) } })
+                    MaveroChip(label = "Newest", selected = sheet.sort == DiscoverGridQuery.SORT_NEWEST, onClick = { onUpdate { it.copy(sort = DiscoverGridQuery.SORT_NEWEST) } })
                 }
             }
 
@@ -901,6 +1121,74 @@ fun DiscoverFilterSheet(
     }
 }
 
+/** A type chip with the ROUND-3 (item 6) anime language rule baked in. */
+@Composable
+private fun TypeChip(
+    label: String,
+    selected: Boolean,
+    target: String?,
+    sheet: DiscoverViewModel.FilterSheet,
+    onUpdate: ((DiscoverViewModel.FilterSheet) -> DiscoverViewModel.FilterSheet) -> Unit,
+) {
+    MaveroChip(
+        label = label,
+        selected = selected,
+        onClick = {
+            onUpdate { current ->
+                val language = when {
+                    target == DiscoverGridQuery.TYPE_ANIME -> "ja"
+                    current.type == DiscoverGridQuery.TYPE_ANIME -> null // leaving anime clears the forced ja
+                    else -> current.language
+                }
+                current.copy(type = target, language = language)
+            }
+        },
+    )
+}
+
+/** One end of the release-year window — a chip-triggered dropdown (item 7). */
+@Composable
+private fun YearPicker(label: String, selected: Int?, onPick: (Int?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Text(
+            text = label,
+            color = if (selected != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (selected != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer)
+                .border(
+                    1.dp,
+                    if (selected != null) MaterialTheme.colorScheme.primary else com.mavero.app.ui.theme.Outline,
+                    RoundedCornerShape(10.dp),
+                )
+                .clickable { open = true }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Column(modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                DropdownMenuItem(
+                    text = { Text("Any year") },
+                    onClick = {
+                        onPick(null)
+                        open = false
+                    },
+                )
+                YEARS.forEach { year ->
+                    DropdownMenuItem(
+                        text = { Text(year.toString()) },
+                        onClick = {
+                            onPick(year)
+                            open = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SheetLabel(label: String) {
     Text(
@@ -922,6 +1210,7 @@ fun VibeRailBlock(
     onTitleClick: (MediaCardData) -> Unit,
     onViewAll: (() -> Unit)?,
     onClear: () -> Unit,
+    onSuggestion: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -976,12 +1265,30 @@ fun VibeRailBlock(
         Spacer(Modifier.height(Spacing.sm))
         when {
             vibe.loading -> SkeletonRail()
-            vibe.failed -> Text(
-                text = "Couldn't read that — try a genre or a vibe like “cozy anime nights”.",
-                color = TextMuted,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-            )
+            vibe.failed -> {
+                // ROUND 3 (item 2) — a not-understood parse shows ONLY the
+                // note + the suggestion chips. The understood row above is
+                // guaranteed empty here (the VM clears the tokens), so the
+                // contradictory "Understood: …" + "Couldn't read that" pair
+                // can never print together again.
+                Column(modifier = Modifier.padding(horizontal = Spacing.lg)) {
+                    Text(
+                        text = "Couldn't read that — try a genre or a vibe like “cozy anime nights”.",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        items(VIBE_SUGGESTIONS) { suggestion ->
+                            MaveroChip(
+                                label = suggestion,
+                                selected = false,
+                                onClick = { onSuggestion(suggestion) },
+                            )
+                        }
+                    }
+                }
+            }
             vibe.cards.isEmpty() -> Text(
                 text = "Nothing matched that mood.",
                 color = TextMuted,
@@ -1005,16 +1312,31 @@ fun VibeRailBlock(
     }
 }
 
+/** ROUND 3 (item 2) — the suggestion chips of the not-understood note (the
+ *  web's DiscoverVibeBox EXAMPLES, mirrored). Shared with the explore
+ *  grid's ask note (DiscoverFilterGridScreen). */
+internal val VIBE_SUGGESTIONS = listOf(
+    "dark thriller under 2 hours",
+    "feel-good 90s comedy",
+    "anime with a great villain",
+    "slow-burn horror",
+    "heist, but funny",
+)
+
 // ----------------------------------------------------------------------
-// ROUND 2 (item 20) — the SURPRISE mini sheet: the pick is PRESENTED
-// (poster · title · meta · Play / Details / Another one), NEVER
-// auto-navigated — the exact behaviour of the web app's surprise sheet.
+// ROUND 2 (item 20) + ROUND 3 (item 8) — the SURPRISE mini sheet: the pick
+// is PRESENTED (poster · title · meta line · 2–3-line overview · Play /
+// Details / Another one — the three buttons EQUAL width/height/radius),
+// NEVER auto-navigated — the exact behaviour of the web app's surprise
+// sheet.
 // ----------------------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SurpriseSheet(
     pick: MediaCardData,
+    /** The REAL runtime from the cached detail payload ("2h 34m"), if loaded. */
+    runtime: String?,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
     onAnotherOne: () -> Unit,
@@ -1057,11 +1379,6 @@ fun SurpriseSheet(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = pick.tagMeta?.substringAfterLast("·")?.trim().takeIf { !it.isNullOrBlank() } ?: "Movie",
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
                         text = pick.title,
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium,
@@ -1069,119 +1386,158 @@ fun SurpriseSheet(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (pick.meta?.contains("·") == true) {
+                    // The meta line (item 8): year · type · ★ rating · runtime.
+                    val year = pick.tagMeta?.substringBefore("·")?.trim().orEmpty()
+                    val typeWord = pick.tagMeta?.substringAfterLast("·")?.trim().orEmpty()
+                    val rating = pick.meta?.substringAfterLast("·")?.trim().orEmpty()
+                    val metaLine = listOfNotNull(
+                        year.takeIf { it.isNotBlank() && it.any(Char::isDigit) },
+                        typeWord.takeIf { it.isNotBlank() },
+                        rating.takeIf { it.isNotBlank() && it.any(Char::isDigit) }?.let { "★ $it" },
+                        runtime?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    if (metaLine.isNotBlank()) {
                         Text(
-                            text = "★ ${pick.meta.substringAfterLast("·").trim()}",
+                            text = metaLine,
                             color = Color.White,
                             style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // The overview (item 8) — 2–3 lines, ellipsised.
+                    pick.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                        Text(
+                            text = overview,
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(onClick = onPlay)
-                        .padding(horizontal = 20.dp, vertical = 11.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PlayArrow,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "Play",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Text(
-                    text = "Full details",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onDetails)
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
+            // The three buttons — EQUAL width (weight 1f each), EQUAL height
+            // (44 dp) and the SAME corner radius (item 8).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                SurpriseSheetButton(
+                    label = "Play",
+                    icon = Icons.Outlined.PlayArrow,
+                    filled = true,
+                    onClick = onPlay,
+                    modifier = Modifier.weight(1f),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onAnotherOne)
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Shuffle,
-                        contentDescription = null,
-                        tint = TextMuted,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "Another one",
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                SurpriseSheetButton(
+                    label = "Details",
+                    icon = Icons.Outlined.Info,
+                    filled = false,
+                    onClick = onDetails,
+                    modifier = Modifier.weight(1f),
+                )
+                SurpriseSheetButton(
+                    label = "Another one",
+                    icon = Icons.Outlined.Shuffle,
+                    filled = false,
+                    onClick = onAnotherOne,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
+/** The surprise sheet's equal button (item 8): fixed height, same radius. */
+@Composable
+private fun SurpriseSheetButton(
+    label: String,
+    icon: ImageVector,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (filled) {
+                    Modifier.background(MaterialTheme.colorScheme.primary)
+                } else {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, com.mavero.app.ui.theme.Outline, RoundedCornerShape(12.dp))
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (filled) MaterialTheme.colorScheme.onPrimary else Color.White,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            color = if (filled) MaterialTheme.colorScheme.onPrimary else Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
 // ----------------------------------------------------------------------
-// Floating actions (spec §6) — Surprise me (bottom-left) + scroll-to-top
-// (bottom-right, visible after scrolling). ROUND 2 (item 19): the
-// scroll-to-top button draws a REAL outer ring (1.5 dp, clearly visible).
+// Floating actions (spec §6) — ROUND 3 (item 12): the Surprise me button
+// is an ICON-ONLY FAB (the dice, same 46 dp height as the scroll-to-top)
+// at the bottom-left. ROUND 3 (item 10): the scroll-to-top's outer ring is
+// the SCROLL PROGRESS — it grows with scroll depth (full ring at the
+// bottom, empty at the top) and animates smoothly.
 // ----------------------------------------------------------------------
 
 @Composable
 fun DiscoverFloatingActions(
     showScrollTop: Boolean,
+    /** 0 = top, 1 = bottom — the scroll-progress ring's fill (item 10). */
+    scrollProgress: Float,
     onSurpriseMe: () -> Unit,
     onScrollTop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        Row(
+        // ROUND 3 (item 12) — the icon-only dice FAB (bottom-left), the same
+        // 46 dp circle as the scroll-to-top button.
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md)
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+                .clickable(onClick = onSurpriseMe),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable(onClick = onSurpriseMe)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Shuffle,
-                    contentDescription = null,
-                    tint = Color.Black,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Surprise me",
-                    color = Color.Black,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
+            Icon(
+                imageVector = Icons.Outlined.Casino,
+                contentDescription = "Surprise me",
+                tint = Color.Black,
+                modifier = Modifier.size(22.dp),
+            )
         }
         if (showScrollTop) {
-            // A visible OUTER RING (item 19): 1.5 dp white-ish circle around
-            // the round glass button, arrow inside — the mockup's look.
+            // The ring (item 10) — a Canvas arc that fills with scroll depth
+            // over a faint full-circle track, animated smoothly (200 ms).
+            val animatedProgress by animateFloatAsState(
+                targetValue = scrollProgress.coerceIn(0f, 1f),
+                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                label = "scroll-ring",
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -1189,10 +1545,38 @@ fun DiscoverFloatingActions(
                     .size(46.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.58f))
-                    .border(1.5.dp, Color.White.copy(alpha = 0.62f), CircleShape)
                     .clickable(onClick = onScrollTop),
                 contentAlignment = Alignment.Center,
             ) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 3.dp.toPx()
+                    val inset = stroke / 2
+                    val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                    val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+                    // The faint track ring (the old static border, now the
+                    // progress background).
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.18f),
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    )
+                    // The progress arc — grows with scroll depth.
+                    if (animatedProgress > 0.01f) {
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.92f),
+                            startAngle = -90f,
+                            sweepAngle = 360f * animatedProgress,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                        )
+                    }
+                }
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowUp,
                     contentDescription = "Back to top",

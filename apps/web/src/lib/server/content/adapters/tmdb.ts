@@ -638,6 +638,12 @@ export type TmdbDiscoverLegFilters = {
   /** Pre-validated TMDB with_genres value (pipe = OR, comma = AND).
    *  Ignored (forced to 16) for the anime definition leg. */
   withGenres?: string;
+  /** ITEM 4 (owner audit) — anime-leg genre override: when set with
+   *  `anime: true`, the leg's with_genres becomes this value instead of
+   *  the bare 16 (e.g. "16,80" = Animation AND Crime — the per-user-genre
+   *  anime legs the filter endpoint composes). MUST start with 16 (the
+   *  established anime definition) — the caller composes "16,<id>". */
+  animeWithGenres?: string;
   /** Pre-validated without_genres value. */
   withoutGenres?: string;
   /** Pre-validated pipe-joined keyword ids (OR). */
@@ -645,6 +651,11 @@ export type TmdbDiscoverLegFilters = {
   /** Pre-validated without_keywords value (the tags row's exclude
    *  state — TMDB supports without_keywords on both discover ends). */
   withoutKeywords?: string;
+  /** ITEM 7 (owner audit) — the India OTT provider filter: the RESOLVED
+   *  TMDB provider id (resolveProviderIdByKey) as a string. When set, the
+   *  leg carries with_watch_providers + watch_region IN + flatrate — the
+   *  EXACT mechanism the rail endpoint's provider dimension uses. */
+  withWatchProviders?: string;
   /** Original-language code. Ignored (forced to ja) for anime. */
   withOriginalLanguage?: string;
   yearFrom?: number;
@@ -693,9 +704,9 @@ export async function getTmdbDiscoverLeg(filters: TmdbDiscoverLegFilters): Promi
   // Newest must not surface future-dated rows (the established
   // getTmdbCollection contract for the Newest sort).
   const today = new Date().toISOString().slice(0, 10);
-  const withGenres = isAnimeLeg ? 16 : filters.withGenres;
+  const withGenres = isAnimeLeg ? filters.animeWithGenres ?? '16' : filters.withGenres;
   const withOriginalLanguage = isAnimeLeg ? 'ja' : filters.withOriginalLanguage;
-  const key = `tmdb:discover-leg:${isAnimeLeg ? 'anime' : type}:${filters.page}:${withGenres ?? ''}:${filters.withoutGenres ?? ''}:${filters.withKeywords ?? ''}:${filters.withoutKeywords ?? ''}:${withOriginalLanguage ?? ''}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${voteCountGte ?? ''}:${filters.maxVotes ?? ''}:${type === 'movie' ? filters.runtimeMax ?? '' : ''}:${filters.sort}:${adultExclusion ?? 'no-adult'}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  const key = `tmdb:discover-leg:${isAnimeLeg ? 'anime' : type}:${filters.page}:${withGenres ?? ''}:${filters.withoutGenres ?? ''}:${filters.withKeywords ?? ''}:${filters.withoutKeywords ?? ''}:${withOriginalLanguage ?? ''}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${voteCountGte ?? ''}:${filters.maxVotes ?? ''}:${type === 'movie' ? filters.runtimeMax ?? '' : ''}:${filters.sort}:${filters.withWatchProviders ?? ''}:${adultExclusion ?? 'no-adult'}:${ANIME_EXCLUSION_POLICY_KEY}`;
   const { value, stale } = await getOrSet(key, listPolicy, async () => {
     const path = type === 'movie' ? '/discover/movie' : '/discover/tv';
     const params: Record<string, string | number | boolean | undefined> = {
@@ -726,6 +737,16 @@ export async function getTmdbDiscoverLeg(filters: TmdbDiscoverLegFilters): Promi
         ? (type === 'movie' ? { 'release_date.lte': today } : { 'first_air_date.lte': today })
         : {}),
       ...(networkExclusion ? { without_networks: networkExclusion } : {}),
+      // ITEM 7 — the provider filter rides the SAME params the rail
+      // endpoint's provider dimension uses (with_watch_providers + the
+      // IN region + flatrate monetization, both discover ends).
+      ...(filters.withWatchProviders
+        ? {
+            'with_watch_providers': filters.withWatchProviders,
+            watch_region: 'IN',
+            with_watch_monetization_types: 'flatrate'
+          }
+        : {}),
       ...(providerExclusion ? { 'without_watch_providers': providerExclusion, watch_region: 'IN' } : {})
     };
     const result = await tmdbRequest<TmdbList<TmdbMedia>>(path, params);

@@ -220,6 +220,10 @@ interface MaveroApi {
         @Query("collection") collection: String? = null,
         @Query("mood") mood: String? = null,
         @Query("rail") rail: Int? = null,
+        /** ROUND 3 (item 7) — the India OTT app filter (a provider KEY from
+         *  /api/discover/providers; the server resolves it to the TMDB
+         *  with_watch_providers id on every leg). */
+        @Query("provider") provider: String? = null,
         @Query("page") page: Int = 1,
     ): DiscoverFilterResponse
 

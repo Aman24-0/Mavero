@@ -71,7 +71,11 @@ export type DiscoverVibeResponse = {
   source: DiscoverVibeSource;
 };
 
-const CACHE_KEY_PREFIX = 'mavero:discover:vibe:v2:'; // v2: the semantic vibe rewrite — old v1 answers are never served
+// v3 (2027-01-01, owner audit): the prompt gained the TV genre-id rule (a
+// type:"tv" parse may only carry TV-side genre ids; movie-only concepts go
+// into keywordNames). The bump keeps the fixed prompt from being defeated by
+// cached v2 answers (Upstash serves them for up to 30 days).
+const CACHE_KEY_PREFIX = 'mavero:discover:vibe:v3:';
 const CACHE_TTL_FULL_SECONDS = 60 * 60 * 24 * 30; // ~30 days
 const CACHE_TTL_EMPTY_SECONDS = 60 * 60 * 24; // a day — taxonomy growth can rescue an empty parse
 const LLM_TIMEOUT_MS = 8_000;
@@ -157,11 +161,15 @@ const SYSTEM_PROMPT = (() => {
     '- If the request matches NOTHING except the type word (just "movies" / "tv shows" / "anime" with no genre, mood, keyword, year, rating, runtime or language intent), leave every dimension empty — the app shows an honest "couldn\'t read that" note instead of listing 20,000 titles.',
     '- Understand common Hinglish/Hindi words: khoon / khoon kharaba / khoon kharabe = blood & gore; darawani / darawna = scary (Horror 27); maar dhaad = violence & action; hasi = comedy (35); pyar / pyaar = romance (10749); purani = old/classic (yearTo 1999); nayi = new (yearFrom = current year minus 1).',
     '- "bloody gore movies" → type "movie", genres [27, 53], keywords [10292, 344603, 284439] (the gore/splatter/blood tag ids), understood ["Horror", "Thriller", "Gore", "Splatter"].',
+    '- "history brutal bloody series" (TV example) → type "tv", genres [] (History 36 is MOVIE-ONLY — never send it for TV), keywordNames ["history", "brutal", "massacre"], understood ["Shows", "History", "Brutal"].',
+    '- "cozy anime nights" → type "anime", mood "cozy-anime" is NOT a mood id — use the slice-of-life keyword 9914 + understood ["Anime", "Slice of life"].',
+    '- "funny hindi comedy" → type "movie", genres [35], language "hi", understood ["Comedy", "Hindi"].',
     '- "khoon kharabe type ki movie" (Hinglish: blood/gore) → the SAME mapping: genres [27, 53] + the gore/splatter/blood keyword ids.',
     '- "feel good family movie" → genres [35, 10751]. "scary movie for a date" → genres [27, 10749]. "feel good" alone → ONLY the matching mood preset.',
     '- If the request is a genre/mood only ("horror movie") use the genre ids; if it is a specific subgenre ("slasher", "found footage", "body horror") use the tag ids; a subgenre matching a collection exactly ("heist") → ONLY that collection id.',
     '- Negative phrases ("not comedy", "no horror", "without romance") go to excludeGenres; "not slasher" goes to excludeKeywords.',
     '- "anime" → type "anime" (do NOT add genre 16; the catalog adds the anime definition itself).',
+    '- TV GENRE IDS (owner audit, CRITICAL): when type is "tv" (or the phrase is a series/shows request), ONLY TV-side genre ids may go into genres: 16 Animation, 35 Comedy, 80 Crime, 99 Documentary, 18 Drama, 10751 Family, 9648 Mystery, 10759 Action & Adventure, 10762 Kids, 10763 News, 10764 Reality, 10765 Sci-Fi & Fantasy, 10766 Soap, 10767 Talk, 10768 War & Politics, 37 Western. The MOVIE-ONLY ids (27 Horror, 53 Thriller, 36 History, 14 Fantasy, 12 Adventure, 28 Action, 878 Sci-Fi, 10749 Romance, 10752 War, 10402 Music) DO NOT EXIST on the TV discover endpoint — the server silently DROPS unknown ids, so "history brutal bloody series" with genres [36] loses everything and the viewer sees "couldn\'t read that". For a TV concept with no TV genre id (horror, thriller, slasher, gore, history, …) put the concept into keywordNames instead (e.g. "history", "brutal", "gore", "serial killer", "war").',
     '- Moods are preset ids: for a pure mood request ("chilling", "feel good") set ONLY mood and leave every other field empty/null.',
     '- Collections are preset ids for subgenre requests that match one exactly ("heist" → heist-central) — set ONLY collection in that case.',
     '- runtimeMax is minutes ("under 2 hours" → 120). yearFrom/yearTo are integers ("90s" → 1990/1999; "new" → the current year minus 1 for yearFrom).',

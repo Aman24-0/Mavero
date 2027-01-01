@@ -7,6 +7,7 @@ import com.mavero.app.data.content.DiscoverGridQuery
 import com.mavero.app.data.network.dto.DiscoverBatchResponse
 import com.mavero.app.data.network.dto.DiscoverProviderDto
 import com.mavero.app.data.network.dto.MediaListItemDto
+import com.mavero.app.data.network.dto.VibeResponse
 import com.mavero.app.data.progress.ProgressRepository
 import com.mavero.app.ui.components.MediaCardData
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -161,23 +162,53 @@ class DiscoverViewModel @Inject constructor(
     /**
      * The filter sheet's pending selection (pre-filled from the last applied
      * filter, so reopening the sheet shows what is active).
+     *
+     * ROUND 3 (item 7) — the sheet carries the FULL server contract: rating,
+     * year window, runtime ceiling, tags (keywords) and the OTT app. Item 6:
+     * type=anime FORCES language="ja" (the sheet hides the language section
+     * then — the app state and the server's forced-ja anime definition
+     * agree); switching away from anime clears it.
      */
     data class FilterSheet(
         /** null = All. */
         val type: String? = null,
         val genres: Set<Int> = emptySet(),
         val language: String? = null,
+        /** 0–10 — null = any (the sheet offers 6+ / 7+ / 8+). */
+        val minRating: Double? = null,
+        val yearFrom: Int? = null,
+        val yearTo: Int? = null,
+        /** 30–300 min ceiling (movies-only server-side — honest chips). */
+        val runtimeMax: Int? = null,
+        /** Verified TMDB keyword ids (DISCOVER_TAGS mirror). */
+        val keywords: Set<Int> = emptySet(),
+        /** The OTT app filter (a provider KEY from /api/discover/providers). */
+        val providerKey: String? = null,
         val sort: String = DiscoverGridQuery.SORT_POPULARITY,
     ) {
         /** The active-filter count the filter button's badge shows. */
         val activeCount: Int
             get() = (if (type != null) 1 else 0) + genres.size + (if (language != null) 1 else 0) +
+                (if (minRating != null) 1 else 0) +
+                (if (yearFrom != null || yearTo != null) 1 else 0) +
+                (if (runtimeMax != null) 1 else 0) +
+                keywords.size + (if (providerKey != null) 1 else 0) +
                 (if (sort != DiscoverGridQuery.SORT_POPULARITY) 1 else 0)
 
         /** The grid query Apply produces (null when nothing is set). */
         fun toQuery(): DiscoverGridQuery? =
-            DiscoverGridQuery(type = type, genres = genres.toList(), language = language, sort = sort)
-                .takeIf { it.isNotEmpty }
+            DiscoverGridQuery(
+                type = type,
+                genres = genres.toList(),
+                language = language,
+                minRating = minRating,
+                yearFrom = yearFrom,
+                yearTo = yearTo,
+                runtimeMax = runtimeMax,
+                keywords = keywords.toList(),
+                provider = providerKey,
+                sort = sort,
+            ).takeIf { it.isNotEmpty }
     }
 
     private val _state = MutableStateFlow<DiscoverState>(DiscoverState.Loading)
@@ -530,8 +561,19 @@ class DiscoverViewModel @Inject constructor(
     /** The query the sheet's Apply opens (null when nothing is selected). */
     fun applySheet(): DiscoverGridQuery? = _sheet.value.toQuery()
 
+    /**
+     * ROUND 3 (item 13) — long-press on the filter button: EVERY active
+     * filter dimension (type, genres, language, rating, year, runtime,
+     * keywords, OTT app) resets. The sheet's prefill goes with it.
+     */
+    fun clearFilters() {
+        _sheet.value = FilterSheet()
+    }
+
     // ------------------------------------------------------------------
     // AI Ask (vibe) — ROUND 2: the EXACT web semantics (item 16/22).
+    // ROUND 3 (item 2): when the parse is NOT understood the "Understood"
+    // labels are NEVER shown — the note + the suggestion chips only.
     // ------------------------------------------------------------------
 
     /**
@@ -556,6 +598,12 @@ class DiscoverViewModel @Inject constructor(
      * narrowed catalog in this app (verified live: it returns Spirited Away,
      * Demon Slayer, …) — unlike bare "movies"/"shows", which would dump the
      * whole catalog. Bare movie/shows phrases STAY not-understood.
+     *
+     * ROUND 3 (item 2, the contradictory UI): a not-understood parse no
+     * longer keeps the server's `understood` labels — the sheet used to
+     * print "Understood: Shows · Horror · Thriller…" AND "Couldn't read
+     * that" together. The shared [vibeToQuery] helper now drives BOTH the
+     * Discover rail and the explore grid (item 9).
      */
     fun askAi(phraseRaw: String) {
         val phrase = phraseRaw.trim()
@@ -564,62 +612,20 @@ class DiscoverViewModel @Inject constructor(
         _state.value = current.copy(vibe = VibeState(phrase = phrase, loading = true))
         viewModelScope.launch {
             val vibe = contentRepository.vibe(phrase).getOrNull()
-            val filter = vibe?.filter
-            val tokens = vibe?.understood.orEmpty().map { t -> t.label }
-
-            // The web's semantic check — type alone does NOT count (OWNER
-            // FEEDBACK 2e on the web: a type-only parse would render the
-            // 20,000-title catalog dump).
-            val semantic = filter != null && (
-                filter.genreIds.isNotEmpty() ||
-                    filter.excludeGenreIds.isNotEmpty() ||
-                    filter.keywordIds.isNotEmpty() ||
-                    filter.excludeKeywordIds.isNotEmpty() ||
-                    filter.yearFrom != null ||
-                    filter.yearTo != null ||
-                    filter.minRating != null ||
-                    filter.minVotes != null ||
-                    filter.maxVotes != null ||
-                    filter.runtimeMax != null ||
-                    filter.language != null
-                )
-
-            val query: DiscoverGridQuery? = when {
-                vibe == null || filter == null -> null // request failed
-                tokens.isEmpty() || !semantic -> {
-                    if (ANIME_PHRASE.containsMatchIn(phrase)) {
-                        // The documented anime pass (see the KDoc above).
-                        DiscoverGridQuery(type = DiscoverGridQuery.TYPE_ANIME)
-                    } else {
-                        null // genuinely not understood — the honest note
-                    }
-                }
-                else -> DiscoverGridQuery(
-                    type = filter.type.takeIf { it != DiscoverGridQuery.TYPE_ALL },
-                    genres = filter.genreIds,
-                    excludeGenres = filter.excludeGenreIds,
-                    keywords = filter.keywordIds,
-                    excludeKeywords = filter.excludeKeywordIds,
-                    yearFrom = filter.yearFrom,
-                    yearTo = filter.yearTo,
-                    minRating = filter.minRating,
-                    minVotes = filter.minVotes,
-                    maxVotes = filter.maxVotes,
-                    runtimeMax = filter.runtimeMax,
-                    language = filter.language,
-                    sort = filter.sort,
-                )
-            }
+            val query = vibeToQuery(vibe, phrase)
 
             if (query == null) {
+                // Not understood — ONLY the note + the suggestion chips (no
+                // understood labels, no grid call).
                 (_state.value as? DiscoverState.Loaded)?.let {
                     _state.value = it.copy(
-                        vibe = VibeState(phrase = phrase, tokens = tokens, failed = true),
+                        vibe = VibeState(phrase = phrase, tokens = emptyList(), failed = true),
                     )
                 }
                 return@launch
             }
 
+            val tokens = vibe?.understood.orEmpty().map { t -> t.label }
             val result = contentRepository.discoverGrid(query).getOrNull()
             (_state.value as? DiscoverState.Loaded)?.let {
                 _state.value = it.copy(
@@ -638,6 +644,31 @@ class DiscoverViewModel @Inject constructor(
     /** Honest token label for the app-side anime pass. */
     private fun tokensFor(query: DiscoverGridQuery): List<String> =
         query.type?.let { listOf(DiscoverGridQuery.typeLabel(it)) } ?: emptyList()
+
+    // ------------------------------------------------------------------
+    // ROUND 3 (item 8) — the surprise mini-sheet's REAL runtime: the list
+    // payload's runtime is the server's placeholder, so the sheet fetches
+    // the cached detail (the SAME call the hero extras use) once per pick.
+    // ------------------------------------------------------------------
+
+    /** Per-pick real runtimes (keyed by the card id); blank = known-none. */
+    private val _surpriseRuntime = MutableStateFlow<Map<String, String>>(emptyMap())
+    val surpriseRuntime: StateFlow<Map<String, String>> = _surpriseRuntime.asStateFlow()
+
+    private val surpriseRuntimeCache = HashMap<String, String>()
+
+    /** Loads (and caches) the pick's real runtime from the detail payload. */
+    fun loadSurpriseRuntime(pick: MediaCardData) {
+        if (surpriseRuntimeCache.containsKey(pick.id)) return
+        viewModelScope.launch {
+            val runtime = contentRepository.content(pick.type, pick.id).getOrNull()
+                ?.runtime?.realRuntimeOrNull().orEmpty()
+            surpriseRuntimeCache[pick.id] = runtime
+            if (runtime.isNotBlank()) {
+                _surpriseRuntime.value = _surpriseRuntime.value + (pick.id to runtime)
+            }
+        }
+    }
 
     /** Removes the vibe block. */
     fun clearVibe() {
@@ -680,9 +711,6 @@ class DiscoverViewModel @Inject constructor(
 
         /** The AI Ask rail shows at most 15 cards (item 16: at least 12-15). */
         const val VIBE_RAIL_MAX = 15
-
-        /** A bare anime phrase — the one documented type-only pass (item 22). */
-        private val ANIME_PHRASE = Regex("\\banime\\b", RegexOption.IGNORE_CASE)
 
         /**
          * The 11 curated collection rails in the owner's EXACT order — every
@@ -789,6 +817,9 @@ fun MediaListItemDto.toCard(): MediaCardData = MediaCardData(
     ).joinToString("  ·  "),
     type = type,
     tmdbId = tmdbId,
+    // ROUND 3 (item 8) — the surprise mini-sheet's blurb, free from the
+    // list payload (no extra request).
+    overview = description.takeIf { it.isNotBlank() },
 )
 
 /** The card's type word (item 14): Movie / Series / Anime Movie / Anime Series. */
@@ -797,4 +828,67 @@ fun MediaListItemDto.typeWord(): String = when {
     isAnime == true -> "Anime Series"
     type == "series" -> "Series"
     else -> "Movie"
+}
+
+// ----------------------------------------------------------------------
+// ROUND 3 — the SHARED vibe→query conversion, the web's honest guard in
+// ONE place: the Discover rail (DiscoverViewModel.askAi) AND the explore
+// grid (DiscoverFilterGridViewModel.askAi, item 9) never drift apart.
+// ----------------------------------------------------------------------
+
+/** A bare anime phrase — the one documented type-only pass (item 22). */
+private val VIBE_ANIME_PHRASE = Regex("\\banime\\b", RegexOption.IGNORE_CASE)
+
+/**
+ * The vibe response → the grid query, or null = NOT understood (the note +
+ * the suggestion chips, never a grid call).
+ *
+ * The web's semantic check ([discoverVibeHasSemanticDimension] parity): a
+ * TYPE-ONLY parse does NOT count — querying the grid with it dumps the
+ * unfiltered popular catalog (the "anime returned Doomsday" bug).
+ */
+internal fun vibeToQuery(vibe: VibeResponse?, phrase: String): DiscoverGridQuery? {
+    val filter = vibe?.filter
+    val tokens = vibe?.understood.orEmpty().map { t -> t.label }
+    val semantic = filter != null && (
+        filter.genreIds.isNotEmpty() ||
+            filter.excludeGenreIds.isNotEmpty() ||
+            filter.keywordIds.isNotEmpty() ||
+            filter.excludeKeywordIds.isNotEmpty() ||
+            filter.yearFrom != null ||
+            filter.yearTo != null ||
+            filter.minRating != null ||
+            filter.minVotes != null ||
+            filter.maxVotes != null ||
+            filter.runtimeMax != null ||
+            filter.language != null
+        )
+    return when {
+        vibe == null || filter == null -> null // request failed
+        tokens.isEmpty() || !semantic -> {
+            if (VIBE_ANIME_PHRASE.containsMatchIn(phrase)) {
+                // The documented anime pass: type=anime IS a real narrowed
+                // catalog in this app (the owner explicitly wants "anime"
+                // to return anime titles).
+                DiscoverGridQuery(type = DiscoverGridQuery.TYPE_ANIME)
+            } else {
+                null // genuinely not understood — the honest note
+            }
+        }
+        else -> DiscoverGridQuery(
+            type = filter.type.takeIf { it != DiscoverGridQuery.TYPE_ALL },
+            genres = filter.genreIds,
+            excludeGenres = filter.excludeGenreIds,
+            keywords = filter.keywordIds,
+            excludeKeywords = filter.excludeKeywordIds,
+            yearFrom = filter.yearFrom,
+            yearTo = filter.yearTo,
+            minRating = filter.minRating,
+            minVotes = filter.minVotes,
+            maxVotes = filter.maxVotes,
+            runtimeMax = filter.runtimeMax,
+            language = filter.language,
+            sort = filter.sort,
+        )
+    }
 }

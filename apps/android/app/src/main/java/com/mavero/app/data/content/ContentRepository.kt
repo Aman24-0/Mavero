@@ -270,6 +270,7 @@ class ContentRepository @Inject constructor(
                 sort = query.sort.takeIf { it != DiscoverGridQuery.SORT_POPULARITY },
                 collection = query.collection,
                 mood = query.mood,
+                provider = query.provider,
                 page = page,
             )
         }

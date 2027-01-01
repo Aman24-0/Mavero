@@ -20,6 +20,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -118,13 +124,30 @@ fun DiscoverHeroCarousel(
             state = pagerState,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
-            HeroSlideContent(
-                slide = hero[page],
-                heroHeight = heroHeight,
-                extras = heroExtras[hero[page].dto.id],
-                onPlay = { onPlay(hero[page]) },
-                onDetails = { onDetails(hero[page]) },
-            )
+            // ROUND 3 (item 14) — the card-swap feel: each slide scales from
+            // 0.94 → 1, fades in and rotates slightly as it settles into
+            // place (graphicsLayer per page offset — pure draw-phase work,
+            // 60 fps, no layout reads).
+            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+            val normalized = pageOffset.coerceIn(-1f, 1f)
+            val absOffset = kotlin.math.abs(normalized)
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    alpha = 1f - (absOffset * 0.45f)
+                    val scale = 1f - (absOffset * 0.06f)
+                    scaleX = scale
+                    scaleY = scale
+                    rotationZ = normalized * -1.6f
+                },
+            ) {
+                HeroSlideContent(
+                    slide = hero[page],
+                    heroHeight = heroHeight,
+                    extras = heroExtras[hero[page].dto.id],
+                    onPlay = { onPlay(hero[page]) },
+                    onDetails = { onDetails(hero[page]) },
+                )
+            }
         }
 
         // Dots BELOW the hero image (item 5) — page area, centred, tappable.
@@ -182,7 +205,8 @@ private fun HeroSlideContent(
         )
 
         // Bottom-aligned block — logo/title · ONE meta line · chip + rating ·
-        // buttons (item 3). Everything CENTRED: the calm premium composition.
+        // buttons (item 3: icon + label). Everything CENTRED: the calm
+        // premium composition.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -259,10 +283,27 @@ private fun HeroSlideContent(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HeroPillButton(label = "Play", filled = true, onClick = onPlay)
-                HeroPillButton(label = "See More", filled = false, onClick = onDetails)
+                HeroPillButton(label = "Play", filled = true, icon = Icons.Outlined.PlayArrow, onClick = onPlay)
+                HeroPillButton(label = "See More", filled = false, icon = Icons.Outlined.Info, onClick = onDetails)
             }
         }
+
+        // ROUND 3 (item 11) — the hero's bottom edge BLENDS into the app
+        // background: a ~64 dp vertical gradient (transparent → #050708)
+        // over the slide's bottom edge, so the hard poster line is gone and
+        // the ambient wash below continues seamlessly. The dots live BELOW
+        // the hero in the page area and stay clear of this fade.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, com.mavero.app.ui.theme.Background),
+                    ),
+                ),
+        )
     }
 }
 
@@ -297,14 +338,14 @@ private fun HeroDots(count: Int, current: Int, onDotClick: (Int) -> Unit) {
     }
 }
 
-/** Play (white pill) / See More (glass pill) — INSIDE the slide, at its bottom. */
+/** Play (white pill) / See More (glass pill) — INSIDE the slide, at its
+ *  bottom. ROUND 3 (item 3): an ICON beside the label — same pill size,
+ *  same shape, icon + text aligned; the Play pill gets the play triangle,
+ *  See More the info glyph. */
 @Composable
-private fun HeroPillButton(label: String, filled: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = if (filled) MaterialTheme.colorScheme.onPrimary else Color.White,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
+private fun HeroPillButton(label: String, filled: Boolean, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(if (filled) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f))
@@ -316,8 +357,22 @@ private fun HeroPillButton(label: String, filled: Boolean, onClick: () -> Unit) 
                 }
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-    )
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (filled) MaterialTheme.colorScheme.onPrimary else Color.White,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = if (filled) MaterialTheme.colorScheme.onPrimary else Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
 }
 
 /**

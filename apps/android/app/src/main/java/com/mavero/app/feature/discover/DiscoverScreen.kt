@@ -1,6 +1,7 @@
 package com.mavero.app.feature.discover
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,9 +9,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,11 +78,38 @@ fun DiscoverScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val heroExtras by viewModel.heroExtras.collectAsStateWithLifecycle()
+    val surpriseRuntime by viewModel.surpriseRuntime.collectAsStateWithLifecycle()
     var sheetOpen by remember { mutableStateOf(false) }
     var surprisePick by remember { mutableStateOf<MediaCardData?>(null) }
     var ambientArgb by remember { mutableStateOf<Int?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    // Item 8 — the surprise sheet fetches the pick's REAL runtime from the
+    // cached detail payload (once per pick, VM-cached).
+    LaunchedEffect(surprisePick?.id) {
+        surprisePick?.let { viewModel.loadSurpriseRuntime(it) }
+    }
+
+    // ROUND 3 (item 10) — the scroll progress the scroll-to-top ring draws:
+    // 0 = top, 1 = bottom. Fully-scrolled items + the first item's partial
+    // offset, over the not-yet-visible item count (a draw-phase derivation —
+    // no recomposition churn).
+    val scrollProgress by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            if (info.totalItemsCount <= 1 || visible.isEmpty()) {
+                0f
+            } else {
+                val first = visible.first()
+                val itemSize = first.size.coerceAtLeast(1).toFloat()
+                val scrolled = first.index + (-first.offset.toFloat() / itemSize)
+                val denominator = (info.totalItemsCount - visible.size).coerceAtLeast(1)
+                (scrolled / denominator).coerceIn(0f, 1f)
+            }
+        }
+    }
 
     // R6 — the LOCAL continue-watching rail refreshes when the screen resumes
     // (returning from the player changed the progress records).
@@ -123,6 +155,7 @@ fun DiscoverScreen(
                             onPlayEpisode = onPlayEpisode,
                             onOpenFilterGrid = onOpenFilterGrid,
                             onOpenSheet = { sheetOpen = true },
+                            onClearFilters = viewModel::clearFilters,
                             onAsk = viewModel::askAi,
                             onClearVibe = viewModel::clearVibe,
                             onSelectProvider = viewModel::selectOttProvider,
@@ -132,14 +165,29 @@ fun DiscoverScreen(
 
                         // Floating actions above the dock (spec §6) — the
                         // surprise pick opens the MINI SHEET (item 20), never
-                        // a direct navigation.
+                        // a direct navigation. ROUND 3 (item 10/12): the dice
+                        // FAB + the scroll-progress ring.
                         DiscoverFloatingActions(
                             showScrollTop = listState.firstVisibleItemIndex >= 2,
+                            scrollProgress = scrollProgress,
                             onSurpriseMe = {
                                 surprisePick = viewModel.surpriseMe()
                             },
                             onScrollTop = {
-                                scope.launch { listState.animateScrollToItem(0) }
+                                // ROUND 3 (item 14) — the scroll ANIMATES
+                                // (~450 ms ease) instead of jumping. From
+                                // within the first item it tweens the partial
+                                // offset; from deeper it animates to item 0.
+                                scope.launch {
+                                    if (listState.firstVisibleItemIndex == 0) {
+                                        listState.animateScrollBy(
+                                            -listState.firstVisibleItemScrollOffset.toFloat(),
+                                            tween(450, easing = FastOutSlowInEasing),
+                                        )
+                                    } else {
+                                        listState.animateScrollToItem(0)
+                                    }
+                                }
                             },
                         )
                     }
@@ -152,6 +200,7 @@ fun DiscoverScreen(
         if (sheetOpen) {
             DiscoverFilterSheet(
                 sheet = sheet,
+                providers = (state as? DiscoverViewModel.DiscoverState.Loaded)?.ott?.providers.orEmpty(),
                 onUpdate = viewModel::updateSheet,
                 onApply = {
                     sheetOpen = false
@@ -161,11 +210,12 @@ fun DiscoverScreen(
             )
         }
 
-        // The surprise mini sheet (item 20) — the pick is PRESENTED here;
+        // The surprise mini sheet (item 20/8) — the pick is PRESENTED here;
         // Play / Full details navigate explicitly, "Another one" re-draws.
         surprisePick?.let { pick ->
             SurpriseSheet(
                 pick = pick,
+                runtime = surpriseRuntime[pick.id],
                 onPlay = {
                     surprisePick = null
                     if (pick.type == "movie") {
@@ -201,6 +251,7 @@ private fun DiscoverLoadedBody(
     onPlayEpisode: (type: String, tmdbId: String, season: Int, episode: Int) -> Unit,
     onOpenFilterGrid: (encodedQuery: String) -> Unit,
     onOpenSheet: () -> Unit,
+    onClearFilters: () -> Unit,
     onAsk: (String) -> Unit,
     onClearVibe: () -> Unit,
     onSelectProvider: (DiscoverProviderDto?) -> Unit,
@@ -259,11 +310,14 @@ private fun DiscoverLoadedBody(
         }
 
         // 4 — the AI Ask row with the FILTER BUTTON at its end (item 9).
+        // ROUND 3 (item 13): a LONG-PRESS on the filter button clears every
+        // active filter (haptic + toast).
         item(key = "ask-row") {
             AskAiRow(
                 onAsk = onAsk,
                 activeFilterCount = sheetState.activeCount,
                 onOpenSheet = onOpenSheet,
+                onClearFilters = onClearFilters,
             )
             Spacer(Modifier.height(Spacing.md))
         }
@@ -276,6 +330,7 @@ private fun DiscoverLoadedBody(
                     onTitleClick = { onTitleClick(it.type, it.tmdbId) },
                     onViewAll = vibe.query?.let { query -> { onOpenFilterGrid(query.encode()) } },
                     onClear = onClearVibe,
+                    onSuggestion = onAsk,
                 )
             }
         }

@@ -26,7 +26,11 @@
 //   type=tv        → /discover/tv     first_air_date.desc for newest
 //   type=anime     → the established anime definition: BOTH legs with
 //                    with_genres=16 + with_original_language=ja
-//                    (user genres intersected per row). The language
+//                    (user genres intersected per row, PLUS — ITEM 4 —
+//                    one EXTRA leg per user genre with
+//                    with_genres="16,<genre>" + ja, bounded to 3, so the
+//                    user's genre is IN the query instead of a page-1
+//                    per-row intersection that emptied anime + genre). The language
 //                    dimension is HONEST: the anime catalog is Japanese
 //                    by construction, so a non-ja language filter returns
 //                    an empty result (type=anime) / skips the anime legs
@@ -44,6 +48,10 @@
 //   runtimeMax     → with_runtime.lte — MOVIES ONLY (TMDB tv discover
 //                    has no runtime filter; ignored for tv/anime)
 //   language       → with_original_language
+//   provider       → with_watch_providers + watch_region IN + flatrate
+//                    (ITEM 7 — the SAME provider mechanism the rail
+//                    endpoint uses; a provider KEY from the India list,
+//                    resolved to the TMDB id, applied on EVERY leg)
 //   sort           → see sort_by above; 'rating' raises the vote floor
 //   page           → TMDB page (capped at 500, TMDB's own limit)
 //
@@ -97,7 +105,7 @@
 // ============================================================
 
 import { getOrSet } from './cache';
-import { getTmdbDiscoverLeg, tmdbRequest } from './adapters/tmdb';
+import { getTmdbDiscoverLeg, resolveProviderIdByKey, tmdbRequest } from './adapters/tmdb';
 import type { NormalizedMediaItem } from './types';
 import { ANIME_EXCLUSION_POLICY_KEY } from '$lib/shared/anime-classification';
 import { canonicalKey } from './discover-dedup';
@@ -110,6 +118,7 @@ import {
   isDiscoverFilterSort,
   DISCOVER_COLLECTION_BY_ID,
   DISCOVER_GENRE_IDS,
+  DISCOVER_GENRES,
   DISCOVER_MOOD_BY_ID,
   mergeDiscoverBundleFilter,
   type DiscoverFilterPreset,
@@ -133,6 +142,19 @@ const MAX_EXCLUDE_IDS = 300;
 const EXCLUDE_ID_PATTERN = /^(movie|series|anime|tv):\d{1,7}$/;
 /** The anime base genre (Animation) — the established anime definition. */
 const ANIME_GENRE_ID = 16;
+/** ITEM 4 — max user genres put INTO the per-genre anime legs (bounded
+ *  fan-out: 3 genres → up to 6 extra TMDB legs). */
+const MAX_ANIME_GENRE_LEGS = 3;
+/** ITEM 7 — the provider param shape (the SAME rule the rail endpoint
+ *  applies to its provider param: non-empty, trimmed, ≤ 80 chars). */
+const MAX_PROVIDER_KEY_LENGTH = 80;
+
+/** The genre-kind map the per-genre anime legs use to decide which TMDB
+ *  side carries each id (movie-only ids are never sent to /discover/tv
+ *  and vice versa — an unknown genre id would silently empty the leg). */
+const DISCOVER_GENRE_KIND_BY_ID: ReadonlyMap<number, 'movie' | 'tv' | 'both'> = new Map(
+  DISCOVER_GENRES.map((genre) => [genre.id, genre.kind])
+);
 
 export type ParsedDiscoverFilter = {
   type: DiscoverFilterType;
@@ -165,6 +187,12 @@ export type ParsedDiscoverFilter = {
    *  the cache key (the TMDB fetch is user-state-free; the exclusion
    *  is a per-request post-filter with bounded continuation). */
   excludeIds: string[];
+  /** ITEM 7 — the India OTT provider filter: a provider KEY from
+   *  /api/discover/providers (the SAME vocabulary the rail endpoint's
+   *  provider param accepts). Resolved to the TMDB provider id in
+   *  discoverFilter() and applied as with_watch_providers on EVERY
+   *  requested leg (watch_region IN + flatrate, exactly like the rail). */
+  providerKey: string | null;
 };
 
 export type DiscoverFilterParseError = { code: string; message: string };
@@ -299,6 +327,15 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
     }
   }
 
+  // ITEM 7 — the provider filter (a provider key from the closed
+  // /api/discover/providers vocabulary — the SAME rule the rail endpoint
+  // applies: non-empty, trimmed, length-capped; the KEY is resolved to
+  // the TMDB provider id later, in discoverFilter()).
+  const providerRaw = params.get('provider') ?? '';
+  const providerKey = providerRaw.trim().length > 0 && providerRaw.trim().length <= MAX_PROVIDER_KEY_LENGTH
+    ? providerRaw.trim()
+    : null;
+
   // P2 presets — BOTH keys may be present on a hand-crafted URL; the
   // mood wins (the same precedence the client URL parse applies).
   // Unknown ids are a hard 400: the server never silently rewrites a
@@ -331,7 +368,8 @@ export function parseDiscoverFilter(url: URL): DiscoverFilterParseResult {
     page: Math.floor(pageRaw),
     mood: null,
     collection: null,
-    excludeIds
+    excludeIds,
+    providerKey
   };
   if (!preset) return { ok: true, value: parsed };
   // Expand the bundle onto the explicit params — the SAME shared merge
@@ -400,7 +438,8 @@ type LegOutcome = { failed: false; leg: DiscoverLeg } | { failed: true; leg: Dis
 
 async function runLeg(
   filters: ParsedDiscoverFilter,
-  overrides: { mediaType: 'movie' | 'series'; anime?: boolean; skipRuntime?: boolean }
+  overrides: { mediaType: 'movie' | 'series'; anime?: boolean; skipRuntime?: boolean; animeWithGenres?: string },
+  providerId: string | undefined
 ): Promise<LegOutcome> {
   try {
     const leg = await getTmdbDiscoverLeg({
@@ -418,7 +457,9 @@ async function runLeg(
       runtimeMax: overrides.skipRuntime ? undefined : (filters.runtimeMax ?? undefined),
       sort: filters.sort,
       page: filters.page,
-      anime: overrides.anime
+      anime: overrides.anime,
+      animeWithGenres: overrides.animeWithGenres,
+      withWatchProviders: providerId
     });
     return { failed: false, leg };
   } catch {
@@ -505,12 +546,17 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
   // gate and the flag deliberately does not widen this surface.
   void canAccessAdult;
 
-  const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.maxVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${ANIME_EXCLUSION_POLICY_KEY}`;
+  const key = `tmdb:discover-filter:${filters.type}:${filters.page}:${filters.genreIds.join('.')}:${filters.excludeGenreIds.join('.')}:${filters.keywordIds.join('.')}:${filters.excludeKeywordIds.join('.')}:${filters.yearFrom ?? ''}:${filters.yearTo ?? ''}:${filters.minRating ?? ''}:${filters.minVotes ?? ''}:${filters.maxVotes ?? ''}:${filters.runtimeMax ?? ''}:${filters.language ?? 'all'}:${filters.sort}:${filters.providerKey ?? 'all'}:${ANIME_EXCLUSION_POLICY_KEY}`;
   // FINAL POLISH F2 — Redis L2 in front of the in-memory cache: the
   // in-memory getOrSet remains the compute path (its TTL/SWR semantics
   // are unchanged); the shared layer only warms OTHER instances.
   const value = await withRedisL2(key, async () => {
     const entry = await getOrSet(key, { ttlMs: 1000 * 60 * 4, staleWhileRevalidateMs: 1000 * 60 * 10 }, async () => {
+    // ITEM 7 — resolve the provider KEY to the TMDB provider id ONCE (the
+    // cached India list). An unresolvable key degrades to "no provider
+    // filter" — the exact rule the rail endpoint's provider dimension uses.
+    const providerId = filters.providerKey ? (await resolveProviderIdByKey(filters.providerKey))?.toString() : undefined;
+
     // Anime + "exclude Animation" is honestly empty (the anime
     // definition IS genre 16 — nothing can match).
     const animeExcludesItsOwnGenre = filters.excludeGenreIds.includes(ANIME_GENRE_ID);
@@ -536,20 +582,60 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
     }
     const wantAnimeLegs = !animeLanguageBlocked && (filters.type === 'all' || (filters.type === 'anime' && !animeExcludesItsOwnGenre));
 
-    const [movieLeg, tvLeg, animeMovieLeg, animeSeriesLeg] = await Promise.all([
-      wantMovieLeg ? runLeg(filters, { mediaType: 'movie' }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
-      wantTvLeg ? runLeg(filters, { mediaType: 'series', skipRuntime: true }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
-      wantAnimeLegs ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
-      wantAnimeLegs ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true }) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome)
+    // ITEM 4 (owner audit) — per-genre anime legs. The anime legs force the
+    // bare 16+ja definition, and the user's genres were only intersected
+    // PER ROW afterwards — a genre not already on page 1 of ALL anime
+    // emptied the result (anime + Crime returned nothing). TMDB CAN express
+    // Animation AND Crime in one with_genres value (comma = AND), so one
+    // EXTRA leg per user genre (bounded) puts the genre INTO the query.
+    // Movie-only / TV-only taxonomy ids are sent only to the side that
+    // carries them (an unknown genre id would silently empty the leg).
+    const animeGenreSpecs =
+      filters.type === 'anime' && wantAnimeLegs && filters.genreIds.length > 0
+        ? filters.genreIds.slice(0, MAX_ANIME_GENRE_LEGS)
+        : [];
+    const animeGenreLegSpecs = animeGenreSpecs.map((genreId) => {
+      const kind = DISCOVER_GENRE_KIND_BY_ID.get(genreId) ?? 'both';
+      return {
+        genreId,
+        movieSide: kind === 'movie' || kind === 'both',
+        tvSide: kind === 'tv' || kind === 'both'
+      };
+    });
+
+    // Both batches START together (one parallel fan-out) and are awaited
+    // separately — a single mixed Promise.all would lose its tuple types.
+    const baseLegsPromise = Promise.all([
+      wantMovieLeg ? runLeg(filters, { mediaType: 'movie' }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      wantTvLeg ? runLeg(filters, { mediaType: 'series', skipRuntime: true }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      wantAnimeLegs ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+      wantAnimeLegs ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true }, providerId) : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome)
     ]);
+    // The per-genre anime legs: with_genres "16,<genre>" + ja, one movie
+    // and/or one series leg per user genre (side-split by taxonomy kind).
+    const genreLegsPromise = Promise.all(
+      animeGenreLegSpecs.map((spec) =>
+        Promise.all([
+          spec.movieSide
+            ? runLeg(filters, { mediaType: 'movie', anime: true, skipRuntime: true, animeWithGenres: `16,${spec.genreId}` }, providerId)
+            : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome),
+          spec.tvSide
+            ? runLeg(filters, { mediaType: 'series', anime: true, skipRuntime: true, animeWithGenres: `16,${spec.genreId}` }, providerId)
+            : Promise.resolve({ failed: false, leg: emptyLeg(filters.page) } as LegOutcome)
+        ])
+      )
+    );
+    const [movieLeg, tvLeg, animeMovieLeg, animeSeriesLeg] = await baseLegsPromise;
+    const animeGenreLegs = await genreLegsPromise;
 
     const movie = movieLeg.leg;
     const tv = tvLeg.leg;
     const animeMovie = animeMovieLeg.leg;
     const animeSeries = animeSeriesLeg.leg;
 
-    const requestedLegCount = (wantMovieLeg ? 1 : 0) + (wantTvLeg ? 1 : 0) + (wantAnimeLegs ? 2 : 0);
-    const failedCount = [movieLeg, tvLeg, animeMovieLeg, animeSeriesLeg].filter((outcome) => outcome.failed).length;
+    const requestedLegCount = (wantMovieLeg ? 1 : 0) + (wantTvLeg ? 1 : 0) + (wantAnimeLegs ? 2 : 0) +
+      animeGenreLegSpecs.filter((spec) => spec.movieSide || spec.tvSide).length;
+    const failedCount = [movieLeg, tvLeg, animeMovieLeg, animeSeriesLeg, ...animeGenreLegs.flat()].filter((outcome) => outcome.failed).length;
     const allFailed = requestedLegCount > 0 && failedCount === requestedLegCount;
 
     if (allFailed) {
@@ -568,12 +654,36 @@ export async function discoverFilter(filters: ParsedDiscoverFilter, canAccessAdu
     let totalResults: number;
 
     if (filters.type === 'anime') {
-      // The anime legs force the 16+ja definition; the user's genre
-      // selection intersects per row (TMDB cannot express the AND-OR mix).
+      // The per-genre legs matched the user's genre AT QUERY LEVEL — their
+      // rows lead the merge (deduped by canonical id). The bare-16 base
+      // legs keep the conservative per-row intersect (a row without genre
+      // ids cannot be verified to match and is dropped). Same page/total
+      // math as the other legs — every leg's totals fold into the sums.
+      const seen = new Set<string>();
+      const merged: NormalizedMediaItem[] = [];
+      for (const pair of animeGenreLegs) {
+        for (const outcome of pair) {
+          for (const item of outcome.leg.items) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              merged.push(item);
+            }
+          }
+        }
+      }
       const pool = [...animeMovie.items, ...animeSeries.items];
-      items = filters.genreIds.length > 0 ? pool.filter((item) => intersectsUserGenres(item, filters.genreIds)) : pool;
-      totalPages = Math.max(animeMovie.totalPages, animeSeries.totalPages);
-      totalResults = animeMovie.totalResults + animeSeries.totalResults;
+      for (const item of pool) {
+        if (seen.has(item.id)) continue;
+        if (filters.genreIds.length > 0 && !intersectsUserGenres(item, filters.genreIds)) continue;
+        seen.add(item.id);
+        merged.push(item);
+      }
+      items = merged;
+      const genreLegs = animeGenreLegs.flat();
+      totalPages = Math.max(animeMovie.totalPages, animeSeries.totalPages, ...genreLegs.map((outcome) => outcome.leg.totalPages));
+      totalResults =
+        animeMovie.totalResults + animeSeries.totalResults +
+        genreLegs.reduce((sum, outcome) => sum + outcome.leg.totalResults, 0);
     } else if (filters.type === 'all') {
       // INTERLEAVE: merge every leg's page N, dedupe by canonical id
       // (movie-123 and series-123 are distinct titles), popularity

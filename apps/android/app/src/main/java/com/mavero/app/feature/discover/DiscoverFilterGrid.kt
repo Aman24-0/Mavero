@@ -26,6 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,8 +42,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mavero.app.data.content.ContentRepository
 import com.mavero.app.data.content.DiscoverGridQuery
+import com.mavero.app.data.network.dto.DiscoverProviderDto
 import com.mavero.app.ui.components.EmptyState
 import com.mavero.app.ui.components.ErrorState
+import com.mavero.app.ui.components.MaveroChip
 import com.mavero.app.ui.components.MediaCardData
 import com.mavero.app.ui.components.SkeletonPosterGrid
 import com.mavero.app.ui.theme.Spacing
@@ -66,6 +71,13 @@ import javax.inject.Inject
  *    the rail endpoint has no sort param);
  *  - paging via a "Load more" row;
  *  - D-pad focusable throughout; back does the obvious thing.
+ *
+ * ROUND 3 (item 9) — the grid carries the SAME AI Ask row + filter button at
+ * its top (the Discover components, reused): Ask replaces the active query
+ * with the vibe filter (the filter can be changed here without going back),
+ * the filter button opens the FULL sheet pre-filled from the active query,
+ * and a long-press clears everything (haptic + toast, then back to Discover
+ * — the no-filter rule).
  */
 @HiltViewModel
 class DiscoverFilterGridViewModel @Inject constructor(
@@ -91,10 +103,25 @@ class DiscoverFilterGridViewModel @Inject constructor(
     private val _state = MutableStateFlow<GridState>(GridState.Loading)
     val state: StateFlow<GridState> = _state.asStateFlow()
 
+    /** ROUND 3 (item 9) — the filter sheet's pending selection. */
+    private val _sheet = MutableStateFlow(DiscoverViewModel.FilterSheet())
+    val sheet: StateFlow<DiscoverViewModel.FilterSheet> = _sheet.asStateFlow()
+
+    /** ROUND 3 (item 9) — the OTT apps for the sheet's provider section. */
+    private val _providers = MutableStateFlow<List<DiscoverProviderDto>>(emptyList())
+    val providers: StateFlow<List<DiscoverProviderDto>> = _providers.asStateFlow()
+
+    /** ROUND 3 (item 2) — the not-understood ask note (null = hidden). */
+    private val _askNote = MutableStateFlow<String?>(null)
+    val askNote: StateFlow<String?> = _askNote.asStateFlow()
+
     private var loadId = 0
 
     init {
         load()
+        viewModelScope.launch {
+            _providers.value = contentRepository.discoverProviders().getOrNull().orEmpty()
+        }
     }
 
     fun load() {
@@ -104,11 +131,13 @@ class DiscoverFilterGridViewModel @Inject constructor(
             _state.value = GridState.Loading
             // Both endpoints answer { ok, items, page, hasNextPage } — unified
             // into one triple so the two branches share the same handling.
+            // ROUND 3 (item 7/9): a new-ott section grid passes the selected
+            // provider through the rail endpoint's provider dimension.
             val result: Triple<List<com.mavero.app.data.network.dto.MediaListItemDto>, Int, Boolean>? =
                 when (val section = query.section) {
                     null -> contentRepository.discoverGrid(query).getOrNull()
                         ?.let { Triple(it.items, it.page, it.hasNextPage) }
-                    else -> contentRepository.discoverRailPage(section, page = 1).getOrNull()
+                    else -> contentRepository.discoverRailPage(section, page = 1, provider = query.provider).getOrNull()
                         ?.let { Triple(it.items, it.page, it.hasNextPage) }
                 }
             if (id != loadId) return@launch
@@ -141,7 +170,7 @@ class DiscoverFilterGridViewModel @Inject constructor(
                 when (val section = query.section) {
                     null -> contentRepository.discoverGrid(query, page = nextPage).getOrNull()
                         ?.let { Triple(it.items, it.page, it.hasNextPage) }
-                    else -> contentRepository.discoverRailPage(section, page = nextPage).getOrNull()
+                    else -> contentRepository.discoverRailPage(section, page = nextPage, provider = query.provider).getOrNull()
                         ?.let { Triple(it.items, it.page, it.hasNextPage) }
                 }
             if (id != loadId) return@launch
@@ -180,6 +209,69 @@ class DiscoverFilterGridViewModel @Inject constructor(
 
     /** The screen title (collection / mood / type / section label). */
     fun title(): String = _query.value.gridTitle()
+
+    // ------------------------------------------------------------------
+    // ROUND 3 (item 9) — the grid's own AI Ask + filter sheet.
+    // ------------------------------------------------------------------
+
+    /** Sheet edits (chips) — never navigates on its own. */
+    fun updateSheet(transform: (DiscoverViewModel.FilterSheet) -> DiscoverViewModel.FilterSheet) {
+        _sheet.value = transform(_sheet.value)
+    }
+
+    /** Pre-fills the sheet from the ACTIVE query (reopen shows what is on). */
+    fun prefillSheetFromQuery() {
+        val q = _query.value
+        _sheet.value = DiscoverViewModel.FilterSheet(
+            type = q.type,
+            genres = q.genres.toSet(),
+            language = q.language,
+            minRating = q.minRating,
+            yearFrom = q.yearFrom,
+            yearTo = q.yearTo,
+            runtimeMax = q.runtimeMax,
+            keywords = q.keywords.toSet(),
+            providerKey = q.provider,
+            sort = q.sort,
+        )
+    }
+
+    /** Sheet Apply — the query IS the sheet's filter now (changed in place). */
+    fun applySheet() {
+        _sheet.value.toQuery()?.let { applied ->
+            _query.value = applied
+            load()
+        }
+    }
+
+    /** Long-press clear (item 13) — every dimension resets; the grid then
+     *  has no filter left, so the caller pops back to Discover. */
+    fun clearFilters() {
+        _sheet.value = DiscoverViewModel.FilterSheet()
+        _query.value = DiscoverGridQuery()
+    }
+
+    /**
+     * The grid's Ask: the vibe filter REPLACES the active query (the filter
+     * can be changed here without going back — item 9). The SAME honest guard
+     * as the Discover rail ([vibeToQuery]) — not-understood sets the note and
+     * never re-queries.
+     */
+    fun askAi(phraseRaw: String) {
+        val phrase = phraseRaw.trim()
+        if (phrase.length < 2) return
+        _askNote.value = null
+        viewModelScope.launch {
+            val vibe = contentRepository.vibe(phrase).getOrNull()
+            val query = vibeToQuery(vibe, phrase)
+            if (query == null) {
+                _askNote.value = phrase
+                return@launch
+            }
+            _query.value = query
+            load()
+        }
+    }
 }
 
 @Composable
@@ -193,8 +285,13 @@ fun DiscoverFilterGridScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val sheet by viewModel.sheet.collectAsStateWithLifecycle()
+    val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val askNote by viewModel.askNote.collectAsStateWithLifecycle()
+    var sheetOpen by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
         // Top bar — back + title (+ Clear all on the right when chips exist).
         Row(
             modifier = Modifier
@@ -229,6 +326,44 @@ fun DiscoverFilterGridScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+        }
+
+        // ROUND 3 (item 9) — the SAME AI Ask row + filter button the Discover
+        // page carries: Ask replaces the active filter here (no going back),
+        // the filter button opens the sheet pre-filled from the active
+        // query, and a long-press clears everything (then back — the
+        // no-filter rule).
+        AskAiRow(
+            onAsk = viewModel::askAi,
+            activeFilterCount = query.chipLabels().size,
+            onOpenSheet = {
+                viewModel.prefillSheetFromQuery()
+                sheetOpen = true
+            },
+            onClearFilters = {
+                viewModel.clearFilters()
+                onBack()
+            },
+        )
+        askNote?.let { phrase ->
+            // The honest not-understood note + the suggestion chips (item 2).
+            Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
+                Text(
+                    text = "Couldn't read “$phrase” — try a genre or a vibe.",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(Spacing.xs))
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    VIBE_SUGGESTIONS.take(3).forEach { suggestion ->
+                        MaveroChip(
+                            label = suggestion,
+                            selected = false,
+                            onClick = { viewModel.askAi(suggestion) },
+                        )
+                    }
+                }
+            }
         }
 
         // Active filters — removable chips + Clear all (when any exist).
@@ -388,6 +523,23 @@ fun DiscoverFilterGridScreen(
                     }
                 }
             }
+        }
+        }
+
+        // The filter sheet (item 9) — the SAME full sheet the Discover page
+        // hosts, pre-filled from the active query; Apply changes the filter
+        // in place.
+        if (sheetOpen) {
+            DiscoverFilterSheet(
+                sheet = sheet,
+                providers = providers,
+                onUpdate = viewModel::updateSheet,
+                onApply = {
+                    sheetOpen = false
+                    viewModel.applySheet()
+                },
+                onDismiss = { sheetOpen = false },
+            )
         }
     }
 }

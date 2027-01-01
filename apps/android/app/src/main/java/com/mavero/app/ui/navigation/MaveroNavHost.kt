@@ -5,6 +5,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -105,18 +107,28 @@ import com.mavero.app.ui.theme.TextMuted
  *    activation out of the box.
  */
 
-/** Subtle push transition: fade + slide from the trailing edge (~200 ms). */
-private const val PUSH_ANIM_MS = 200
+/**
+ * ROUND 3 (item 14) — the pushed routes (Discover-filter-grid / Detail /
+ * Player / Sign-in) animate with a shared-axis-style transition: fade +
+ * scale 0.94 → 1 + a short slide from the trailing edge, ~280 ms ease — a
+ * real transition for "View all →" instead of the default pop. Bottom-tab
+ * switches stay INSTANT (the NavHost-level default below).
+ */
+private const val PUSH_ANIM_MS = 280
 
 private fun pushEnter(): EnterTransition =
-    fadeIn(tween(PUSH_ANIM_MS)) + slideInHorizontally(tween(PUSH_ANIM_MS)) { it / 6 }
+    fadeIn(tween(PUSH_ANIM_MS)) +
+        scaleIn(initialScale = 0.94f, animationSpec = tween(PUSH_ANIM_MS)) +
+        slideInHorizontally(tween(PUSH_ANIM_MS)) { it / 6 }
 
 private fun pushExit(): ExitTransition = fadeOut(tween(PUSH_ANIM_MS))
 
 private fun pushPopEnter(): EnterTransition = fadeIn(tween(PUSH_ANIM_MS))
 
 private fun pushPopExit(): ExitTransition =
-    fadeOut(tween(PUSH_ANIM_MS)) + slideOutHorizontally(tween(PUSH_ANIM_MS)) { it / 6 }
+    fadeOut(tween(PUSH_ANIM_MS)) +
+        scaleOut(targetScale = 0.94f, animationSpec = tween(PUSH_ANIM_MS)) +
+        slideOutHorizontally(tween(PUSH_ANIM_MS)) { it / 6 }
 
 @Composable
 fun MaveroNavHost() {

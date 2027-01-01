@@ -18,7 +18,10 @@ import kotlinx.serialization.Serializable
  *   runtimeMax (30-300 min, movies only server-side) · language (closed
  *   8-code list) · sort=popularity|rating|newest · collection=<preset id> ·
  *   mood=<preset id> (the curated bundles — expanded SERVER-side through the
- *   SAME shared merge the web URL parse uses; never re-encoded client-side).
+ *   SAME shared merge the web URL parse uses; never re-encoded client-side) ·
+ *   ROUND 3 (item 7) provider=<key> — the India OTT app filter (the SAME
+ *   provider-key vocabulary /api/discover/rail accepts; the filter endpoint
+ *   parses it now too).
  *
  * `section` is the /api/discover/rail alternative ("View all" for the two
  * batch rails — theatre / new-ott — which have no filter-bundle
@@ -55,6 +58,11 @@ data class DiscoverGridQuery(
     val mood: String? = null,
     /** The batch section id for a rail-paged grid (theatre / new-ott) or null. */
     val section: String? = null,
+    /** ROUND 3 (item 7) — the India OTT app filter: a provider KEY from
+     *  /api/discover/providers. On the filter endpoint this narrows every
+     *  leg to that app (with_watch_providers); on a new-ott SECTION rail it
+     *  rides the rail endpoint's provider dimension. */
+    val provider: String? = null,
 ) {
 
     /** True when at least one dimension is set (the grid needs an active filter). */
@@ -63,7 +71,7 @@ data class DiscoverGridQuery(
             keywords.isNotEmpty() || excludeKeywords.isNotEmpty() ||
             yearFrom != null || yearTo != null || minRating != null || minVotes != null ||
             maxVotes != null || runtimeMax != null || language != null ||
-            collection != null || mood != null || section != null ||
+            collection != null || mood != null || section != null || provider != null ||
             sort != SORT_POPULARITY
 
     /** The grid renders a filter result only when a REAL dimension is set (sort alone never counts). */
@@ -71,7 +79,8 @@ data class DiscoverGridQuery(
         get() = type == null && genres.isEmpty() && excludeGenres.isEmpty() &&
             keywords.isEmpty() && excludeKeywords.isEmpty() && yearFrom == null &&
             yearTo == null && minRating == null && minVotes == null && maxVotes == null &&
-            runtimeMax == null && language == null && collection == null && mood == null && section == null
+            runtimeMax == null && language == null && collection == null && mood == null &&
+            section == null && provider == null
 
     /** The human label list the chips row renders (removable dimensions). */
     fun chipLabels(): List<Pair<String, ChipKind>> = buildList {
@@ -88,6 +97,7 @@ data class DiscoverGridQuery(
             add("Without: ${list.joinToString(" / ") { it.genreName() }}" to ChipKind.EXCLUDE_GENRES)
         }
         language?.let { add("Language: ${it.languageLabel()}" to ChipKind.LANGUAGE) }
+        provider?.let { add("OTT: ${it.ottLabel()}" to ChipKind.PROVIDER) }
         if (minRating != null || yearFrom != null || yearTo != null || maxVotes != null || minVotes != null || runtimeMax != null) {
             add("More filters" to ChipKind.EXTRAS)
         }
@@ -97,6 +107,9 @@ data class DiscoverGridQuery(
     fun toApiQuery(page: Int): String = buildList {
         if (section != null) {
             add("section=$section")
+            // The rail endpoint's provider dimension — a new-ott section
+            // grid opened with an OTT app selected (View all from a tab).
+            if (section == "new-ott") provider?.let { add("provider=$it") }
             add("page=$page")
             return@buildList
         }
@@ -115,6 +128,7 @@ data class DiscoverGridQuery(
         sort.takeIf { it != SORT_POPULARITY }?.let { add("sort=$it") }
         collection?.let { add("collection=$it") }
         mood?.let { add("mood=$it") }
+        provider?.let { add("provider=$it") }
         add("page=$page")
     }.joinToString("&")
 
@@ -139,10 +153,11 @@ data class DiscoverGridQuery(
         ChipKind.GENRES -> copy(genres = emptyList())
         ChipKind.EXCLUDE_GENRES -> copy(excludeGenres = emptyList())
         ChipKind.LANGUAGE -> copy(language = null)
+        ChipKind.PROVIDER -> copy(provider = null)
         ChipKind.EXTRAS -> copy(yearFrom = null, yearTo = null, minRating = null, minVotes = null, maxVotes = null, runtimeMax = null)
     }
 
-    enum class ChipKind { SECTION, COLLECTION, MOOD, TYPE, GENRES, EXCLUDE_GENRES, LANGUAGE, EXTRAS }
+    enum class ChipKind { SECTION, COLLECTION, MOOD, TYPE, GENRES, EXCLUDE_GENRES, LANGUAGE, PROVIDER, EXTRAS }
 
     companion object {
         const val TYPE_ALL = "all"
@@ -179,6 +194,7 @@ data class DiscoverGridQuery(
             var collection: String? = null
             var mood: String? = null
             var section: String? = null
+            var provider: String? = null
             for (pair in cleaned.split('&')) {
                 if (pair.isBlank()) continue
                 val key = pair.substringBefore('=')
@@ -200,11 +216,12 @@ data class DiscoverGridQuery(
                     "collection" -> collection = value.takeIf { it.isNotBlank() }
                     "mood" -> mood = value.takeIf { it.isNotBlank() }
                     "section" -> section = value.takeIf { it.isNotBlank() }
+                    "provider" -> provider = value.takeIf { it.isNotBlank() }
                 }
             }
             return DiscoverGridQuery(
                 type, genres, excludeGenres, keywords, excludeKeywords, yearFrom, yearTo,
-                minRating, minVotes, maxVotes, runtimeMax, language, sort, collection, mood, section,
+                minRating, minVotes, maxVotes, runtimeMax, language, sort, collection, mood, section, provider,
             )
         }
 
@@ -273,6 +290,31 @@ data class DiscoverGridQuery(
             "ta" -> "Tamil"
             "te" -> "Telugu"
             else -> this
+        }
+
+        /**
+         * ROUND 3 (item 7) — the OTT chip label for a provider KEY. Known
+         * keys map to their display names (the SAME vocabulary the tabs use);
+         * anything else de-dashes + capitalizes so no raw slug ever shows.
+         */
+        fun String.ottLabel(): String = when (this) {
+            "netflix" -> "Netflix"
+            "amazon-prime-video", "prime-video" -> "Prime Video"
+            "jiohotstar", "hotstar" -> "JioHotstar"
+            "jiocinema" -> "JioCinema"
+            "sonyliv", "sony-liv" -> "SonyLIV"
+            "zee5" -> "ZEE5"
+            "sunnxt", "sun-nxt" -> "SunNXT"
+            "mx-player" -> "MX Player"
+            "apple-tv", "apple-tv-plus" -> "Apple TV+"
+            "discovery-plus" -> "Discovery+"
+            "lionsgate-play" -> "Lionsgate Play"
+            "aha" -> "aha"
+            "hoichoi" -> "Hoichoi"
+            "mubi" -> "MUBI"
+            else -> split('-').joinToString(" ") { part ->
+                part.replaceFirstChar { c -> c.uppercaseChar() }
+            }
         }
     }
 }
