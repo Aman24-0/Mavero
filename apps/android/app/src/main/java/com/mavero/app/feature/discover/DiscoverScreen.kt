@@ -127,9 +127,9 @@ fun DiscoverScreen(
         val heroHeight = maxHeight * 0.58f
 
         when (val current = state) {
-            is DiscoverViewModel.DiscoverState.Loading -> SkeletonDiscover(heroHeight)
-            is DiscoverViewModel.DiscoverState.Error -> ErrorState("Could not load Discover.", onRetry = viewModel::load)
-            is DiscoverViewModel.DiscoverState.Loaded -> {
+            is DiscoverState.Loading -> SkeletonDiscover(heroHeight)
+            is DiscoverState.Error -> ErrorState("Could not load Discover.", onRetry = viewModel::load)
+            is DiscoverState.Loaded -> {
                 // R6.2 — pull-to-refresh: the cached copy stays on screen while
                 // the network refresh runs (stale-while-revalidate, R5.1).
                 PullToRefreshBox(
@@ -200,7 +200,7 @@ fun DiscoverScreen(
         if (sheetOpen) {
             DiscoverFilterSheet(
                 sheet = sheet,
-                providers = (state as? DiscoverViewModel.DiscoverState.Loaded)?.ott?.providers.orEmpty(),
+                providers = (state as? DiscoverState.Loaded)?.ott?.providers.orEmpty(),
                 onUpdate = viewModel::updateSheet,
                 onApply = {
                     sheetOpen = false
@@ -239,12 +239,12 @@ fun DiscoverScreen(
 
 @Composable
 private fun DiscoverLoadedBody(
-    current: DiscoverViewModel.DiscoverState.Loaded,
+    current: DiscoverState.Loaded,
     heroHeight: Dp,
-    heroExtras: Map<String, DiscoverViewModel.HeroExtras>,
+    heroExtras: Map<String, HeroExtras>,
     listState: LazyListState,
     userScrollEnabled: Boolean,
-    onHeroExtras: (DiscoverViewModel.HeroSlide) -> Unit,
+    onHeroExtras: (HeroSlide) -> Unit,
     onAmbientColor: (Int?) -> Unit,
     onTitleClick: (type: String, tmdbId: String) -> Unit,
     onPlayMovie: (type: String, tmdbId: String) -> Unit,
@@ -256,7 +256,7 @@ private fun DiscoverLoadedBody(
     onClearVibe: () -> Unit,
     onSelectProvider: (DiscoverProviderDto?) -> Unit,
     onTheatreLoadMore: () -> Unit,
-    sheetState: DiscoverViewModel.FilterSheet,
+    sheetState: FilterSheet,
 ) {
     LazyColumn(
         state = listState,

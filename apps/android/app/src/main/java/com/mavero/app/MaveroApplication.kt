@@ -5,6 +5,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.mavero.app.data.content.ContentRepository
+import com.mavero.app.data.content.DiscoverRepository
 import com.mavero.app.data.library.LibrarySyncController
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -34,6 +35,7 @@ class MaveroApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var imageLoader: ImageLoader
     @Inject lateinit var librarySyncController: LibrarySyncController
     @Inject lateinit var contentRepository: ContentRepository
+    @Inject lateinit var discoverRepository: DiscoverRepository
 
     override fun onCreate() {
         super.onCreate()
@@ -48,5 +50,6 @@ class MaveroApplication : Application(), SingletonImageLoader.Factory {
      */
     fun warmUpAfterFirstFrame() {
         contentRepository.warmUpCaches()
+        discoverRepository.warmUpCaches()
     }
 }

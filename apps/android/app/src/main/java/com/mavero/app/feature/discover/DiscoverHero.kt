@@ -77,13 +77,13 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun DiscoverHeroCarousel(
-    hero: List<DiscoverViewModel.HeroSlide>,
+    hero: List<HeroSlide>,
     heroHeight: Dp,
-    heroExtras: Map<String, DiscoverViewModel.HeroExtras>,
-    onActivePage: (DiscoverViewModel.HeroSlide) -> Unit,
+    heroExtras: Map<String, HeroExtras>,
+    onActivePage: (HeroSlide) -> Unit,
     onAmbientColor: (Int?) -> Unit,
-    onPlay: (DiscoverViewModel.HeroSlide) -> Unit,
-    onDetails: (DiscoverViewModel.HeroSlide) -> Unit,
+    onPlay: (HeroSlide) -> Unit,
+    onDetails: (HeroSlide) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (hero.isEmpty()) return
@@ -168,9 +168,9 @@ fun DiscoverHeroCarousel(
 
 @Composable
 private fun HeroSlideContent(
-    slide: DiscoverViewModel.HeroSlide,
+    slide: HeroSlide,
     heroHeight: Dp,
-    extras: DiscoverViewModel.HeroExtras?,
+    extras: HeroExtras?,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
 ) {
