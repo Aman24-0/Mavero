@@ -53,3 +53,28 @@ data class FilterSheet(
             sort = sort,
         ).takeIf { it.isNotEmpty }
 }
+
+/**
+ * ROUND 4 (item 4) — sheet Apply MERGES onto the CURRENT grid query instead
+ * of replacing it. The FilterSheet carries no section / collection / mood,
+ * so the old `sheet.toQuery()` threw those journey dimensions away the
+ * moment any other filter was applied ("Section: New on OTT" vanished).
+ * The merge keeps section / collection / mood (and the non-sheet extras the
+ * sheet has no UI for — exclude lists, vote windows) and replaces ONLY the
+ * sheet's own dimensions (type / genres / language / rating / year /
+ * runtime / keywords / provider / sort). The section chip + the new filter
+ * chips therefore show TOGETHER in the chips row; removing the section chip
+ * keeps the unchanged fallback behaviour.
+ */
+internal fun DiscoverGridQuery.mergedWith(sheet: FilterSheet): DiscoverGridQuery = copy(
+    type = sheet.type,
+    genres = sheet.genres.toList(),
+    language = sheet.language,
+    minRating = sheet.minRating,
+    yearFrom = sheet.yearFrom,
+    yearTo = sheet.yearTo,
+    runtimeMax = sheet.runtimeMax,
+    keywords = sheet.keywords.toList(),
+    provider = sheet.providerKey,
+    sort = sheet.sort,
+)

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -60,6 +61,9 @@ fun DiscoverFilterGridScreen(
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val askNote by viewModel.askNote.collectAsStateWithLifecycle()
     var sheetOpen by remember { mutableStateOf(false) }
+    // ROUND 4 (item 6) — the grid's own scroll state releases the Ask
+    // field's focus when the grid starts scrolling.
+    val gridState = rememberLazyGridState()
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -115,6 +119,7 @@ fun DiscoverFilterGridScreen(
                 viewModel.clearFilters()
                 onBack()
             },
+            isListScrolling = gridState.isScrollInProgress,
         )
         askNote?.let { phrase ->
             // The honest not-understood note + the suggestion chips (item 2).
@@ -247,10 +252,15 @@ fun DiscoverFilterGridScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
+                        state = gridState,
                         contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                         verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // ROUND 4 (item 6) — a tap on inert background
+                            // releases the Ask field.
+                            .clearFocusOnTapOutside(),
                     ) {
                         items(grid.items, key = { it.id }) { card ->
                             CollectionCard(
@@ -299,7 +309,9 @@ fun DiscoverFilterGridScreen(
 
         // The filter sheet (item 9) — the SAME full sheet the Discover page
         // hosts, pre-filled from the active query; Apply changes the filter
-        // in place.
+        // in place. ROUND 4 (item 4) — the sheet MERGES onto the active
+        // query (section / collection / mood survive); an emptied sheet on
+        // a bare grid pops back (the "no filter → rails" rule).
         if (sheetOpen) {
             DiscoverFilterSheet(
                 sheet = sheet,
@@ -307,7 +319,7 @@ fun DiscoverFilterGridScreen(
                 onUpdate = viewModel::updateSheet,
                 onApply = {
                     sheetOpen = false
-                    viewModel.applySheet()
+                    if (viewModel.applySheet()) onBack()
                 },
                 onDismiss = { sheetOpen = false },
             )

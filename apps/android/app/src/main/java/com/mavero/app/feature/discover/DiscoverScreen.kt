@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -23,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -85,6 +87,28 @@ fun DiscoverScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // ROUND 4 (items 1/7) — ONE animated ambient colour drives BOTH layers:
+    // the full-page wash AND the hero's bottom fade (700 ms on slide
+    // change, as before) — the two stay perfectly in sync so the hero →
+    // page transition is seamless.
+    val ambientTarget = ambientArgb?.let { Color(it) } ?: com.mavero.app.ui.theme.Background
+    val washColor by animateColorAsState(
+        targetValue = ambientTarget,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "ambient-wash",
+    )
+
+    // ROUND 4 (item 5) — EVERY navigation into the explore page from
+    // Discover (a rail's "View all" / the AI rail's "View all") resets the
+    // Discover-side sheet state, so backing out shows a clean sheet (no
+    // stale badge). The explore page keeps its own query — this clears only
+    // the PENDING sheet here. The sheet-Apply path does the same AFTER the
+    // query was read out of the sheet (see DiscoverFilterSheet.onApply).
+    val openExplore: (String) -> Unit = { encoded ->
+        viewModel.clearFilters()
+        onOpenFilterGrid(encoded)
+    }
+
     // Item 8 — the surprise sheet fetches the pick's REAL runtime from the
     // cached detail payload (once per pick, VM-cached).
     LaunchedEffect(surprisePick?.id) {
@@ -138,14 +162,15 @@ fun DiscoverScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        // The ambient wash — the page's base layer (item 13).
-                        DiscoverAmbientWash(ambientArgb = ambientArgb)
+                        // The ambient wash — the page's base layer (items 1/7).
+                        DiscoverAmbientWash(color = washColor)
 
                         DiscoverLoadedBody(
                             current = current,
                             heroHeight = heroHeight,
                             heroExtras = heroExtras,
                             listState = listState,
+                            ambientColor = washColor,
                             // The page behind the sheets must NOT scroll.
                             userScrollEnabled = !sheetOpen && surprisePick == null,
                             onHeroExtras = viewModel::loadHeroExtras,
@@ -153,13 +178,15 @@ fun DiscoverScreen(
                             onTitleClick = onTitleClick,
                             onPlayMovie = onPlayMovie,
                             onPlayEpisode = onPlayEpisode,
-                            onOpenFilterGrid = onOpenFilterGrid,
+                            onOpenFilterGrid = openExplore,
                             onOpenSheet = { sheetOpen = true },
                             onClearFilters = viewModel::clearFilters,
                             onAsk = viewModel::askAi,
                             onClearVibe = viewModel::clearVibe,
                             onSelectProvider = viewModel::selectOttProvider,
                             onTheatreLoadMore = viewModel::loadMoreTheatre,
+                            onOttLoadMore = viewModel::loadMoreOtt,
+                            onRailLoadMore = viewModel::loadMoreRail,
                             sheetState = sheet,
                         )
 
@@ -197,6 +224,10 @@ fun DiscoverScreen(
 
         // The filter sheet (item 10) — its own scrollable column + sticky
         // footer; the LazyColumn's scroll input is disabled while it is open.
+        // ROUND 4 (items 4/5) — Apply opens the grid with the sheet's query
+        // MERGED onto it (the grid VM merges) and resets the Discover-side
+        // sheet state (a clean sheet + badge on return; the read happens
+        // BEFORE the reset).
         if (sheetOpen) {
             DiscoverFilterSheet(
                 sheet = sheet,
@@ -204,7 +235,7 @@ fun DiscoverScreen(
                 onUpdate = viewModel::updateSheet,
                 onApply = {
                     sheetOpen = false
-                    viewModel.applySheet()?.let { onOpenFilterGrid(it.encode()) }
+                    viewModel.applySheet()?.let { query -> openExplore(query.encode()) }
                 },
                 onDismiss = { sheetOpen = false },
             )
@@ -243,6 +274,7 @@ private fun DiscoverLoadedBody(
     heroHeight: Dp,
     heroExtras: Map<String, HeroExtras>,
     listState: LazyListState,
+    ambientColor: Color,
     userScrollEnabled: Boolean,
     onHeroExtras: (HeroSlide) -> Unit,
     onAmbientColor: (Int?) -> Unit,
@@ -256,12 +288,20 @@ private fun DiscoverLoadedBody(
     onClearVibe: () -> Unit,
     onSelectProvider: (DiscoverProviderDto?) -> Unit,
     onTheatreLoadMore: () -> Unit,
+    onOttLoadMore: () -> Unit,
+    onRailLoadMore: (String) -> Unit,
     sheetState: FilterSheet,
 ) {
+    // ROUND 4 (item 6) — a scroll start releases the Ask field's focus.
+    val isListScrolling = listState.isScrollInProgress
     LazyColumn(
         state = listState,
         userScrollEnabled = userScrollEnabled,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            // ROUND 4 (item 6) — a tap on inert page background hides the
+            // keyboard + clears the Ask field's focus.
+            .clearFocusOnTapOutside(),
     ) {
         // 1 — the hero carousel, FULL-BLEED from y = 0 (item 1). The
         // transparent header is INSIDE this item, over the hero's top —
@@ -273,6 +313,7 @@ private fun DiscoverLoadedBody(
                         hero = current.hero,
                         heroHeight = heroHeight,
                         heroExtras = heroExtras,
+                        ambientColor = ambientColor,
                         onActivePage = onHeroExtras,
                         onAmbientColor = onAmbientColor,
                         onPlay = { slide ->
@@ -318,6 +359,7 @@ private fun DiscoverLoadedBody(
                 activeFilterCount = sheetState.activeCount,
                 onOpenSheet = onOpenSheet,
                 onClearFilters = onClearFilters,
+                isListScrolling = isListScrolling,
             )
             Spacer(Modifier.height(Spacing.md))
         }
@@ -354,7 +396,8 @@ private fun DiscoverLoadedBody(
             )
         }
 
-        // 6 — New on OTT (item 15: provider tabs + logo chips).
+        // 6 — New on OTT (item 15: provider tabs + logo chips; item 3:
+        // paginated with and without a provider tab).
         item(key = "ott") {
             DiscoverOttRail(
                 ott = current.ott,
@@ -370,10 +413,12 @@ private fun DiscoverLoadedBody(
                     onOpenFilterGrid(DiscoverGridQuery(section = "new-ott").encode())
                 },
                 onSelectProvider = onSelectProvider,
+                onLoadMore = onOttLoadMore,
             )
         }
 
-        // 7 — the curated rails, in the owner's exact order (empty rails hidden).
+        // 7 — the curated rails, in the owner's exact order (empty rails
+        // hidden; item 3 — every rail auto-paginates).
         current.rails.forEach { rail ->
             item(key = rail.id) {
                 DiscoverCollectionRail(
@@ -389,6 +434,7 @@ private fun DiscoverLoadedBody(
                     onViewAll = {
                         onOpenFilterGrid(DiscoverGridQuery(collection = rail.id).encode())
                     },
+                    onLoadMore = { onRailLoadMore(rail.id) },
                 )
             }
         }

@@ -81,6 +81,10 @@ class DiscoverViewModel @Inject constructor(
     /** The mixed New-on-OTT list (batch page) — what the rail shows with no tab. */
     internal var ottMixedItems: List<MediaCardData> = emptyList()
 
+    /** ROUND 4 (item 3) — the mixed list's hasNextPage (from the batch), so
+     *  deselecting a provider tab restores the mixed rail's own paging. */
+    internal var ottMixedHasNextPage: Boolean = false
+
     /** The hero ids — removed from their source rails so nothing repeats. */
     internal var heroIdCache: Set<String> = emptySet()
 
@@ -206,14 +210,21 @@ class DiscoverViewModel @Inject constructor(
         )
 
         // 2 — New on OTT (mixed list = batch page minus hero; a selected tab
-        // replaces the items through [selectOttProvider]).
+        // replaces the items through [selectOttProvider]). The mixed rail's
+        // paging comes from the batch rail itself (item 3); a provider
+        // session keeps ITS page/hasNextPage until deselect restores the
+        // mixed paging.
         ottMixedItems = newOtt.filterNot { it.id in heroIdCache }.map { it.toCard() }
+        ottMixedHasNextPage = batch.rails["new-ott"]?.hasNextPage ?: false
         val currentOtt = (_state.value as? DiscoverState.Loaded)?.ott ?: OttRailState()
         val ottState = OttRailState(
             providers = providers?.let { curateProviders(it) } ?: currentOtt.providers,
             selected = currentOtt.selected,
             items = if (currentOtt.selected != null) currentOtt.items else ottMixedItems,
             loading = currentOtt.loading,
+            page = if (currentOtt.selected != null) currentOtt.page else 1,
+            hasNextPage = if (currentOtt.selected != null) currentOtt.hasNextPage else ottMixedHasNextPage,
+            loadingMore = false,
         )
 
         // 3+ — the curated collections, in the owner's exact order.

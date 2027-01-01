@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mavero.app.data.network.dto.DiscoverProviderDto
@@ -41,7 +42,6 @@ import com.mavero.app.ui.components.MaveroImage
 import com.mavero.app.ui.components.MediaCardData
 import com.mavero.app.ui.components.SkeletonRail
 import com.mavero.app.ui.theme.Spacing
-import com.mavero.app.ui.theme.TextMuted
 
 // ----------------------------------------------------------------------
 // Continue Watching rail (spec §3) — unchanged in round 2.
@@ -134,13 +134,17 @@ internal fun ContinueWatchingCard(card: ContinueCard, onClick: () -> Unit) {
     }
 }
 
-/** One titled rail of collection cards (the §5 pattern — every rail identical). */
+/** One titled rail of collection cards (the §5 pattern — every rail identical).
+ *  ROUND 4 (item 3) — every rail paginates: a trailing trigger composes at
+ *  the row's end and asks the ViewModel for the next page (the SAME UX the
+ *  theatre rail has had since round 2). */
 @Composable
 fun DiscoverCollectionRail(
     rail: DiscoverRail,
     onTitleClick: (MediaCardData) -> Unit,
     onPlayClick: (MediaCardData) -> Unit,
     onViewAll: (() -> Unit)?,
+    onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // ROUND 3 (item 14) — a subtle one-shot fade/slide-in on the rail's
@@ -178,17 +182,46 @@ fun DiscoverCollectionRail(
                     onPlay = { onPlayClick(item) },
                 )
             }
+            if (rail.hasNextPage) {
+                item(key = "${rail.id}-load-more") {
+                    RailLoadMoreTrigger(page = rail.page, loading = rail.loadingMore, onLoadMore = onLoadMore)
+                }
+            }
         }
         Spacer(Modifier.height(Spacing.xl))
     }
 }
 
 // ----------------------------------------------------------------------
-// ROUND 2 (item 17) — the Running-in-Theatre rail with automatic paging:
-// a trailing trigger composes as the row scrolls to its end and asks the
-// ViewModel for the next rail page (deduped against the hero + on-screen
-// items in the VM).
+// ROUND 2 (item 17) — the Running-in-Theatre rail with automatic paging.
+// ROUND 4 (item 3) — the trailing trigger is now the SHARED
+// [RailLoadMoreTrigger]; every rail (theatre / OTT / the 11 collections)
+// gets the same one-shot trigger + shimmer placeholder UX.
 // ----------------------------------------------------------------------
+
+/**
+ * ROUND 4 (item 3) — the shared rail load-more: composes as the row's end
+ * comes into view and fires the next-page fetch ONCE per page change; a
+ * shimmer placeholder card sits in its place while the fetch runs.
+ */
+@Composable
+internal fun RailLoadMoreTrigger(page: Int, loading: Boolean, onLoadMore: () -> Unit) {
+    LaunchedEffect(page) { onLoadMore() }
+    Box(
+        modifier = Modifier
+            .size(width = 64.dp, height = DiscoverCardWidth * 3f / 2f),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            com.mavero.app.ui.components.ShimmerBox(
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 14.dp,
+            )
+        } else {
+            LoadMoreTrigger(onLoadMore = onLoadMore)
+        }
+    }
+}
 
 @Composable
 fun DiscoverTheatreRail(
@@ -218,24 +251,9 @@ fun DiscoverTheatreRail(
                 )
             }
             if (theatre.hasNextPage) {
-                // The pager trigger — composes as the end of the row comes
-                // into view, firing the next-page fetch automatically.
+                // The pager trigger (the shared item-3 trigger).
                 item(key = "theatre-load-more") {
-                    LaunchedEffect(theatre.page) { onLoadMore() }
-                    Box(
-                        modifier = Modifier
-                            .size(width = 64.dp, height = DiscoverCardWidth * 3f / 2f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (theatre.loadingMore) {
-                            com.mavero.app.ui.components.ShimmerBox(
-                                modifier = Modifier.fillMaxSize(),
-                                cornerRadius = 14.dp,
-                            )
-                        } else {
-                            LoadMoreTrigger(onLoadMore = onLoadMore)
-                        }
-                    }
+                    RailLoadMoreTrigger(page = theatre.page, loading = theatre.loadingMore, onLoadMore = onLoadMore)
                 }
             }
         }
@@ -248,6 +266,8 @@ fun DiscoverTheatreRail(
 // cards. A selected provider re-queries the rail (the rail endpoint's
 // provider dimension); tapping the selected tab again deselects it. With a
 // provider selected every card carries that app's logo chip (bottom-left).
+// ROUND 4 (item 3) — the rail PAGINATES (with and without a provider tab)
+// through the same shared trigger.
 // ----------------------------------------------------------------------
 
 @Composable
@@ -257,6 +277,7 @@ fun DiscoverOttRail(
     onPlayClick: (MediaCardData) -> Unit,
     onViewAll: () -> Unit,
     onSelectProvider: (DiscoverProviderDto?) -> Unit,
+    onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (ott.items.isEmpty() && !ott.loading) return
@@ -295,16 +316,22 @@ fun DiscoverOttRail(
                         providerLogoUrl = ott.selected?.logoUrl?.takeIf { it.isNotBlank() },
                     )
                 }
+                if (ott.hasNextPage) {
+                    item(key = "ott-load-more") {
+                        RailLoadMoreTrigger(page = ott.page, loading = ott.loadingMore, onLoadMore = onLoadMore)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(Spacing.xl))
     }
 }
 
-/** One OTT app tab — ROUND 3 (item 5): ICON ONLY, bigger (~22 dp logo on a
- *  26 dp chip inside a 40 dp pill). Selected = the white pill, unselected =
- *  the muted pill; the logo keeps its white chip on the muted state so
- *  every provider logo stays legible. */
+/** One OTT app tab — ROUND 4 (item 2): icon ONLY on a transparent 48 dp tap
+ *  target. Both boxes (the pill background + the white logo chip) and the
+ *  border are GONE — just the provider logo, bigger (~34 dp). Selected = a
+ *  2 dp white ring around the logo + full opacity; unselected = ~60 % alpha.
+ *  Providers without a logo keep the two-letter mark, same states. */
 @Composable
 internal fun OttProviderTab(
     provider: DiscoverProviderDto,
@@ -314,23 +341,22 @@ internal fun OttProviderTab(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(width = 48.dp, height = 40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color.White else MaterialTheme.colorScheme.surfaceContainer)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Color.White else com.mavero.app.ui.theme.Outline,
-                shape = RoundedCornerShape(12.dp),
-            )
+            .size(48.dp)
             .clickable(onClick = onClick),
     ) {
         if (provider.logoUrl.isNotBlank()) {
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (selected) Color.Transparent else Color.White.copy(alpha = 0.94f))
-                    .padding(2.dp),
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .then(
+                        if (selected) {
+                            Modifier.border(2.dp, Color.White, RoundedCornerShape(9.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .graphicsLayer { alpha = if (selected) 1f else 0.6f },
                 contentAlignment = Alignment.Center,
             ) {
                 MaveroImage(
@@ -342,8 +368,9 @@ internal fun OttProviderTab(
         } else {
             Text(
                 text = provider.name.take(2).uppercase(),
-                color = if (selected) Color.Black else TextMuted,
+                color = Color.White.copy(alpha = if (selected) 1f else 0.6f),
                 style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
             )
         }
     }

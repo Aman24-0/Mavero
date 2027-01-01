@@ -80,6 +80,8 @@ fun DiscoverHeroCarousel(
     hero: List<HeroSlide>,
     heroHeight: Dp,
     heroExtras: Map<String, HeroExtras>,
+    /** The animated ambient colour — drives the bottom fade (item 1). */
+    ambientColor: Color,
     onActivePage: (HeroSlide) -> Unit,
     onAmbientColor: (Int?) -> Unit,
     onPlay: (HeroSlide) -> Unit,
@@ -144,6 +146,7 @@ fun DiscoverHeroCarousel(
                     slide = hero[page],
                     heroHeight = heroHeight,
                     extras = heroExtras[hero[page].dto.id],
+                    ambientColor = ambientColor,
                     onPlay = { onPlay(hero[page]) },
                     onDetails = { onDetails(hero[page]) },
                 )
@@ -171,6 +174,7 @@ private fun HeroSlideContent(
     slide: HeroSlide,
     heroHeight: Dp,
     extras: HeroExtras?,
+    ambientColor: Color,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
 ) {
@@ -190,6 +194,23 @@ private fun HeroSlideContent(
             modifier = Modifier.fillMaxSize(),
         )
 
+        // ROUND 4 (item 1) — the LIGHT legibility scrim: a short ~140 dp
+        // gradient behind the text block, max alpha 0.35. The content
+        // column's own heavy gradient (Transparent → Black 0.66 → 0.92 —
+        // the "inner dark shadow" band inside the poster) is GONE; this
+        // scrim keeps the text readable without ever reading as a band.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(140.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)),
+                    ),
+                ),
+        )
+
         // Top scrim — keeps the transparent overlay header readable over
         // bright art (item 1: the header is transparent, so the slide owns
         // the legibility).
@@ -204,18 +225,35 @@ private fun HeroSlideContent(
                 ),
         )
 
+        // The SINGLE, taller bottom fade (item 1) — drawn OVER the scrim so
+        // its last stop fully owns the bottom edge: Transparent → the slide's
+        // ambient colour (alpha 0.55) → the page colour at the hero's edge
+        // (ambient composited over #050708, [ambientPageEdgeColor]). The fade
+        // ends exactly where the page background begins — no hard line, and
+        // the wash below continues in the same colour (item 7). The text
+        // column draws AFTER it, so the buttons never dim under the fade.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(130.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.5f to ambientColor.copy(alpha = 0.55f),
+                        1f to ambientPageEdgeColor(ambientColor),
+                    ),
+                ),
+        )
+
         // Bottom-aligned block — logo/title · ONE meta line · chip + rating ·
         // buttons (item 3: icon + label). Everything CENTRED: the calm
-        // premium composition.
+        // premium composition. NO background of its own (item 1 — the
+        // legibility scrim + the bottom fade behind it do the work).
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f), Color.Black.copy(alpha = 0.92f)),
-                    ),
-                )
                 .padding(horizontal = Spacing.lg)
                 .padding(bottom = Spacing.lg, top = 56.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -288,22 +326,9 @@ private fun HeroSlideContent(
             }
         }
 
-        // ROUND 3 (item 11) — the hero's bottom edge BLENDS into the app
-        // background: a ~64 dp vertical gradient (transparent → #050708)
-        // over the slide's bottom edge, so the hard poster line is gone and
-        // the ambient wash below continues seamlessly. The dots live BELOW
-        // the hero in the page area and stay clear of this fade.
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(64.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, com.mavero.app.ui.theme.Background),
-                    ),
-                ),
-        )
+        // ROUND 4 (item 1) — the OLD 64 dp fade box (Transparent →
+        // Background) is GONE — the single 130 dp ambient fade above owns
+        // the bottom edge, and the dots below the hero stay clear of it.
     }
 }
 

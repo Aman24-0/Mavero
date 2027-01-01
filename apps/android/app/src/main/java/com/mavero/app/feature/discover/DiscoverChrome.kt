@@ -232,28 +232,50 @@ fun DiscoverFloatingActions(
 }
 
 // ----------------------------------------------------------------------
-// ROUND 2 (item 13) — the AMBIENT WASH behind the page: the active hero
-// backdrop's dominant colour, darkened (see [sampleAmbientColor]), as a
-// low-alpha vertical gradient over the base #050708, animated on slide
-// change. Base stays #050708 → text keeps its contrast.
+// ROUND 2 (item 13) + ROUND 4 (item 7) — the AMBIENT WASH behind the page:
+// the active hero backdrop's dominant colour, darkened (see
+// [sampleAmbientColor]), as ONE long, gentle vertical gradient across the
+// FULL page height (the old gradient collapsed to the base background by
+// ~42 % of the screen, leaving pure black below). The wash is a FIXED
+// layer behind the content — it never scrolls with the list and sits
+// behind every card, so card backgrounds are never tinted by it. The
+// colour is animated on slide change (the animation lives at the screen —
+// the same animated colour drives the hero's bottom fade, item 1, so the
+// two layers stay perfectly in sync).
 // ----------------------------------------------------------------------
 
+/**
+ * ROUND 4 (items 1/7) — the wash's alpha where the hero's bottom edge meets
+ * the page (the hero ends ~58 % down the screen — between the 55 % and 80 %
+ * stops, ≈ 0.14). The hero's bottom fade ends in the SAME composited colour
+ * so the hero → page transition is seamless (no dark step at the edge).
+ */
+internal const val AMBIENT_ALPHA_AT_HERO_EDGE = 0.14f
+
+/**
+ * The page colour at the hero's bottom edge: the app background with the
+ * ambient wash composited over it at [AMBIENT_ALPHA_AT_HERO_EDGE] — the
+ * exact colour the page shows just below the hero. The hero's bottom fade
+ * ends in THIS colour (item 1: the fade must end exactly where the page
+ * background begins — no hard line; item 7: it must end in the ambient).
+ */
+internal fun ambientPageEdgeColor(ambient: Color): Color =
+    androidx.compose.ui.graphics.lerp(com.mavero.app.ui.theme.Background, ambient, AMBIENT_ALPHA_AT_HERO_EDGE)
+
+/** The wash stops (item 7): 0.45 @ 0% → 0.30 @ 25% → 0.16 @ 55% → 0.07 @
+ *  80% → 0 @ 100% of the FULL page height. */
 @Composable
-fun DiscoverAmbientWash(ambientArgb: Int?, modifier: Modifier = Modifier) {
-    val target = ambientArgb?.let { Color(it) } ?: com.mavero.app.ui.theme.Background
-    val animated by androidx.compose.animation.animateColorAsState(
-        targetValue = target,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 700),
-        label = "ambient-wash",
-    )
+fun DiscoverAmbientWash(color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to animated.copy(alpha = 0.5f),
-                    0.42f to animated.copy(alpha = 0.16f),
-                    1f to com.mavero.app.ui.theme.Background,
+                    0f to color.copy(alpha = 0.45f),
+                    0.25f to color.copy(alpha = 0.30f),
+                    0.55f to color.copy(alpha = 0.16f),
+                    0.80f to color.copy(alpha = 0.07f),
+                    1f to color.copy(alpha = 0f),
                 ),
             ),
     )

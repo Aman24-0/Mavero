@@ -75,6 +75,23 @@ class DiscoverRepository @Inject constructor(
         catalogCache.peekList("discover/coll/$collectionId", MediaListItemDto.serializer())
 
     /**
+     * ROUND 4 (item 3) — GET /api/discover/filter?collection=<id>&page=N —
+     * the collection rail's NEXT pages. The initial rail=1 slice is page 1
+     * only; the NON-rail filter endpoint pages the SAME collection preset
+     * ({ ok, items, page, hasNextPage }). Not cached — the rail appends the
+     * fresh page and dedups by id; an empty page / hasNextPage=false ends
+     * the paging (the endpoint can honestly return an empty merge page when
+     * a leg runs dry, so the empty-page stop is part of the contract).
+     */
+    suspend fun collectionRailPage(collectionId: String, page: Int): Result<DiscoverFilterResponse> = runCatching {
+        val response = timed("discover/coll/$collectionId/p$page") {
+            api.discoverFilter(collection = collectionId, page = page)
+        }
+        if (!response.ok) error(response.error?.message ?: "Discover is unavailable.")
+        response
+    }
+
+    /**
      * GET /api/discover/filter?<query> — the paged multi-filter grid ("View
      * all", the filter sheet, the vibe results). Paged by the caller
      * ("Load more"); page 1 of each query is cached MEMORY-ONLY so the

@@ -179,7 +179,12 @@ class DiscoverFilterGridViewModel @Inject constructor(
         _sheet.value = transform(_sheet.value)
     }
 
-    /** Pre-fills the sheet from the ACTIVE query (reopen shows what is on). */
+    /**
+     * Pre-fills the sheet from the ACTIVE query (reopen shows what is on).
+     * ROUND 4 (item 4): the sheet never touches the journey dimensions —
+     * section / collection / mood stay on the query untouched; only the
+     * sheet's own dimensions are read back here.
+     */
     fun prefillSheetFromQuery() {
         val q = _query.value
         _sheet.value = FilterSheet(
@@ -196,12 +201,20 @@ class DiscoverFilterGridViewModel @Inject constructor(
         )
     }
 
-    /** Sheet Apply — the query IS the sheet's filter now (changed in place). */
-    fun applySheet() {
-        _sheet.value.toQuery()?.let { applied ->
-            _query.value = applied
-            load()
+    /** Sheet Apply — ROUND 4 (item 4): the sheet MERGES onto the ACTIVE
+     *  query ([mergedWith]) — section / collection / mood survive, only the
+     *  sheet's dimensions replace. Returns TRUE when the merged query has
+     *  no filter left (the sheet was emptied on a bare grid) — the "no
+     *  filter → rails" rule, the SAME contract [removeChip] returns. */
+    fun applySheet(): Boolean {
+        val merged = _query.value.mergedWith(_sheet.value)
+        if (merged.isEmptyForGrid) {
+            _query.value = merged
+            return true
         }
+        _query.value = merged
+        load()
+        return false
     }
 
     /** Long-press clear (item 13) — every dimension resets; the grid then

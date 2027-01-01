@@ -6,7 +6,12 @@ import com.mavero.app.data.network.dto.MediaListItemDto
 import com.mavero.app.data.network.dto.WatchProgressRecordDto
 import com.mavero.app.ui.components.MediaCardData
 
-/** One of the fixed rails under the hero (the curated collections). */
+/** One of the fixed rails under the hero (the curated collections).
+ *  ROUND 4 (item 3) — every rail paginates: the initial rail=1 slice is
+ *  page 1; the trailing trigger asks for the next filter-endpoint page.
+ *  hasNextPage starts TRUE (the rail=1 response always forces false — the
+ *  app cannot know from it whether more pages exist), so the trigger
+ *  exists for every rail and the first empty/false page ends the paging. */
 data class DiscoverRail(
     /** The collection id (grid prefill). */
     val id: String,
@@ -16,6 +21,10 @@ data class DiscoverRail(
     val items: List<MediaCardData>,
     /** True when "View all" opens the filter grid pre-filled with collection=<id>. */
     val isCollection: Boolean = true,
+    /** The last loaded filter-endpoint page (the rail=1 slice = page 1). */
+    val page: Int = 1,
+    val hasNextPage: Boolean = true,
+    val loadingMore: Boolean = false,
 )
 
 /** One hero carousel slide. */
@@ -71,7 +80,10 @@ data class VibeState(
     val failed: Boolean = false,
 )
 
-/** ROUND 2 (item 15) — the New-on-OTT rail's provider tabs + items. */
+/** ROUND 2 (item 15) — the New-on-OTT rail's provider tabs + items.
+ *  ROUND 4 (item 3) — the rail paginates (with and without a selected
+ *  provider tab) through the rail endpoint; page 1 is the batch's mixed
+ *  slice or the tab's own page-1 fetch. */
 data class OttRailState(
     /** The curated ~15 India OTT apps (the web's known-first ordering). */
     val providers: List<DiscoverProviderDto> = emptyList(),
@@ -79,6 +91,10 @@ data class OttRailState(
     val selected: DiscoverProviderDto? = null,
     val items: List<MediaCardData> = emptyList(),
     val loading: Boolean = false,
+    /** The last loaded rail-endpoint page. */
+    val page: Int = 1,
+    val hasNextPage: Boolean = false,
+    val loadingMore: Boolean = false,
 )
 
 /** ROUND 2 (item 17) — the Running-in-Theatre rail's pagination state. */
