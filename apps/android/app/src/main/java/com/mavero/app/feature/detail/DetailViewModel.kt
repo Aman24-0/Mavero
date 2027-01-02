@@ -14,9 +14,10 @@ import com.mavero.app.data.library.buildFavoriteRecord
 import com.mavero.app.data.network.dto.EpisodeDto
 import com.mavero.app.data.network.dto.MediaItemDto
 import com.mavero.app.data.network.dto.MediaListItemDto
-import com.mavero.app.data.network.dto.OneClickResponse
 import com.mavero.app.data.network.dto.OneClickSourceDto
 import com.mavero.app.data.network.dto.SeasonDto
+import com.mavero.app.data.network.dto.WatchProgressRecordDto
+import com.mavero.app.data.network.dto.progressKey
 import com.mavero.app.data.progress.ProgressRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,12 @@ import javax.inject.Inject
  * DIGITS (the prefixed content id was the root cause of "The One Click
  * request is invalid."), and a rejected request surfaces the EXACT outgoing
  * URL in DEBUG builds so a mismatch is diagnosable on the device.
+ *
+ * R7 (detail redesign) — the progress plumbing the new Play button and
+ * episode guide render from: the MOVIE's own progress record (the in-button
+ * fill + "Resume · 42% left") and EVERY episode record of a series/anime
+ * (the ✓ ticks, per-thumb bars, "N of M watched" line). The download state
+ * types moved to DetailDownloadModels.kt (file-size rule).
  */
 @HiltViewModel
 class DetailViewModel @Inject constructor(
@@ -99,6 +106,18 @@ class DetailViewModel @Inject constructor(
     val lastWatched: StateFlow<SeasonEpisode?> = _lastWatched.asStateFlow()
 
     data class SeasonEpisode(val season: Int, val episode: Int)
+
+    // ------------------------------------------------------------------
+    // R7 — progress records for the redesigned Play button + episode guide
+    // ------------------------------------------------------------------
+
+    /** The MOVIE's progress record (null = never watched). Series: null. */
+    private val _movieProgress = MutableStateFlow<WatchProgressRecordDto?>(null)
+    val movieProgress: StateFlow<WatchProgressRecordDto?> = _movieProgress.asStateFlow()
+
+    /** Every episode record of this series/anime, keyed "<season>:<episode>". */
+    private val _episodeProgress = MutableStateFlow<Map<String, WatchProgressRecordDto>>(emptyMap())
+    val episodeProgress: StateFlow<Map<String, WatchProgressRecordDto>> = _episodeProgress.asStateFlow()
 
     // ------------------------------------------------------------------
     // R4.1.2 — the device-local LIBRARY toggle (guests save too; signed in
@@ -199,6 +218,16 @@ class DetailViewModel @Inject constructor(
                             val s = record?.season
                             val e = record?.episode
                             if (s != null && e != null) _lastWatched.value = SeasonEpisode(s, e)
+                            // R7 — the episode guide's ✓/progress/RESUME data.
+                            _episodeProgress.value = progressRepository.recordsForContent(item.id)
+                                .filter { it.season != null && it.episode != null }
+                                .associateBy { "${it.season}:${it.episode}" }
+                        }
+                    } else {
+                        // R7 — the movie Play button's progress fill + sub-label.
+                        launch {
+                            _movieProgress.value = progressRepository
+                                .recordForKey(progressKey(item.type, item.id, null, null))
                         }
                     }
                     loadRecommendations(item)
@@ -290,35 +319,8 @@ class DetailViewModel @Inject constructor(
     }
 
     // ------------------------------------------------------------------
-    // One Click downloads (R1.2)
+    // One Click downloads (R1.2) — state types live in DetailDownloadModels.kt
     // ------------------------------------------------------------------
-
-    /** One resolved, ready-to-enqueue download. */
-    data class DownloadRequest(
-        val fileUrl: String,
-        val filename: String,
-        val notificationTitle: String,
-    )
-
-    sealed interface DownloadSheetState {
-        data object Closed : DownloadSheetState
-        data object Loading : DownloadSheetState
-        /** 404 — the One Click provider is disabled in the admin registry. */
-        data object Disabled : DownloadSheetState
-        /**
-         * A rejected/failed request. `debugUrl` carries the EXACT outgoing
-         * URL — rendered by the sheet in DEBUG builds ONLY (R1.2).
-         */
-        data class Error(val message: String, val debugUrl: String? = null) : DownloadSheetState
-        data class Available(
-            val response: OneClickResponse,
-            val season: Int?,
-            val episode: Int?,
-        ) : DownloadSheetState
-        data class Resolving(val card: OneClickSourceDto) : DownloadSheetState
-        data class Ready(val request: DownloadRequest) : DownloadSheetState
-        data class Started(val message: String) : DownloadSheetState
-    }
 
     private val _downloadState = MutableStateFlow<DownloadSheetState>(DownloadSheetState.Closed)
     val downloadState: StateFlow<DownloadSheetState> = _downloadState.asStateFlow()

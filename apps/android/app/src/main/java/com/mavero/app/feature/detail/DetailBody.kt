@@ -1,33 +1,30 @@
 package com.mavero.app.feature.detail
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,32 +36,48 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mavero.app.data.content.detailWebPath
 import com.mavero.app.data.network.dto.MediaItemDto
+import com.mavero.app.data.network.dto.WatchProgressRecordDto
 import com.mavero.app.feature.discover.toCard
-import com.mavero.app.ui.components.MaveroChip
+import com.mavero.app.ui.components.MediaCardData
 import com.mavero.app.ui.components.MaveroImage
-import com.mavero.app.ui.components.MediaRail
 import com.mavero.app.ui.components.SectionHeader
 import com.mavero.app.ui.components.SkeletonEpisodeRows
 import com.mavero.app.ui.theme.Background
+import com.mavero.app.ui.theme.Outline
 import com.mavero.app.ui.theme.SectionGap
 import com.mavero.app.ui.theme.Spacing
 import com.mavero.app.ui.theme.TextMuted
 
+/**
+ * R7 (detail redesign) — the page orchestrator. Section order (mockup §2):
+ * hero → poster+title+actions → Story → More details (fact grid) → Cast →
+ * Episodes (series/anime: season dropdown + watched line + rows) → You may
+ * like (Discover-style cards) → bottom. The old intent-based trailer and the
+ * action-row Share are gone (inline WebView trailer + hero Share instead).
+ */
 @Composable
 internal fun DetailBody(
     item: MediaItemDto,
+    listState: LazyListState,
+    trailerActive: Boolean,
+    onToggleTrailer: () -> Unit,
     onBack: () -> Unit,
+    onShare: () -> Unit,
     selectedSeason: Int?,
     seasonGuides: Map<Int, DetailViewModel.SeasonGuideState>,
     recommendations: DetailViewModel.RecommendationsState,
     libraryState: DetailViewModel.LibraryState,
+    lastWatched: DetailViewModel.SeasonEpisode?,
+    movieProgress: WatchProgressRecordDto?,
+    episodeProgress: Map<String, WatchProgressRecordDto>,
     onSelectSeason: (Int) -> Unit,
     onRetrySeasonGuide: (Int) -> Unit,
     onPlay: (Int?, Int?) -> Unit,
@@ -74,237 +87,79 @@ internal fun DetailBody(
     onToggleLibrary: () -> Unit,
     onRelatedClick: (type: String, tmdbId: String) -> Unit,
 ) {
-    val context = LocalContext.current
-    var overviewExpanded by remember(item.id) { mutableStateOf(false) }
-
-    fun openTrailer(key: String) {
-        // YouTube app FIRST (vnd.youtube:), browser fallback (R2.3).
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$key"))) }
-            .onFailure {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")))
-                }
-            }
-    }
-
-    fun share() {
-        val url = detailWebPath(
-            type = item.type,
-            tmdbId = item.numericTmdbId,
-            isAnime = item.isAnime,
-            animeFormat = item.animeFormat,
-        )
-        val send = Intent(Intent.ACTION_SEND).apply {
-            this.type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "Watch ${item.title} on Mavero: $url")
-        }
-        runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
-    }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        // 1. Backdrop hero (16:9) with the page-background gradient + Back.
+    val isSeries = item.seasonsData.isNotEmpty()
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+    ) {
+        // 1. Hero — full-bleed backdrop + glass controls (+ inline trailer).
         item(key = "hero") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
-            ) {
-                val heroArt = item.backdropHero ?: item.backdrop
-                // R6.3 — shimmer while the hero loads, neutral fallback.
-                MaveroImage(
-                    url = heroArt,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                // Gradient into the page background (web hero treatment).
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.55f to Color.Transparent,
-                                1f to Background,
-                            ),
-                        ),
-                )
-                DetailTopBar(
-                    onBack = { onBack() },
-                    transparent = true,
-                    // R6.4 — the hero is full-bleed: keep the Back button below
-                    // the status bar (the Loading branch pads its own column).
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .statusBarsPadding(),
-                )
-            }
+            DetailHero(
+                item = item,
+                trailerActive = trailerActive,
+                onToggleTrailer = onToggleTrailer,
+                onBack = onBack,
+                onShare = onShare,
+            )
         }
 
-        // 2. Poster + title block.
-        item(key = "title-block") {
-            Column(Modifier.padding(horizontal = Spacing.lg)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    // R6.3 — the 2:3 poster: shimmer placeholder, no jumps.
-                    MaveroImage(
-                        url = item.poster,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .width(110.dp)
-                            .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(10.dp)),
-                    )
-                    Spacer(Modifier.width(Spacing.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            item.title,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        Spacer(Modifier.height(Spacing.xs))
-                        val meta = listOfNotNull(
-                            item.year.takeIf { it > 0 }?.toString(),
-                            item.runtime.takeIf { it.isNotBlank() },
-                            item.rating.takeIf { it > 0.0 }?.let { String.format(java.util.Locale.ROOT, "%.1f", it) },
-                            item.maturity?.takeIf { it.isNotBlank() },
-                        ).joinToString("  ·  ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (item.genres.isNotEmpty()) {
-                            Spacer(Modifier.height(Spacing.xs))
-                            Text(
-                                item.genres.joinToString("  ·  "),
-                                color = TextMuted,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                // 3. Action row: Play (primary) · Trailer · Download (movie only) · Share.
-                Spacer(Modifier.height(Spacing.md))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .clickable {
-                                if (item.seasonsData.isEmpty()) onPlay(null, null) else onPlaySeries()
-                            }
-                            .padding(vertical = Spacing.md),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(
-                                Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text("Play", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    item.trailerKey?.takeIf { it.isNotBlank() }?.let { key ->
-                        ActionIconButton(
-                            icon = { Icon(Icons.Filled.SmartDisplay, contentDescription = "Trailer", tint = MaterialTheme.colorScheme.onSurface) },
-                            onClick = { openTrailer(key) },
-                        )
-                    }
-                    // R1.1.5 — the top-level Download button exists for MOVIES
-                    // only; series/anime download per episode below.
-                    if (item.seasonsData.isEmpty()) {
-                        ActionIconButton(
-                            icon = { Icon(Icons.Filled.Download, contentDescription = "Download", tint = MaterialTheme.colorScheme.onSurface) },
-                            onClick = onDownloadClick,
-                        )
-                    }
-                    // R4.1.2 — Add to Library (EVERY type; guests save too).
-                    // In-library = filled bookmark, out = outline.
-                    ActionIconButton(
-                        icon = {
-                            Icon(
-                                if (libraryState.inLibrary) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                contentDescription = if (libraryState.inLibrary) "In your library" else "Add to library",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        },
-                        onClick = onToggleLibrary,
-                    )
-                    ActionIconButton(
-                        icon = { Icon(Icons.Filled.Share, contentDescription = "Share", tint = MaterialTheme.colorScheme.onSurface) },
-                        onClick = { share() },
-                    )
-                }
-            }
+        // 2. Poster + title block (overlaps the hero) + the action row.
+        item(key = "head") {
+            val resume = lastWatched
+            val playModel = buildPlayButtonModel(
+                isSeries = isSeries,
+                movieRecord = movieProgress,
+                resumeSeason = resume?.season,
+                resumeEpisode = resume?.episode,
+                resumeEpisodeRecord = resume?.let { episodeProgress["${it.season}:${it.episode}"] },
+            )
+            DetailHead(
+                item = item,
+                playModel = playModel,
+                inLibrary = libraryState.inLibrary,
+                onPlay = { if (isSeries) onPlaySeries() else onPlay(null, null) },
+                onDownload = onDownloadClick,
+                onToggleLibrary = onToggleLibrary,
+            )
         }
 
-        // 4. Metadata rows (label → value; only what the payload really carries).
-        item(key = "metadata") {
-            MetadataRows(item = item)
-        }
-
-        // 5. Overview — 4 lines + Read more.
+        // 3. Story — BEFORE the details (existing 4-line + Read more behaviour).
         if (item.description.isNotBlank()) {
-            item(key = "overview") {
-                Column(Modifier.padding(horizontal = Spacing.lg)) {
-                    SectionHeader("Story")
-                    Text(
-                        item.description,
-                        color = TextMuted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (overviewExpanded) Int.MAX_VALUE else 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (overviewExpanded) "Show less" else "Read more",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier
-                            .clickable { overviewExpanded = !overviewExpanded }
-                            .padding(vertical = Spacing.xs),
-                    )
-                }
+            item(key = "story") {
+                StorySection(
+                    description = item.description,
+                    modifier = Modifier.padding(top = Spacing.xl),
+                )
             }
         }
 
-        // 6. Cast rail.
+        // 4. More details — the 2-column fact grid.
+        item(key = "facts") {
+            Column(Modifier.padding(top = SectionGap)) {
+                SectionHeader("More details")
+                DetailFacts(item = item)
+            }
+        }
+
+        // 5. Cast rail.
         if (item.cast.isNotEmpty()) {
-            item(key = "cast-header") { SectionHeader("Cast") }
+            item(key = "cast-header") {
+                SectionHeader("Cast", modifier = Modifier.padding(top = SectionGap))
+            }
             item(key = "cast-rail") {
-                LazyRow(
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.lg),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    items(item.cast, key = { it.id.ifBlank { it.name } }) { member ->
-                        CastCard(member = member)
-                    }
-                }
+                DetailCast(members = item.cast)
             }
         }
 
-        // 7. Episodes (series/anime) — the season guide from the season endpoint.
-        if (item.seasonsData.isNotEmpty()) {
+        // 6. Episodes (series/anime) — season dropdown + watched + rows.
+        if (isSeries) {
             item(key = "episodes-header") {
-                Column {
-                    SectionHeader("Episodes")
-                    LazyRow(
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.lg),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        items(item.seasonsData, key = { it.number }) { season ->
-                            MaveroChip(
-                                label = "S${season.number}",
-                                selected = season.number == selectedSeason,
-                                onClick = { onSelectSeason(season.number) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(Spacing.sm))
-                }
+                DetailEpisodesHeader(
+                    item = item,
+                    selectedSeason = selectedSeason,
+                    onSelectSeason = onSelectSeason,
+                    modifier = Modifier.padding(top = SectionGap),
+                )
             }
             val guide = selectedSeason?.let { seasonGuides[it] }
             when (guide) {
@@ -312,27 +167,10 @@ internal fun DetailBody(
                     SkeletonEpisodeRows()
                 }
                 is DetailViewModel.SeasonGuideState.Error -> item(key = "episodes-error") {
-                    Row(
+                    SeasonErrorRow(
+                        onRetry = { onRetrySeasonGuide(selectedSeason ?: 0) },
                         modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "This season's episodes could not be loaded.",
-                            color = TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            "Retry",
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.primary)
-                                .clickable { onRetrySeasonGuide(selectedSeason ?: 0) }
-                                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                        )
-                    }
+                    )
                 }
                 is DetailViewModel.SeasonGuideState.Loaded -> {
                     val episodes = guide.season.episodes.sortedBy { it.number }
@@ -346,9 +184,21 @@ internal fun DetailBody(
                             )
                         }
                     } else {
+                        item(key = "watched-bar") {
+                            DetailWatchedBar(
+                                episodes = episodes,
+                                episodeRecords = episodeProgress,
+                                selectedSeason = selectedSeason,
+                                modifier = Modifier.padding(top = Spacing.xs),
+                            )
+                        }
                         items(episodes, key = { it.id }) { episode ->
-                            EpisodeRow(
+                            DetailEpisodeRow(
                                 episode = episode,
+                                record = episodeProgress["${episode.season}:${episode.number}"],
+                                isResume = lastWatched != null &&
+                                    lastWatched.season == episode.season &&
+                                    lastWatched.episode == episode.number,
                                 onPlay = { onPlay(episode.season, episode.number) },
                                 onDownload = { onEpisodeDownloadClick(episode.season, episode.number) },
                             )
@@ -358,18 +208,171 @@ internal fun DetailBody(
             }
         }
 
-        // 8. You may like — the classified recommendations rail.
+        // 7. You may like — the Discover-style cards (same data as before).
         if (recommendations is DetailViewModel.RecommendationsState.Loaded && recommendations.items.isNotEmpty()) {
             item(key = "related") {
-                MediaRail(
-                    title = "You may like",
-                    items = recommendations.items.map { it.toCard() },
-                    onItemClick = { onRelatedClick(it.type, it.tmdbId) },
-                    modifier = Modifier.padding(top = Spacing.sm),
-                )
+                Column(Modifier.padding(top = SectionGap)) {
+                    SectionHeader("You may like")
+                    RelatedRail(
+                        cards = recommendations.items.map { it.toCard() },
+                        onItemClick = onRelatedClick,
+                    )
+                }
             }
         }
 
         item(key = "bottom-space") { Spacer(Modifier.height(SectionGap)) }
+    }
+}
+
+/** Story: heading + 4 lines + Read more / Show less (behaviour unchanged). */
+@Composable
+private fun StorySection(description: String, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = modifier.padding(horizontal = Spacing.lg)) {
+        SectionHeader("Story")
+        Text(
+            description,
+            color = TextMuted,
+            fontSize = 13.5.sp,
+            lineHeight = 21.sp,
+            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = if (expanded) "Show less" else "Read more",
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clickable { expanded = !expanded }
+                .padding(top = Spacing.sm),
+        )
+    }
+}
+
+/** The season guide's inline error + retry (behaviour unchanged from R1.1). */
+@Composable
+private fun SeasonErrorRow(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "This season's episodes could not be loaded.",
+            color = TextMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "Retry",
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.primary)
+                .clickable(onClick = onRetry)
+                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        )
+    }
+}
+
+/**
+ * "You may like" — the Discover card look on the SAME recommendation data:
+ * 2:3 poster with the ★ badge top-right, 1-line title, "2023 · Movie" meta.
+ * Tap still opens that title's detail (unchanged); no play circle here.
+ */
+@Composable
+private fun RelatedRail(cards: List<MediaCardData>, onItemClick: (type: String, tmdbId: String) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(cards, key = { it.id }) { card ->
+            RelatedCard(card = card, onClick = { onItemClick(card.type, card.tmdbId) })
+        }
+    }
+}
+
+@Composable
+private fun RelatedCard(card: MediaCardData, onClick: () -> Unit) {
+    Column(Modifier.width(104.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, Outline, RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick),
+        ) {
+            val poster = card.posterSmall.ifBlank { card.posterUrl }
+            if (poster.isNotBlank()) {
+                MaveroImage(url = poster, contentDescription = card.title, modifier = Modifier.matchParentSize())
+            } else {
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Movie, contentDescription = null, tint = TextMuted)
+                }
+            }
+            // ★ badge top-right (the rating half of meta "2023 · 7.3").
+            card.meta?.substringAfterLast("·")?.trim()?.let { rating ->
+                if (rating.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Background.copy(alpha = 0.72f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Star,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(10.dp),
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(rating, color = Color.White, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+        Text(
+            card.title,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        card.tagMeta?.let {
+            Text(
+                it,
+                color = TextMuted,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The share intent for the hero / mini bar (same message as before R7). */
+@Composable
+internal fun rememberDetailShare(item: MediaItemDto): () -> Unit {
+    val context = LocalContext.current
+    return remember(item.id, context) {
+        {
+            val url = detailWebPath(
+                type = item.type,
+                tmdbId = item.numericTmdbId,
+                isAnime = item.isAnime,
+                animeFormat = item.animeFormat,
+            )
+            val send = Intent(Intent.ACTION_SEND).apply {
+                this.type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "Watch ${item.title} on Mavero: $url")
+            }
+            runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
+        }
     }
 }

@@ -137,7 +137,11 @@ fun MaveroNavHost() {
     val currentRoute = backStackEntry?.destination?.route
 
     // PART B1: the player is full-screen — no dock while it is visible.
-    val isFullScreenRoute = currentRoute == MaveroDestination.Player.route
+    // R7 — the DETAIL page joins it: the redesigned page owns the whole
+    // window (its hero starts at y = 0 behind the status bar) and back still
+    // works from the hero button / sticky mini bar / system back.
+    val isFullScreenRoute = currentRoute == MaveroDestination.Player.route ||
+        currentRoute == MaveroDestination.Detail.route
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -170,11 +174,11 @@ fun MaveroNavHost() {
             exitTransition = { ExitTransition.None },
             popEnterTransition = { EnterTransition.None },
             popExitTransition = { ExitTransition.None },
-            // The player takes the whole window (edge-to-edge); every other
-            // route sits above the floating dock. ROUND 2 (item 1): only the
-            // BOTTOM inset is padded here — the Discover hero is full-bleed
-            // (behind the status bar); the other tab screens wrap themselves
-            // in a statusBarsPadding box below.
+            // The player AND the R7 detail page take the whole window
+            // (edge-to-edge); every other route sits above the floating dock.
+            // ROUND 2 (item 1): only the BOTTOM inset is padded here — the
+            // Discover hero is full-bleed (behind the status bar); the other
+            // tab screens wrap themselves in a statusBarsPadding box below.
             modifier = if (isFullScreenRoute) {
                 Modifier
             } else {

@@ -98,6 +98,39 @@ class ProgressRepository @Inject constructor(
     }
 
     /**
+     * R7 (detail redesign) — the record for ONE progress key (local first;
+     * signed-in fallback to the cloud), the movie Play button's "Resume ·
+     * 42% left" input. Null = never watched.
+     */
+    suspend fun recordForKey(recordKey: String): WatchProgressRecordDto? =
+        localRecord(recordKey)
+            ?: (if (authRepository.isSignedIn()) cloudRecord(recordKey) else null)
+
+    /**
+     * R7 (detail redesign) — every EPISODE record of one series/anime
+     * (contentId "series-1396" / "anime-30984"). Local records first; the
+     * cloud answer only tops up keys the device has never written, so a
+     * newer local position always wins. Feeds the episode guide's ✓ ticks,
+     * per-thumb progress bars and the "N of M watched" line.
+     */
+    suspend fun recordsForContent(contentId: String): List<WatchProgressRecordDto> {
+        val local = runCatching {
+            dataStore.data.first()
+                .asMap().values
+                .filterIsInstance<String>()
+                .mapNotNull { raw ->
+                    runCatching { json.decodeFromString(WatchProgressRecordDto.serializer(), raw) }.getOrNull()
+                }
+        }.getOrNull().orEmpty()
+            .filter { it.contentId == contentId }
+        if (!authRepository.isSignedIn()) return local
+        val cloud = runCatching { api.pullSync().progress }.getOrNull().orEmpty()
+            .filter { it.contentId == contentId }
+        val localKeys = local.map { it.key }.toSet()
+        return local + cloud.filterNot { it.key in localKeys }
+    }
+
+    /**
      * Resume position in ms. Local record first; signed-in fallback to the
      * cloud record. Returns 0 when nothing usable is stored.
      */
