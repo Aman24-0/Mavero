@@ -90,8 +90,9 @@ data class SearchResponse(
 
 /**
  * GET /api/upcoming — cursor-paginated release events (server `UpcomingItem`).
- * `providers` / `releaseKinds` / `source` are not rendered by the app and are
- * ignored via ignoreUnknownKeys.
+ * The Upcoming rebuild renders `providers` (India flatrate) and `releaseKinds`
+ * ("theatrical" | "digital") on the cards; `source` stays ignored via
+ * ignoreUnknownKeys.
  */
 @Serializable
 data class UpcomingResponse(
@@ -104,6 +105,14 @@ data class UpcomingResponse(
     val cursor: String = "",
     val errors: List<String> = emptyList(),
     val error: ApiErrorDto? = null,
+)
+
+/** One India flatrate provider on an upcoming title (server `provider`). */
+@Serializable
+data class UpcomingProviderDto(
+    val id: Int = 0,
+    val name: String = "",
+    val logo: String = "",
 )
 
 /** One upcoming release event (movie release / series-anime episode air date). */
@@ -127,6 +136,10 @@ data class UpcomingItemDto(
     val year: Int? = null,
     val rating: Double? = null,
     val genres: List<String> = emptyList(),
+    /** India flatrate apps carrying the title (the card's provider row). */
+    val providers: List<UpcomingProviderDto> = emptyList(),
+    /** Movie release channels — "theatrical" | "digital" (the Theatrical/OTT badges). */
+    val releaseKinds: List<String> = emptyList(),
 ) {
     /**
      * The numeric TMDB id for the detail route. The server event id carries

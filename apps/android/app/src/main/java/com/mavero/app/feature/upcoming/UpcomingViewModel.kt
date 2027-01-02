@@ -3,8 +3,9 @@ package com.mavero.app.feature.upcoming
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mavero.app.data.content.ContentRepository
+import com.mavero.app.data.content.UpcomingCursorExpiredException
 import com.mavero.app.data.network.dto.UpcomingItemDto
-import com.mavero.app.ui.components.MediaCardData
+import com.mavero.app.data.network.dto.UpcomingResponse
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,145 +14,416 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * ANDROID PHASE 2 (C4) — the Upcoming screen's state.
+ * UPCOMING REBUILD — the screen's state machine (the web +page.svelte logic).
  *
- * GET /api/upcoming is CURSOR-paginated: page 1 carries an opaque cursor the
- * client echoes back verbatim with the next page number ("Load more"). The
- * cursor is never parsed client-side — per the endpoint contract, a stale or
- * mismatched cursor is a structured error the server answers with a
- * restartable failure (this screen surfaces it as Error + Retry).
+ * PAGINATION: GET /api/upcoming with the compact cursor. The cursor is BOUND
+ * to the server filters — a CURSOR_FILTER_MISMATCH / CURSOR_STALE /
+ * INVALID_CURSOR answer restarts from page 1 ONCE (deterministic, never a
+ * loop; the web's restartPagination). A zero-progress page twice in a row
+ * becomes an explicit retry state (the web's streak breaker). No concurrent
+ * page requests; a stale response is discarded via a generation token.
  *
- * R5.1 (POLISH) — the owner's cold open took 10–12 s here every time: PAGE 1
- * is cached (memory + DataStore, write-through on every fetch) and painted
- * INSTANTLY on entry (stale-while-revalidate) while the network refresh runs;
- * only the FIRST-ever open shows the skeleton. R6.2 — pull-to-refresh.
+ * FILTERS: startDate/type/language are SERVER filters (a change resets the
+ * pagination to page 1 — skeleton replaces the stale list); when/kind/
+ * provider/genre/q/reminders are CLIENT filters over the LOADED items
+ * (instant, no round-trip — the cursor pagination keeps loading).
+ *
+ * CACHE: only the DEFAULT filter state keeps the R5.1 stale-while-revalidate
+ * instant paint (the repository caches exactly that state).
+ *
+ * REMINDERS: device-local via [UpcomingRemindersStore]; the bell toggles,
+ * "My reminders" is a client-filter mode, and due reminders announce once
+ * per open (banner text surfaced through [announcement]).
  */
 @HiltViewModel
 class UpcomingViewModel @Inject constructor(
     private val contentRepository: ContentRepository,
+    private val remindersStore: UpcomingRemindersStore,
 ) : ViewModel() {
 
+    // ------------------------------------------------------------------
+    // State
+    // ------------------------------------------------------------------
+
     sealed interface UpcomingState {
+        /** First-ever open with an empty cache. */
         data object Loading : UpcomingState
-        data object Error : UpcomingState
+
+        /** The page-1 load itself failed with nothing cached to show. */
+        data class Error(val message: String) : UpcomingState
+
         data class Loaded(
-            val items: List<UpcomingCard>,
+            /** ALL loaded items (every cursor page), deduped by id. */
+            val items: List<UpcomingCardModel>,
+            /** The applied SERVER filters. */
+            val server: UpcomingServerFilters,
+            /** The applied CLIENT filters (instant layer). */
+            val client: UpcomingClientFilters,
+            val page: Int,
+            val cursor: String,
             val hasNextPage: Boolean,
+            /** The next cursor page fetch is in flight (sentinel row). */
             val loadingMore: Boolean = false,
-            /** True while the background page-1 refresh runs (pull-to-refresh). */
+            /** Pull-to-refresh / background page-1 refresh in flight. */
             val refreshing: Boolean = false,
+            /** A server-filter change is in flight — skeleton replaces the list. */
+            val filterPending: Boolean = false,
+            /** Pagination failure — the sentinel offers Retry (never silent). */
+            val loadMoreError: String? = null,
+            /** Partial source failures (errors[] on the responses). */
+            val warnings: List<String> = emptyList(),
         ) : UpcomingState
     }
-
-    /** One list row: the card + the display fields that only Upcoming carries. */
-    data class UpcomingCard(
-        val data: MediaCardData,
-        /** ISO date (YYYY-MM-DD) or episode air date. */
-        val date: String,
-        /** "S1 · E2" for series/anime episode events; null for movies. */
-        val episodeInfo: String?,
-        /** movie | series | anime — shown as the item's type tag. */
-        val type: String,
-    )
 
     private val _state = MutableStateFlow<UpcomingState>(UpcomingState.Loading)
     val state: StateFlow<UpcomingState> = _state.asStateFlow()
 
-    private var cursor: String? = null
-    private var page = 1
+    /** The device reminder list (drives every bell + the My-reminders mode). */
+    private val _reminders = MutableStateFlow<List<UpcomingReminder>>(emptyList())
+    val reminders: StateFlow<List<UpcomingReminder>> = _reminders.asStateFlow()
+
+    /** One-shot banner: "<Title> is out today" (consumed by the screen). */
+    private val _announcement = MutableStateFlow<String?>(null)
+    val announcement: StateFlow<String?> = _announcement.asStateFlow()
+
+    fun consumeAnnouncement() {
+        _announcement.value = null
+    }
+
+    /** Today's UTC date — the countdown/zoom/reset baseline (fixed per VM). */
+    val today: String = todayUtcDate()
+
+    private val defaultServerFilters = UpcomingServerFilters(startDate = today)
+
+    /** Generation token — bumped by EVERY state-invalidating transition. */
+    private var requestToken = 0
+    private var zeroProgressStreak = 0
+    /** Guard: the cursor-recovery restart may run ONCE per filter state. */
+    private var restartUsed = false
 
     init {
+        viewModelScope.launch {
+            remindersStore.reminders.collect { _reminders.value = it }
+        }
+        viewModelScope.launch {
+            val due = runCatching {
+                remindersStore.consumeDueAnnouncements(today)
+            }.getOrDefault(emptyList())
+            if (due.isNotEmpty()) {
+                _announcement.value = due.first().title + " is out today"
+            }
+        }
         load()
     }
 
+    // ------------------------------------------------------------------
+    // Page-1 load (entry, pull-to-refresh, retry)
+    // ------------------------------------------------------------------
+
+    /** Entry load: paint the cached DEFAULT page 1, then refresh over it. */
     fun load() {
-        cursor = null
-        page = 1
+        requestToken += 1
+        zeroProgressStreak = 0
         viewModelScope.launch {
-            // R5.1 phase 1 — paint the cached page 1 immediately (stale ok).
-            val cached = contentRepository.upcomingFirstPageCache()
+            val cached = runCatching { contentRepository.upcomingFirstPageCache() }.getOrNull()
             if (cached != null && cached.items.isNotEmpty()) {
                 _state.value = UpcomingState.Loaded(
-                    items = cached.items.map(UpcomingItemDto::toCard),
+                    items = cached.items.map(UpcomingItemDto::toCardModel),
+                    server = defaultServerFilters,
+                    client = UpcomingClientFilters(),
+                    page = 1,
+                    cursor = cached.cursor,
                     hasNextPage = cached.hasNextPage,
                     refreshing = true,
                 )
             } else {
                 _state.value = UpcomingState.Loading
             }
+            fetchFirstPage(defaultServerFilters, UpcomingClientFilters(), keepClient = true)
+        }
+    }
 
-            // Phase 2 — the network refresh (write-through cache inside).
-            contentRepository.upcoming(page = 1, cursor = null).fold(
-                onSuccess = { response ->
-                    cursor = response.cursor
-                    page = 1
-                    _state.value = UpcomingState.Loaded(
-                        items = response.items.map(UpcomingItemDto::toCard),
-                        hasNextPage = response.hasNextPage,
-                        refreshing = false,
-                    )
-                },
-                onFailure = {
-                    // Refresh failed but a cached copy may be on screen — keep
-                    // it; only a truly empty screen becomes the Error state.
-                    when (val current = _state.value) {
-                        is UpcomingState.Loaded -> _state.value = current.copy(refreshing = false)
-                        else -> _state.value = UpcomingState.Error
+    /** Pull-to-refresh — the cached copy paints, the network refreshes. */
+    fun refresh() = load()
+
+    private suspend fun fetchFirstPage(
+        server: UpcomingServerFilters,
+        client: UpcomingClientFilters,
+        keepClient: Boolean,
+    ) {
+        val token = ++requestToken
+        val effectiveClient = if (keepClient) {
+            (_state.value as? UpcomingState.Loaded)?.client ?: client
+        } else {
+            client
+        }
+        contentRepository.upcoming(
+            page = 1,
+            cursor = null,
+            startDate = server.startDate.takeIf { it != today },
+            type = server.type.api,
+            language = server.language,
+        ).fold(
+            onSuccess = { response ->
+                if (token != requestToken) return
+                restartUsed = false
+                _state.value = UpcomingState.Loaded(
+                    items = response.items.map(UpcomingItemDto::toCardModel),
+                    server = server,
+                    client = effectiveClient,
+                    page = 1,
+                    cursor = response.cursor,
+                    hasNextPage = response.hasNextPage,
+                    warnings = response.errors,
+                )
+            },
+            onFailure = { error ->
+                if (token != requestToken) return
+                val message = (error as? UpcomingCursorExpiredException)
+                    ?.let { "This results page has expired. Retry to restart from the first page." }
+                    ?: "Upcoming releases are unavailable right now."
+                when (val current = _state.value) {
+                    // A cached copy is on screen — keep it, drop the spinner.
+                    is UpcomingState.Loaded if current.filterPending ->
+                        _state.value = current.copy(filterPending = false, refreshing = false)
+                    is UpcomingState.Loaded ->
+                        _state.value = current.copy(refreshing = false)
+                    else -> _state.value = UpcomingState.Error(message)
+                }
+            },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Filter transitions (the web's navigateToState split)
+    // ------------------------------------------------------------------
+
+    /**
+     * THE one apply path (sheet Apply, chips, Clear all): server-filter
+     * changes reset the pagination (page 1, skeleton while in flight);
+     * client-only changes re-filter the loaded items instantly.
+     */
+    fun applyState(server: UpcomingServerFilters, client: UpcomingClientFilters) {
+        val current = _state.value as? UpcomingState.Loaded
+        val serverChanged = current == null || !current.server.isSameServer(server)
+        if (!serverChanged) {
+            // Client-only: no round-trip — the loaded list re-filters now.
+            // The token bump also invalidates any in-flight loadMore (its
+            // append would land under stale filter state), so clear the
+            // flag here or the sentinel would spin forever.
+            requestToken += 1
+            _state.value = current!!.copy(client = client, loadMoreError = null, loadingMore = false)
+            return
+        }
+        restartUsed = false
+        zeroProgressStreak = 0
+        // The skeleton replaces the stale list while the page-1 fetch runs;
+        // the state rolls back automatically on failure (server + client are
+        // only ever committed together on success — the web's rollback rule).
+        if (current != null) {
+            _state.value = current.copy(filterPending = true, loadMoreError = null)
+        }
+        viewModelScope.launch { fetchFirstPage(server, client, keepClient = false) }
+    }
+
+    fun setType(type: UpcomingTypeOption) {
+        val current = _state.value as? UpcomingState.Loaded ?: return
+        if (current.server.type == type) return
+        applyState(current.server.copy(type = type), current.client)
+    }
+
+    fun setQuickDate(whenKey: UpcomingWhen) {
+        val current = _state.value as? UpcomingState.Loaded ?: return
+        val (key, startDate) = quickDateTarget(whenKey, today)
+        applyState(current.server.copy(startDate = startDate), current.client.copy(whenKey = key))
+    }
+
+    fun toggleRemindersMode() {
+        val current = _state.value as? UpcomingState.Loaded ?: return
+        applyState(current.server, current.client.copy(reminders = !current.client.reminders))
+    }
+
+    fun clearAllFilters() {
+        applyState(defaultServerFilters, UpcomingClientFilters())
+    }
+
+    /** One removable chip — clears exactly that filter (the web chip.clear). */
+    fun clearClientFilter(kind: ClearFilterKind) {
+        val current = _state.value as? UpcomingState.Loaded ?: return
+        when (kind) {
+            ClearFilterKind.WHEN -> {
+                // A cleared quick-date chip also resets the window start to
+                // today (the web's when-chip clear: when='' + startDate=today).
+                applyState(
+                    current.server.copy(startDate = today),
+                    current.client.copy(whenKey = UpcomingWhen.NONE),
+                )
+            }
+            ClearFilterKind.KIND -> applyState(current.server, current.client.copy(kind = UpcomingKind.ANY))
+            ClearFilterKind.PROVIDER -> applyState(current.server, current.client.copy(providerId = ""))
+            ClearFilterKind.GENRE -> applyState(current.server, current.client.copy(genre = ""))
+            ClearFilterKind.Q -> applyState(current.server, current.client.copy(q = ""))
+            ClearFilterKind.REMINDERS -> applyState(current.server, current.client.copy(reminders = false))
+            ClearFilterKind.LANGUAGE -> applyState(current.server.copy(language = "all"), current.client)
+        }
+    }
+
+    enum class ClearFilterKind { WHEN, KIND, PROVIDER, GENRE, Q, REMINDERS, LANGUAGE }
+
+    // ------------------------------------------------------------------
+    // Infinite scroll (the sentinel)
+    // ------------------------------------------------------------------
+
+    fun loadMore() {
+        val current = _state.value as? UpcomingState.Loaded ?: return
+        if (current.loadingMore || current.filterPending || !current.hasNextPage) return
+        if (current.loadMoreError != null) return // explicit retry required
+        if (current.cursor.isEmpty()) return
+        if (current.client.reminders) return // no pagination semantics there
+        val token = ++requestToken
+        _state.value = current.copy(loadingMore = true)
+        viewModelScope.launch {
+            val nextCursor = current.cursor
+            contentRepository.upcoming(
+                page = current.page + 1,
+                cursor = nextCursor,
+                startDate = current.server.startDate.takeIf { it != today },
+                type = current.server.type.api,
+                language = current.server.language,
+            ).fold(
+                onSuccess = { response -> onMoreLoaded(token, current, response) },
+                onFailure = { error ->
+                    if (token != requestToken) return@fold
+                    if (error is UpcomingCursorExpiredException) {
+                        restartPagination(token, current)
+                        return@fold
                     }
+                    _state.value = current.copy(
+                        loadingMore = false,
+                        loadMoreError = "Could not load more results.",
+                    )
                 },
             )
         }
     }
 
-    /** Pull-to-refresh (R6.2) — the cached copy paints, the network refreshes. */
-    fun refresh() {
-        load()
+    private fun onMoreLoaded(
+        token: Int,
+        current: UpcomingState.Loaded,
+        response: UpcomingResponse,
+    ) {
+        if (token != requestToken) return
+        if (!response.ok) {
+            if (isCursorError(response)) {
+                restartPagination(token, current)
+            } else {
+                _state.value = current.copy(
+                    loadingMore = false,
+                    loadMoreError = response.error?.message ?: "Could not load more results.",
+                )
+            }
+            return
+        }
+        // Dedupe by event id — never render the same event twice.
+        val existing = current.items.mapTo(HashSet()) { it.id }
+        val fresh = response.items.filter { it.id !in existing }
+        if (fresh.isEmpty() && response.hasNextPage) {
+            zeroProgressStreak += 1
+            if (zeroProgressStreak >= 2) {
+                _state.value = current.copy(
+                    loadingMore = false,
+                    loadMoreError = "The next page returned no new results. Retry to continue.",
+                )
+                return
+            }
+        } else {
+            zeroProgressStreak = 0
+        }
+        _state.value = current.copy(
+            items = current.items + fresh.map(UpcomingItemDto::toCardModel),
+            page = if (response.page > 0) response.page else current.page + 1,
+            cursor = response.cursor,
+            hasNextPage = response.hasNextPage,
+            loadingMore = false,
+            loadMoreError = null,
+            warnings = response.errors.ifEmpty { current.warnings },
+        )
     }
 
-    /** Appends the next cursor page ("Load more"). */
-    fun loadMore() {
-        val current = _state.value as? UpcomingState.Loaded ?: return
-        if (current.loadingMore || !current.hasNextPage) return
-        val nextCursor = cursor ?: return
-        val nextPage = page + 1
-        _state.value = current.copy(loadingMore = true)
+    private fun isCursorError(response: UpcomingResponse): Boolean {
+        val code = response.error?.code.orEmpty()
+        return code == "INVALID_CURSOR" || code == "CURSOR_STALE" || code == "CURSOR_FILTER_MISMATCH"
+    }
+
+    /**
+     * The controlled restart (the web's restartPagination): an expired/stale
+     * cursor refetches page 1 fresh and REPLACES the list — ONCE per filter
+     * state (a failing restart is a retry state, never a loop).
+     */
+    private fun restartPagination(token: Int, current: UpcomingState.Loaded) {
+        if (restartUsed) {
+            _state.value = current.copy(
+                loadingMore = false,
+                loadMoreError = "This results page has expired. Retry to restart from the first page.",
+            )
+            return
+        }
+        restartUsed = true
         viewModelScope.launch {
-            contentRepository.upcoming(page = nextPage, cursor = nextCursor).fold(
+            contentRepository.upcoming(
+                page = 1,
+                cursor = null,
+                startDate = current.server.startDate.takeIf { it != today },
+                type = current.server.type.api,
+                language = current.server.language,
+            ).fold(
                 onSuccess = { response ->
-                    cursor = response.cursor
-                    page = nextPage
-                    val merged = current.items + response.items.map(UpcomingItemDto::toCard)
+                    if (token != requestToken) return@fold
                     _state.value = UpcomingState.Loaded(
-                        items = merged,
+                        items = response.items.map(UpcomingItemDto::toCardModel),
+                        server = current.server,
+                        client = current.client,
+                        page = 1,
+                        cursor = response.cursor,
                         hasNextPage = response.hasNextPage,
-                        refreshing = false,
+                        warnings = response.errors,
                     )
                 },
                 onFailure = {
-                    when (val current2 = _state.value) {
-                        is UpcomingState.Loaded -> _state.value = current2.copy(loadingMore = false)
-                        else -> _state.value = UpcomingState.Error
-                    }
+                    if (token != requestToken) return@fold
+                    _state.value = current.copy(
+                        loadingMore = false,
+                        loadMoreError = "Could not refresh results. Retry to continue.",
+                    )
                 },
+            )
+        }
+    }
+
+    fun retryLoadMore() {
+        val current = _state.value as? UpcomingState.Loaded ?: return
+        zeroProgressStreak = 0
+        _state.value = current.copy(loadMoreError = null)
+        loadMore()
+    }
+
+    // ------------------------------------------------------------------
+    // Reminders (device-local)
+    // ------------------------------------------------------------------
+
+    fun toggleReminder(item: UpcomingCardModel) {
+        if (item.type != "movie" && item.type != "series" && item.type != "anime") return
+        viewModelScope.launch {
+            remindersStore.toggle(
+                UpcomingReminder(
+                    id = item.id,
+                    title = item.title,
+                    date = item.date,
+                    poster = item.poster,
+                    type = item.type,
+                    at = System.currentTimeMillis(),
+                ),
             )
         }
     }
 }
-
-/** Maps the server event to a card: date meta, S/E info, canonical detail identity. */
-fun UpcomingItemDto.toCard(): UpcomingViewModel.UpcomingCard = UpcomingViewModel.UpcomingCard(
-    data = MediaCardData(
-        // Event ids repeat per episode — keep the raw id for Lazy keys.
-        id = id,
-        title = title,
-        posterUrl = poster,
-        meta = null,
-        type = type,
-        tmdbId = tmdbId,
-    ),
-    date = date,
-    episodeInfo = listOfNotNull(season?.let { "S$it" }, episode?.let { "E$it" })
-        .joinToString(" · ")
-        .takeIf { it.isNotBlank() },
-    type = type,
-)

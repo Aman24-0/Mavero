@@ -161,24 +161,46 @@ class ContentRepository @Inject constructor(
     /**
      * GET /api/upcoming — cursor pagination. `cursor` is the opaque token from
      * the previous response, echoed back verbatim with the next page number.
+     * The cursor is BOUND to the server filters (startDate/type/language) —
+     * the server answers 400/409 with a cursor error code when they drift,
+     * surfaced here as [UpcomingCursorExpiredException] so the caller can
+     * restart from page 1 deterministically.
      *
-     * R5.1 — PAGE 1 (cursor == null) is WRITE-THROUGH cached: the owner's
-     * cold-open took 10–12 s on the Upcoming tab; every later open now paints
-     * the cached payload immediately and refreshes in the background.
+     * UPCOMING REBUILD — the full filter contract: [startDate] (YYYY-MM-DD,
+     * default today UTC), [type] ("movie" | "series" | "anime" — never "all"
+     * from this app), [language] ("all" or a closed code).
+     *
+     * PAGE-1 WRITE-THROUGH cache: ONLY the DEFAULT filter state is cached
+     * (bounded storage — every startDate/type/language combination would
+     * otherwise grow the DataStore without limit); the key stays
+     * "upcoming/p1" and the caller paints it only when the current filters
+     * ARE the default state.
      */
     suspend fun upcoming(
         page: Int = 1,
         cursor: String? = null,
-        type: String = "all",
+        startDate: String? = null,
+        type: String = "movie",
+        language: String = "all",
     ): Result<UpcomingResponse> = runCatching {
         val isPageOne = page == 1 && cursor == null
-        val response = timed("upcoming/p$page") { api.upcoming(page = page, cursor = cursor, type = type) }
-        if (!response.ok) error(response.error?.message ?: "Upcoming releases are unavailable.")
-        if (isPageOne) catalogCache.put("upcoming/p1", response, UpcomingResponse.serializer())
+        val response = timed("upcoming/p$page") {
+            api.upcoming(page = page, cursor = cursor, startDate = startDate, type = type, language = language)
+        }
+        if (!response.ok) {
+            val code = response.error?.code.orEmpty()
+            if (code == "INVALID_CURSOR" || code == "CURSOR_STALE" || code == "CURSOR_FILTER_MISMATCH") {
+                throw UpcomingCursorExpiredException(code)
+            }
+            error(response.error?.message ?: "Upcoming releases are unavailable.")
+        }
+        if (isPageOne && startDate == null && type == "movie" && language == "all") {
+            catalogCache.put("upcoming/p1", response, UpcomingResponse.serializer())
+        }
         response
     }
 
-    /** R5.1 — the cached Upcoming PAGE 1 for the instant paint. */
+    /** R5.1 — the cached Upcoming PAGE 1 for the instant paint (default filters only). */
     suspend fun upcomingFirstPageCache(): UpcomingResponse? =
         catalogCache.peek("upcoming/p1", UpcomingResponse.serializer())
 
@@ -394,3 +416,11 @@ sealed interface OneClickOutcome {
 /** Minimal shape for probing a non-2xx error body's { error: { message } }. */
 @kotlinx.serialization.Serializable
 internal data class ApiErrorBody(val error: ApiErrorDto? = null)
+
+/**
+ * UPCOMING REBUILD — the server rejected the echoed cursor (400
+ * INVALID_CURSOR / 409 CURSOR_STALE / 409 CURSOR_FILTER_MISMATCH). The
+ * ViewModel catches this and restarts from page 1 ONCE, deterministically —
+ * never a silent continuation, never a loop.
+ */
+class UpcomingCursorExpiredException(val code: String) : Exception(code)
