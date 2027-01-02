@@ -185,18 +185,22 @@ fun SearchScreen(
                     selected = type == null,
                     onClick = { viewModel.selectType(null) },
                     modifier = Modifier.weight(1f),
+                    // R6 — equal-width segments centre their labels.
+                    centerLabel = true,
                 )
                 MaveroChip(
                     label = "Movie",
                     selected = type == "movie",
                     onClick = { viewModel.selectType("movie") },
                     modifier = Modifier.weight(1f),
+                    centerLabel = true,
                 )
                 MaveroChip(
                     label = "Series",
                     selected = type == "series",
                     onClick = { viewModel.selectType("series") },
                     modifier = Modifier.weight(1f),
+                    centerLabel = true,
                 )
             }
             Spacer(Modifier.height(Spacing.sm))

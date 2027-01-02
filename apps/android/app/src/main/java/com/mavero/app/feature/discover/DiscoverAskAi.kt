@@ -37,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -72,11 +71,16 @@ import com.mavero.app.ui.theme.TextMuted
  * ROUND 4 (item 6) — a tap on inert page background (any area no child
  * composable consumed) hides the keyboard and clears the focus. Taps on
  * cards / buttons are consumed by them first, so they keep working.
+ * R6 (POLISH 6.5) — NO Modifier.composed{} any more: this sits on the main
+ * Discover LazyColumn (a hot path) and composed{} re-runs its block on
+ * every recomposition. A plain @Composable factory resolves the locals ONCE
+ * and returns a static pointerInput modifier keyed on the managers.
  */
-fun Modifier.clearFocusOnTapOutside(): Modifier = composed {
+@Composable
+fun Modifier.clearFocusOnTapOutside(): Modifier {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    pointerInput(Unit) {
+    return this.pointerInput(keyboard, focusManager) {
         detectTapGestures(
             onTap = {
                 keyboard?.hide()

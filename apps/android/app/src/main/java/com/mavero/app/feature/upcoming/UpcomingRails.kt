@@ -29,10 +29,12 @@ import com.mavero.app.ui.theme.TextMuted
 
 /**
  * UPCOMING REBUILD — the DATE RAIL (the web's UpcomingRail.svelte): one
- * section per release date. Header: "SAT, JAN 02" + a TODAY/TOMORROW pill
- * where it applies + the right-aligned "N titles" count; below it a
- * HORIZONTAL rail of that date's cards (~2.2 cards visible on a phone —
- * 150 dp cards + 12 dp gap). The page never scrolls sideways.
+ * section per release date. Header: "SAT, JAN 02" + a relative pill —
+ * R6: the COUNTDOWN lives here ("TODAY / TOMORROW / IN 3 DAYS" — it was a
+ * pill on every card; a day group is one date, so the header owns it) —
+ * plus the right-aligned "N titles" count; below it a HORIZONTAL rail of
+ * that date's cards (~2.2 cards visible on a phone — 150 dp cards + 12 dp
+ * gap). The page never scrolls sideways.
  */
 @Composable
 fun UpcomingDayRail(
@@ -49,12 +51,14 @@ fun UpcomingDayRail(
             contentPadding = PaddingValues(horizontal = Spacing.lg),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            items(group.items.size) { index ->
+            items(
+                count = group.items.size,
+                key = { index -> group.items[index].id },
+            ) { index ->
                 val item = group.items[index]
                 UpcomingCard(
                     item = item,
                     reminded = item.id in remindedIds,
-                    countdown = upcomingCountdownLabel(item.date, todayDate),
                     onClick = { onCardClick(item) },
                     onToggleReminder = { onToggleReminder(item) },
                 )
@@ -66,7 +70,9 @@ fun UpcomingDayRail(
 
 @Composable
 private fun UpcomingDayHeader(group: UpcomingDayGroup, todayDate: String) {
-    val relative = upcomingDayRelativeLabel(group.date, todayDate)
+    // R6 — the pill IS the countdown: Today / Tomorrow / In N days (empty
+    // past 60 days or on broken dates).
+    val relative = upcomingCountdownLabel(group.date, todayDate)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

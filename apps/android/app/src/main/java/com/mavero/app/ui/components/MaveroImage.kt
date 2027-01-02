@@ -6,21 +6,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import com.mavero.app.ui.theme.TextMuted
 
 /**
- * R6.3 (POLISH) — the ONE image treatment for every poster/still/backdrop:
- *  - a SHIMMER block while the image loads (the R3 shimmer, reused — never a
- *    bare grey box, never a layout jump: the caller owns the fixed size);
- *  - a NEUTRAL placeholder on error (muted surface, optional icon);
- *  - no crossfade (the app-wide Coil loader sets crossfade(false) — the
- *    shimmer-to-image switch is the only transition).
+ * R6 (POLISH 6.1) — the ONE image treatment for every poster/still/backdrop,
+ * rebuilt for SCROLL SMOOTHNESS:
+ *  - coil3.compose.AsyncImage (NOT SubcomposeAsyncImage): no subcomposition
+ *    per image, no loading slot composable — every card no longer spins up
+ *    its own infinite transition while it loads;
+ *  - the loading state is a STATIC placeholder colour (surfaceContainer)
+ *    drawn BEHIND the image by the wrapper Box — zero animations per item;
+ *  - on error the static neutral placeholder (muted surface, optional icon)
+ *    replaces the content;
+ *  - no crossfade (the app-wide Coil loader sets crossfade(false));
+ *  - the real SHIMMER is reserved for skeleton screens ([ShimmerBox]) —
+ *    never inside a loaded list item.
  */
 @Composable
 fun MaveroImage(
@@ -34,19 +43,23 @@ fun MaveroImage(
         ErrorPlaceholder(modifier = modifier, icon = errorIcon)
         return
     }
-    SubcomposeAsyncImage(
-        model = url,
-        contentDescription = contentDescription,
-        contentScale = contentScale,
-        modifier = modifier,
-        loading = {
-            // The shimmer atom fills the caller-owned box exactly.
-            ShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = 0.dp)
-        },
-        error = {
+    // The static placeholder colour lives on the wrapper Box, so the image
+    // paints straight over it (no recomposition of colour layers while the
+    // request resolves; the failed flag flips once per request).
+    var failed by remember(url) { mutableStateOf(false) }
+    Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+        if (failed) {
             ErrorPlaceholder(modifier = Modifier.fillMaxSize(), icon = errorIcon)
-        },
-    )
+        } else {
+            AsyncImage(
+                model = url,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                onError = { _ -> failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
 }
 
 @Composable

@@ -1,8 +1,5 @@
 package com.mavero.app.feature.discover
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -147,8 +144,10 @@ fun DiscoverHeader(modifier: Modifier = Modifier) {
 @Composable
 fun DiscoverFloatingActions(
     showScrollTop: Boolean,
-    /** 0 = top, 1 = bottom — the scroll-progress ring's fill (item 10). */
-    scrollProgress: Float,
+    /** 0 = top, 1 = bottom — the scroll-progress ring's fill (item 10).
+     *  R6 (POLISH 6.3): a DRAW-PHASE lambda — read inside the Canvas block,
+     *  so scrolling invalidates the draw only, never the composition. */
+    scrollProgress: () -> Float,
     onSurpriseMe: () -> Unit,
     onScrollTop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -175,12 +174,9 @@ fun DiscoverFloatingActions(
         }
         if (showScrollTop) {
             // The ring (item 10) — a Canvas arc that fills with scroll depth
-            // over a faint full-circle track, animated smoothly (200 ms).
-            val animatedProgress by animateFloatAsState(
-                targetValue = scrollProgress.coerceIn(0f, 1f),
-                animationSpec = tween(200, easing = FastOutSlowInEasing),
-                label = "scroll-ring",
-            )
+            // over a faint full-circle track. R6 (POLISH 6.3): the progress
+            // is READ INSIDE the draw block (no animateFloatAsState — that
+            // recomposed once per scroll frame).
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -207,7 +203,9 @@ fun DiscoverFloatingActions(
                         size = arcSize,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
                     )
-                    // The progress arc — grows with scroll depth.
+                    // The progress arc — read in the DRAW phase, grows with
+                    // scroll depth.
+                    val animatedProgress = scrollProgress().coerceIn(0f, 1f)
                     if (animatedProgress > 0.01f) {
                         drawArc(
                             color = Color.White.copy(alpha = 0.92f),

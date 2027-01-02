@@ -1,8 +1,6 @@
 package com.mavero.app.feature.upcoming
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mavero.app.ui.components.ErrorState
+import com.mavero.app.ui.components.smoothScrollToTop
+import com.mavero.app.ui.components.scrollProgressFraction
 import com.mavero.app.ui.theme.Spacing
 import com.mavero.app.ui.theme.TextMuted
 import kotlinx.coroutines.delay
@@ -112,11 +112,14 @@ fun UpcomingScreen(
             }
         }
 
-        // The scroll-to-top ring (the Discover one) once scrolled.
+        // The scroll-to-top ring (the Discover one) once scrolled. R6
+        // (POLISH 6.3): the SHARED bounded helper (jump near top + one short
+        // animated leg) and a draw-phase progress read inside the ring's
+        // Canvas — no per-frame recomposition while it is on screen.
         UpcomingScrollTopButton(
             show = listState.firstVisibleItemIndex >= 2,
-            scrollProgress = upcomingScrollProgress(listState),
-            onClick = { scope.launch { listState.animateScrollToItem(0) } },
+            scrollProgress = { listState.scrollProgressFraction() },
+            onClick = { scope.launch { listState.smoothScrollToTop() } },
             modifier = Modifier.align(Alignment.BottomEnd),
         )
 
@@ -300,22 +303,13 @@ internal fun UpcomingLoadedBody(
 // Scroll-to-top ring (the Discover one) + the announcement banner
 // ----------------------------------------------------------------------
 
-/** 0 = top, 1 = bottom — the same draw-phase derivation Discover uses. */
-private fun upcomingScrollProgress(listState: LazyListState): Float {
-    val info = listState.layoutInfo
-    val visible = info.visibleItemsInfo
-    if (info.totalItemsCount <= 1 || visible.isEmpty()) return 0f
-    val first = visible.first()
-    val itemSize = first.size.coerceAtLeast(1).toFloat()
-    val scrolled = first.index + (-first.offset.toFloat() / itemSize)
-    val denominator = (info.totalItemsCount - visible.size).coerceAtLeast(1)
-    return (scrolled / denominator).coerceIn(0f, 1f)
-}
-
 @Composable
 private fun UpcomingScrollTopButton(
     show: Boolean,
-    scrollProgress: Float,
+    /** R6 (POLISH 6.3) — DRAW-PHASE progress: read inside the Canvas block,
+     *  so scrolling invalidates the draw only, never the composition (the
+     *  old animateFloatAsState recomposed once per scroll frame). */
+    scrollProgress: () -> Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -325,11 +319,6 @@ private fun UpcomingScrollTopButton(
         exit = fadeOut(tween(200)),
         modifier = modifier,
     ) {
-        val animatedProgress by animateFloatAsState(
-            targetValue = scrollProgress.coerceIn(0f, 1f),
-            animationSpec = tween(200, easing = FastOutSlowInEasing),
-            label = "upcoming-scroll-ring",
-        )
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -340,6 +329,9 @@ private fun UpcomingScrollTopButton(
                 .clickable(onClick = onClick),
         ) {
             Canvas(Modifier.fillMaxSize()) {
+                // The progress is read HERE (draw phase) — scrolling only
+                // re-runs this draw block, never the composition.
+                val animatedProgress = scrollProgress().coerceIn(0f, 1f)
                 val stroke = 3.dp.toPx()
                 val inset = stroke / 2
                 val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)

@@ -6,12 +6,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,6 +72,39 @@ import java.time.ZoneOffset
  * hands the draft to the screen, which routes it (server filters reload
  * page 1, the rest re-filters instantly — same as the web).
  */
+
+/** The one chip/control height in this sheet — every control matches it. */
+private val SheetChipHeight = 38.dp
+
+/**
+ * R6 (POLISH) — the sheet's GROUP RHYTHM: one [SheetGroup] = the uppercase
+ * label + the optional helper line + the chips, all at a 6 dp gap; the
+ * outer column keeps a 12 dp gap BETWEEN groups. Every FlowRow wraps with
+ * the same 8 dp horizontal AND vertical spacing (no more touching rows),
+ * and every chip/control in the sheet shares one height (~38 dp) and one
+ * 10 dp corner radius — chips keep their natural width (never stretched).
+ */
+@Composable
+private fun SheetGroup(label: String, hint: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label.uppercase(),
+            color = TextMuted,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        if (hint != null) {
+            Text(
+                text = hint,
+                color = TextMuted.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        content()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun UpcomingFilterSheet(
@@ -109,8 +143,11 @@ fun UpcomingFilterSheet(
                 )
 
                 // Dates — the quick chips + the From picker with ±30-day arrows.
-                SheetLabel("Dates", "quick windows move the 30-day view with them")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                SheetGroup("Dates", "quick windows move the 30-day view with them") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     UpcomingWhen.entries.forEach { option ->
                         MaveroChip(
                             label = option.label,
@@ -140,7 +177,7 @@ fun UpcomingFilterSheet(
                             .background(MaterialTheme.colorScheme.surfaceContainer)
                             .border(1.dp, Outline, RoundedCornerShape(10.dp))
                             .clickable { datePickerOpen = true }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                     )
                     Spacer(Modifier.width(Spacing.sm))
                     SheetArrow("›") {
@@ -148,10 +185,14 @@ fun UpcomingFilterSheet(
                         draftClient = draftClient.copy(whenKey = UpcomingWhen.NONE)
                     }
                 }
+                }
 
                 // Type (server filter).
-                SheetLabel("Type")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                SheetGroup("Type") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     UpcomingTypeOption.entries.forEach { option ->
                         MaveroChip(
                             label = option.label,
@@ -160,10 +201,15 @@ fun UpcomingFilterSheet(
                         )
                     }
                 }
+                }
 
                 // Language (original language — the closed server-side list).
-                SheetLabel("Language", "original language, not dub audio")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+                SheetGroup("Language", "original language, not dub audio") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     UPCOMING_LANGUAGES.forEach { option ->
                         MaveroChip(
                             label = option.label,
@@ -172,10 +218,14 @@ fun UpcomingFilterSheet(
                         )
                     }
                 }
+                }
 
                 // Release kind (movies only).
-                SheetLabel("Release kind", "movies only — series and anime always stream")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                SheetGroup("Release kind", "movies only — series and anime always stream") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     UpcomingKind.entries.forEach { option ->
                         MaveroChip(
                             label = option.label,
@@ -184,13 +234,14 @@ fun UpcomingFilterSheet(
                         )
                     }
                 }
+                }
 
                 // Provider (India flatrate, from the LOADED items — honest).
                 if (providerOptions.isNotEmpty()) {
-                    SheetLabel("Provider", "India streaming apps in the loaded window")
+                    SheetGroup("Provider", "India streaming apps in the loaded window") {
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         providerOptions.forEach { option ->
@@ -198,6 +249,7 @@ fun UpcomingFilterSheet(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
+                                    .defaultMinSize(minHeight = SheetChipHeight)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainer)
                                     .border(1.dp, if (selected) Color.White else Outline, RoundedCornerShape(10.dp))
@@ -206,7 +258,7 @@ fun UpcomingFilterSheet(
                                             providerId = if (selected) "" else option.id.toString(),
                                         )
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 if (option.logo.isNotBlank()) {
                                     MaveroImage(
@@ -229,14 +281,15 @@ fun UpcomingFilterSheet(
                             }
                         }
                     }
+                    }
                 }
 
                 // Genre (from the LOADED items).
                 if (genreOptions.isNotEmpty()) {
-                    SheetLabel("Genre", "genres in the loaded window — tap again to clear")
+                    SheetGroup("Genre", "genres in the loaded window — tap again to clear") {
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         genreOptions.forEach { genre ->
@@ -251,10 +304,11 @@ fun UpcomingFilterSheet(
                             )
                         }
                     }
+                    }
                 }
 
-                // Search — "title contains".
-                SheetLabel("Search", "title contains")
+                // Search — "title contains" (the same 38 dp control height).
+                SheetGroup("Search", "title contains") {
                 BasicTextField(
                     value = draftClient.q,
                     onValueChange = { draftClient = draftClient.copy(q = it.take(80)) },
@@ -267,10 +321,11 @@ fun UpcomingFilterSheet(
                             contentAlignment = Alignment.CenterStart,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = SheetChipHeight)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainer)
                                 .border(1.dp, Outline, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
                         ) {
                             if (draftClient.q.isEmpty()) {
                                 Text(
@@ -283,6 +338,7 @@ fun UpcomingFilterSheet(
                         }
                     },
                 )
+                }
             }
 
             // STICKY FOOTER — Reset + Apply filters always reachable.
@@ -352,28 +408,6 @@ fun UpcomingFilterSheet(
             },
         ) {
             DatePicker(state = pickerState)
-        }
-    }
-}
-
-/** The small uppercase group label + optional right-aligned hint. */
-@Composable
-private fun SheetLabel(label: String, hint: String? = null) {
-    Column {
-        Text(
-            text = label.uppercase(),
-            color = TextMuted,
-            style = MaterialTheme.typography.labelMedium,
-        )
-        if (hint != null) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = hint,
-                color = TextMuted.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

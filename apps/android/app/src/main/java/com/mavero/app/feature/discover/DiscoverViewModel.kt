@@ -88,6 +88,15 @@ class DiscoverViewModel @Inject constructor(
     /** The hero ids — removed from their source rails so nothing repeats. */
     internal var heroIdCache: Set<String> = emptySet()
 
+    /**
+     * R6 (item 4) — the DAY the current hero lineup was picked (UTC epoch
+     * day) and the pinned slide ids: a pull-to-refresh re-runs buildLoaded
+     * with fresh server data, but within the SAME day the pinned ids keep
+     * the lineup stable. A new epoch day re-picks from the reshuffled pools.
+     */
+    private var heroPinDay: Long = -1
+    private var pinnedHeroIds: Set<String> = emptySet()
+
     init {
         load()
     }
@@ -169,27 +178,43 @@ class DiscoverViewModel @Inject constructor(
         // Hero pool — a TYPE mix (item 7): 2 movies, 2 series, 1-2 anime,
         // dedup by id, max 6. Slides carry their source section so the
         // status chip stays honest (movies from theatre = THEATRICAL).
+        // R6 (item 4) — DAILY ROTATION: each candidate pool is shuffled with
+        // today's deterministic seed BEFORE the take(2) — the same order all
+        // day (stable across recompositions, pull-to-refresh and restarts;
+        // see [dailySeed]), a new lineup at the UTC day boundary. The type
+        // order and the 2+2+2 mix are unchanged, and the chosen ids are
+        // pinned for the day below so a same-day refresh cannot churn them.
         // (Explicit Pair list — no buildList destructuring, which the K2
         // compiler cannot infer here.)
+        val todaySeed = dailySeed()
         val heroCandidates = mutableListOf<Pair<MediaListItemDto, String>>()
         // 2 movies — theatre first, then fresh-on-OTT.
-        theatre.filter { it.type == "movie" }.take(2).forEach { dto ->
+        dailyShuffled(theatre.filter { it.type == "movie" }, salt = 1).take(2).forEach { dto ->
             heroCandidates.add(dto to "theatre")
         }
         val movieCount = heroCandidates.count { it.second == "theatre" }
-        newOtt.filter { it.type == "movie" }.take(2 - movieCount).forEach { dto ->
+        dailyShuffled(newOtt.filter { it.type == "movie" }, salt = 2).take(2 - movieCount).forEach { dto ->
             heroCandidates.add(dto to "new-ott")
         }
         // 2 series.
-        popularSeries.filter { it.type == "series" }.take(2).forEach { dto ->
+        dailyShuffled(popularSeries.filter { it.type == "series" }, salt = 3).take(2).forEach { dto ->
             heroCandidates.add(dto to "new-ott")
         }
         // 1-2 anime (real isAnime rows only — cozy-anime-style collections
         // also carry non-anime animation; top-rated-anime is the honest source).
-        topAnime.filter { it.isAnime == true }.take(2).forEach { dto ->
+        dailyShuffled(topAnime.filter { it.isAnime == true }, salt = 4).take(2).forEach { dto ->
             heroCandidates.add(dto to "new-ott")
         }
-        val heroSlides = heroCandidates
+        // Same-day refresh: the pinned ids lead; the reshuffled rest only
+        // backfills ids the server dropped from page 1 mid-day.
+        val reusePinned = todaySeed == heroPinDay && pinnedHeroIds.isNotEmpty()
+        val orderedCandidates = if (reusePinned) {
+            heroCandidates.filter { it.first.id in pinnedHeroIds }
+                .ifEmpty { heroCandidates }
+        } else {
+            heroCandidates
+        }
+        val heroSlides = orderedCandidates
             .distinctBy { it.first.id }
             .take(HERO_MAX)
             .map { candidate ->
@@ -200,6 +225,8 @@ class DiscoverViewModel @Inject constructor(
                 )
             }
         heroIdCache = heroSlides.map { it.dto.id }.toSet()
+        heroPinDay = todaySeed
+        pinnedHeroIds = heroIdCache
 
         // 1 — Running in Theatre (the rest of the theatre page, minus hero).
         val theatreRail = theatre.filterNot { it.id in heroIdCache }
@@ -228,6 +255,12 @@ class DiscoverViewModel @Inject constructor(
         )
 
         // 3+ — the curated collections, in the owner's exact order.
+        // R6 (item 5) — each rail's item list is permuted with the SAME
+        // daily seed (per-rail salt), AFTER the hero-id exclusion and BEFORE
+        // the rail is built: every item is kept, only the order rotates —
+        // stable within the day, a different order tomorrow. The theatre
+        // rail, the New-on-OTT mixed list and the AI vibe rail keep their
+        // server freshness order (they are the "new" rails).
         val rails = buildList {
             for (spec in RAILS) {
                 val items = collectionItems[spec.id].orEmpty()
@@ -237,7 +270,10 @@ class DiscoverViewModel @Inject constructor(
                         id = spec.id,
                         title = spec.title,
                         eyebrow = spec.eyebrow,
-                        items = items.map { it.toCard() },
+                        items = dailyShuffled(
+                            items.filterNot { it.id in heroIdCache },
+                            salt = spec.id.hashCode().toLong(),
+                        ).map { it.toCard() },
                     )
                 )
             }

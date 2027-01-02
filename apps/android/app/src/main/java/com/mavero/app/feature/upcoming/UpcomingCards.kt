@@ -3,6 +3,7 @@ package com.mavero.app.feature.upcoming
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,15 +38,23 @@ import com.mavero.app.ui.theme.Outline
 
 /**
  * UPCOMING REBUILD — the COMPACT RAIL CARD, ported from the web's
- * UpcomingCard.svelte: a vertical poster card for the date rails.
+ * UpcomingCard.svelte (R6 declutter — same info, calmer hierarchy):
  *
- * Poster overlays: type badge (top-left, "Movie/Series/Anime Movie/Anime
- * Series"), the remind-me BELL (top-right — a SIBLING tap target that NEVER
- * opens the detail), the countdown pill ("Today / Tomorrow / In 4 days",
- * bottom-left) and the release date (bottom-right). Body: title, the
- * Theatrical (solid white) / OTT (outlined) badges from releaseKinds,
- * S01 · E02 (or Episode N), the ★ rating, the episode title when present,
- * provider logos (up to 2 + "+N") and the genres line ("Drama · Thriller").
+ *  - Poster overlays are ONLY two: the type badge (top-left,
+ *    "MOVIE / SERIES / ANIME MOVIE / ANIME SERIES") and the remind-me BELL
+ *    (top-right — a SIBLING tap target that NEVER opens the detail). The
+ *    countdown and the release date no longer sit on the poster — the
+ *    day-group header owns the date and the countdown.
+ *  - Body: 1) the title on ONE line (the strongest text); 2) ONE meta line —
+ *    the Theatrical/OTT badge as a small OUTLINED chip (movies only), the
+ *    S01 · E02 / Episode N tag and the ★ rating; 3) the episode title, one
+ *    muted line, only when present; 4) ONE provider row — up to 2 logo+name
+ *    pairs, "+N" for the rest (never wraps); 5) the genres, ONE muted line,
+ *    max 2 ("Drama · Mystery").
+ *  - Spacing rhythm: 4–6 dp gaps, white as the only accent, muted for the
+ *    rest; every outlined chip shares one 4 dp radius + 2 dp vertical
+ *    padding; the card keeps one 12 dp radius and one 9/8 dp inner padding —
+ *    no doubled borders (the card owns the single outline).
  *
  * Tap anywhere else → the detail page (the screen's onTitleClick).
  */
@@ -54,7 +64,6 @@ val UpcomingCardWidth = 150.dp
 fun UpcomingCard(
     item: UpcomingCardModel,
     reminded: Boolean,
-    countdown: String,
     onClick: () -> Unit,
     onToggleReminder: () -> Unit,
     modifier: Modifier = Modifier,
@@ -68,7 +77,7 @@ fun UpcomingCard(
                 .border(1.dp, Outline, RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick),
         ) {
-            PosterWithOverlays(item, countdown)
+            PosterWithOverlays(item)
             CardBody(item)
         }
         // The bell — a SIBLING of the card content (own tap target; toggling
@@ -84,7 +93,7 @@ fun UpcomingCard(
 }
 
 @Composable
-private fun PosterWithOverlays(item: UpcomingCardModel, countdown: String) {
+private fun PosterWithOverlays(item: UpcomingCardModel) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -111,35 +120,6 @@ private fun PosterWithOverlays(item: UpcomingCardModel, countdown: String) {
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color.Black.copy(alpha = 0.72f))
                 .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-        // Countdown pill (bottom-left) — white accent, never cyan.
-        if (countdown.isNotEmpty()) {
-            Text(
-                text = countdown,
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-            )
-        }
-        // Release date (bottom-right).
-        Text(
-            text = item.date,
-            color = Color.White,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(6.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color.Black.copy(alpha = 0.72f))
-                .padding(horizontal = 5.dp, vertical = 2.dp),
         )
     }
 }
@@ -173,55 +153,38 @@ private fun UpcomingBellButton(
     }
 }
 
+/**
+ * The card body — the calm five-line hierarchy: title / one meta line /
+ * episode title / providers / genres, 4–6 dp gaps, muted over one white
+ * accent.
+ */
 @Composable
 private fun CardBody(item: UpcomingCardModel) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 8.dp)) {
+        // 1 — the title: one line, the strongest text on the card.
         Text(
             text = item.title,
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleSmall,
-            maxLines = 2,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+
+        // 2 — ONE meta line: Theatrical/OTT (outlined, movies only) ·
+        // S01·E02 / Episode N · ★ rating.
         Spacer(Modifier.height(5.dp))
-        // Meta row: Theatrical/OTT · S01·E02 / Episode N · ★ rating.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            item.releaseKinds.takeIf { item.type == "movie" }?.forEach { kind ->
-                val theatrical = kind == "theatrical"
-                Text(
-                    text = if (theatrical) "Theatrical" else "OTT",
-                    color = if (theatrical) Color.Black else Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .then(
-                            if (theatrical) {
-                                Modifier.background(Color.White)
-                            } else {
-                                Modifier.border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                            }
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-                Spacer(Modifier.width(4.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (item.type == "movie") {
+                item.releaseKinds.forEach { kind ->
+                    OutlinedMiniChip(text = if (kind == "theatrical") "Theatrical" else "OTT")
+                }
             }
-            val episodeTag = episodeLabel(item)
-            if (episodeTag != null) {
-                Text(
-                    text = episodeTag,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
+            episodeLabel(item)?.let { tag -> OutlinedMiniChip(text = tag) }
             if (item.rating != null && item.rating > 0) {
-                Spacer(Modifier.width(5.dp))
                 Icon(
                     imageVector = Icons.Outlined.Star,
                     contentDescription = null,
@@ -233,10 +196,12 @@ private fun CardBody(item: UpcomingCardModel) {
                     text = "%.1f".format(item.rating),
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
+
+        // 3 — the episode title: one muted line, only when present.
         item.episodeTitle?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -247,6 +212,8 @@ private fun CardBody(item: UpcomingCardModel) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+
+        // 4 — providers: ONE row, up to 2 logo+name pairs, "+N" (no wrap).
         if (item.providers.isNotEmpty()) {
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +233,7 @@ private fun CardBody(item: UpcomingCardModel) {
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(width = 56.dp),
+                        modifier = Modifier.widthIn(max = 56.dp),
                     )
                 }
                 if (item.providers.size > 2) {
@@ -279,10 +246,12 @@ private fun CardBody(item: UpcomingCardModel) {
                 }
             }
         }
+
+        // 5 — genres: one muted line, max 2 ("Drama · Mystery").
         if (item.genres.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = item.genres.joinToString(" · "),
+                text = item.genres.take(2).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
@@ -290,6 +259,21 @@ private fun CardBody(item: UpcomingCardModel) {
             )
         }
     }
+}
+
+/** The small OUTLINED chip used for Theatrical/OTT and the S/E tag. */
+@Composable
+private fun OutlinedMiniChip(text: String) {
+    Text(
+        text = text,
+        color = Color.White,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 /** "S01 · E02" for series, "Episode 12" for anime episodes; null otherwise. */

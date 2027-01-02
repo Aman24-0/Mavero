@@ -128,13 +128,16 @@ fun DiscoverHeroCarousel(
         ) { page ->
             // ROUND 3 (item 14) — the card-swap feel: each slide scales from
             // 0.94 → 1, fades in and rotates slightly as it settles into
-            // place (graphicsLayer per page offset — pure draw-phase work,
-            // 60 fps, no layout reads).
-            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-            val normalized = pageOffset.coerceIn(-1f, 1f)
-            val absOffset = kotlin.math.abs(normalized)
+            // place. R6 (POLISH 6.2) — the page offset is read INSIDE the
+            // graphicsLayer lambda (DRAW phase): dragging a frame only
+            // re-runs the layer block, never recomposes the visible pages
+            // (the old composition-level `pageOffset` value recomposed every
+            // visible slide per drag frame).
             Box(
                 modifier = Modifier.graphicsLayer {
+                    val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                    val normalized = pageOffset.coerceIn(-1f, 1f)
+                    val absOffset = kotlin.math.abs(normalized)
                     alpha = 1f - (absOffset * 0.45f)
                     val scale = 1f - (absOffset * 0.06f)
                     scaleX = scale
